@@ -34,12 +34,12 @@ fi
 run "$DIR/inventory.sql" inventory.csv & p1=$!
 run "$DIR/isolation.sql" isolation.csv & p2=$!
 run "$DIR/colleagues.sql" colleagues.csv & p3=$!
-run "$DIR/seals.sql" seals.csv & p4=$!
 status=0
 wait "$p1" || status=2
 wait "$p2" || status=2
 wait "$p3" || status=2
-wait "$p4" || status=2
+# Après les autres : cet essai demande un verrou exclusif sur les sceaux.
+run "$DIR/seals.sql" seals.csv || status=2
 [ "$status" = 0 ] || exit "$status"
 cat inventory.csv isolation.csv colleagues.csv seals.csv
 # Un résultat sans ligne « testée » signifie que le test n'a pas tourné : ce n'est pas un succès.
