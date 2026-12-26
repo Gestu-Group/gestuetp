@@ -2170,6 +2170,10 @@ export interface Database {
     }
     Views: Record<string, never>
     Functions: {
+      get_my_activity_seal: {
+        Args: Record<PropertyKey, never>
+        Returns: { sealed_at: string; intact: boolean }[]
+      }
       get_subsidiary_ids: {
         Args: { parent_id: string }
         Returns: string[]
