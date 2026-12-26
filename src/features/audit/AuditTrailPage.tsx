@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { Download, Search } from 'lucide-react'
 import { useActivityLog, actorName, type ActivityFilters, type ActivityRow } from './useActivityLog'
 import { useProbativeEvents } from './useProbativeEvents'
+import { AuditSealStatus } from './AuditSealStatus'
 import { ActivityItem, FAMILY_META } from './ActivityItem'
 import { LoadingSpinner } from '../../components/ui/LoadingSpinner'
 import { EmptyState } from '../../components/ui/EmptyState'
@@ -54,6 +55,7 @@ export function AuditTrailPage(): JSX.Element {
       <div>
         <h1 className="text-xl font-semibold text-gray-900">Piste d&apos;audit</h1>
         <p className="mt-1 text-[13px] text-gray-500">Historique inaltérable des actions réalisées dans votre organisation (chaînage cryptographique par organisation), actes réglementaires scellés inclus.</p>
+        <AuditSealStatus />
       </div>
 
       <div className="flex flex-wrap items-center gap-2">

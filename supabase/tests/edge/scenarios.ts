@@ -75,6 +75,7 @@ export const SCENARIOS: Scenario[] = [
   ...pair('connector-github', 'can_edit_organization', 'can_manage_roles', { action: 'x' }),
   ...pair('connector-tenable', 'can_edit_organization', 'can_manage_roles', { action: 'x' }),
   ...pair('ai-policy-draft', 'can_manage_policies', 'can_manage_risks', { title: 't' }),
+  ...pair('probative-seal', 'can_view_audit_trail', 'can_issue_measures', { action: 'verify-activity-seal', seal_hash: 'h' }),
   { fn: 'probative-seal', label: 'sceau lancé à la main', persona: { perms: ['*'] }, call: body({ action: 'seal' }), want: 'refusé' },
   { fn: 'probative-seal', label: 'sceau planifié', persona: {}, call: { anonymous: true, body: {}, headers: { 'x-cron-secret': CRON_SECRET } }, want: 'accepté' },
   { fn: 'feasibility-callback', label: 'mauvais secret', persona: {}, call: { anonymous: true, body: {}, headers: { 'x-callback-secret': 'faux' } }, want: 'refusé' },

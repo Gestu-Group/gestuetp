@@ -73,6 +73,9 @@ function answer(p: Persona, url: URL, body: string): unknown[] | Record<string, 
   }
   if (path.includes('/rpc/get_subsidiary_ids') || path.includes('/rpc/get_entity_descendants')) return p.rowsOrg === 'org' ? ['ent'] : []
   if (path.includes('/rpc/verify_probative_chain')) return [{ ok: true, checked: 1, broken_seq: null }]
+  if (path.includes('/rpc/create_activity_seal')) {
+    return { id: 1, sealed_at: '2026-01-01T02:00:00Z', intact: true, prev_hash: '', seal_hash: 'h', entries: {} }
+  }
   if (path.includes('/rpc/entitlement_allows')) return true
   if (path.includes('/rpc/ai_usage_gate')) return p.aiGate ?? 'ok'
   if (path.includes('/rpc/')) return null
