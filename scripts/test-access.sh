@@ -34,13 +34,15 @@ fi
 run "$DIR/inventory.sql" inventory.csv & p1=$!
 run "$DIR/isolation.sql" isolation.csv & p2=$!
 run "$DIR/colleagues.sql" colleagues.csv & p3=$!
+run "$DIR/seals.sql" seals.csv & p4=$!
 status=0
 wait "$p1" || status=2
 wait "$p2" || status=2
 wait "$p3" || status=2
+wait "$p4" || status=2
 [ "$status" = 0 ] || exit "$status"
-cat inventory.csv isolation.csv colleagues.csv
+cat inventory.csv isolation.csv colleagues.csv seals.csv
 # Un résultat sans ligne « testée » signifie que le test n'a pas tourné : ce n'est pas un succès.
-grep -q '^testée,' isolation.csv && grep -q '^INFO,' inventory.csv && grep -q '^testé,' colleagues.csv || { echo "Résultat incomplet."; exit 2; }
-if grep -qE '^(ÉCHEC|NON TESTÉE)' inventory.csv isolation.csv colleagues.csv; then echo "Des écarts sont à traiter."; exit 1; fi
+grep -q '^testée,' isolation.csv && grep -q '^INFO,' inventory.csv && grep -q '^testé,' colleagues.csv && grep -q '^testé,' seals.csv || { echo "Résultat incomplet."; exit 2; }
+if grep -qE '^(ÉCHEC|NON TESTÉE)' inventory.csv isolation.csv colleagues.csv seals.csv; then echo "Des écarts sont à traiter."; exit 1; fi
 echo "Droits d'accès : OK."
