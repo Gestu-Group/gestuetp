@@ -4,7 +4,8 @@ import { logAiCall } from '../_shared/log-ai-call.ts'
 import { CLAUDE_SONNET } from '../_shared/models.ts'
 import { authenticateCaller } from '../_shared/auth.ts'
 import { requireMissionTeam } from '../_shared/mission-team.ts'
-import { guardAiExposure } from '../_shared/ai-gate.ts'
+import { guardAiExposure, resolveAiConsent } from '../_shared/ai-gate.ts'
+import { docExclusion } from '../_shared/ai-doc-exposure.ts'
 
 /**
  * Edge Function : extract-document-metadata (Passe 1 du pipeline IA)
@@ -138,6 +139,8 @@ interface DocRow {
   anthropic_file_id: string | null
   anthropic_file_kind: 'document' | 'image' | null
   ai_extracted_at: string | null
+  ai_sensitivity: string | null
+  ai_secret_count: number | null
 }
 
 Deno.serve(async (req) => {
@@ -169,7 +172,7 @@ Deno.serve(async (req) => {
     // 1. Lookup document
     const { data: docData, error: docErr } = await admin
       .from('documents')
-      .select('id, mission_id, file_name, anthropic_file_id, anthropic_file_kind, ai_extracted_at')
+      .select('id, mission_id, file_name, anthropic_file_id, anthropic_file_kind, ai_extracted_at, ai_sensitivity, ai_secret_count')
       .eq('id', documentId)
       .single()
 
@@ -193,6 +196,8 @@ Deno.serve(async (req) => {
     }
 
     const cabinetId = team.cabinetId
+    const exclusion = docExclusion(doc, await resolveAiConsent(admin, cabinetId, doc.mission_id))
+    if (exclusion) return jsonResponse({ skipped: exclusion })
 
     // Garde d'exposition IA (P2) : kill-switch + scellement F6. Le contenu du document
     // (file_id) a déjà été filtré par la politique au téléversement dans ai-documents.

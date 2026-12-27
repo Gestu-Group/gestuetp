@@ -29,7 +29,7 @@ export function aiSkipNotice(reason: AiSkipReason): AiSkipNotice {
       return {
         tone: 'warning',
         title: 'Accord du client requis',
-        message: "Ce contenu est de sensibilité élevée : le client doit consentir à l'analyse IA. Activez le consentement sur la fiche client (ou surchargez la mission).",
+        message: "Ce contenu est sensible, ou n'a pas pu être lu par le contrôle (scan, photo, organigramme) : le client doit consentir à l'analyse IA. Activez le consentement sur la fiche client (ou surchargez la mission).",
       }
     case 'blocked':
       return {
@@ -62,4 +62,21 @@ export function aiSkipNotice(reason: AiSkipReason): AiSkipNotice {
         message: "L'analyse IA n'a pas pu être lancée pour ce contenu.",
       }
   }
+}
+
+/** Document resté hors d'une analyse IA, avec son motif (voir ai-doc-exposure.ts côté serveur). */
+export interface ExcludedDocument {
+  file_name: string
+  reason: string
+}
+
+const EXCLUSION_LABELS: Record<string, string> = {
+  blocked: 'contient un secret (clé, mot de passe)',
+  consent_required: "exige l'accord du client pour l'IA",
+  not_checked: "pas encore contrôlé, relancez l'analyse dans quelques instants",
+  unavailable: "n'a pas pu être préparé pour l'IA",
+}
+
+export function exclusionLabel(reason: string): string {
+  return EXCLUSION_LABELS[reason] ?? EXCLUSION_LABELS.unavailable
 }

@@ -80,8 +80,8 @@ Deno.serve(async (req) => {
     }
 
     // Garde d'exposition IA (P2) : kill-switch + scellement F6. Corrige le contournement
-    // du kill-switch (cette fonction ne le vérifiait pas). L'organigramme (image/PDF) n'est
-    // pas inspectable côté edge → inspection de contenu + gating par consentement reportés au P3.
+    // du kill-switch (cette fonction ne le vérifiait pas). L'organigramme (image/PDF)
+    // n'est pas lu par le contrôle et contient des noms : il exige l'accord du client.
     const gate = await guardAiExposure({
       admin,
       cabinetId: team.cabinetId,
@@ -91,6 +91,7 @@ Deno.serve(async (req) => {
       functionName: 'extract-org-chart-actors',
       actorUserId: caller.id,
       usage: 'interactive',
+      uninspected: true,
       targetType: 'mission',
       targetId: missionId,
     })

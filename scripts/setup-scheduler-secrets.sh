@@ -31,7 +31,7 @@ edge = {s['name'] for s in json.load(open('edge.json'))}
 vault = {line.strip() for line in open('vault.csv')}
 values = {'functions_base_url': f'https://{ref}.supabase.co', 'edge_anon_key': anon}
 env = {}
-for prefix in ('probative', 'review', 'connector'):
+for prefix in ('probative', 'review', 'connector', 'ai_cleanup'):
     name, var = f'{prefix}_cron_secret', f'{prefix.upper()}_CRON_SECRET'
     if name in vault and var in edge: print(f'{name} : déjà en place'); continue
     values[name] = env[var] = secrets.token_hex(32)
