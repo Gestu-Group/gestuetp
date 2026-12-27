@@ -42,7 +42,7 @@ export function SupportCenterPage(): JSX.Element {
       )}
 
       {mode !== 'home' && (
-        <div className="max-w-3xl">
+        <div>
           {mode === 'mine' && <MySupportRequests profile={profile} onBack={back} />}
 
           {mode === 'bug' && (

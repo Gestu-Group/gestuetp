@@ -41,15 +41,17 @@ function Preferences({ userId, email, onRetry }: { userId: string; email: string
   return (
     <div className="space-y-4">
       {failed && <AccountNotice tone="error" title="Votre choix n'est pas enregistré">Le réglage « {failed} » n&apos;a pas changé. {CHECK_CONNECTION}</AccountNotice>}
-      <AccountCard title="Dans le portail" description="Affichées dans la rubrique Notifications.">
-        {types.map((t) => (
-          <PreferenceRow key={t.type} label={t.label} description={t.text} enabled={inApp.isEnabled(t.type)} disabled={inApp.saving} onChange={() => void save(t.label, inApp.toggle(t.type))} />
-        ))}
-      </AccountCard>
-      <AccountCard title="Par e-mail" description={`Envoyés à ${email}.`}>
-        <PreferenceRow label="Rappels de documents à déposer" description="Quand un document demandé tarde à être déposé." enabled={mail.preferences.reminders_enabled} disabled={mail.saving} onChange={(next) => void save('Rappels de documents à déposer', mail.update({ reminders_enabled: next }))} />
-        <p className="bg-gray-50 px-4 py-3 text-[13px] text-gray-600 md:px-6">Les messages de sécurité et ceux qui demandent une décision sont toujours envoyés.</p>
-      </AccountCard>
+      <div className="grid items-start gap-4 xl:grid-cols-2">
+        <AccountCard title="Dans le portail" description="Affichées dans la rubrique Notifications.">
+          {types.map((t) => (
+            <PreferenceRow key={t.type} label={t.label} description={t.text} enabled={inApp.isEnabled(t.type)} disabled={inApp.saving} onChange={() => void save(t.label, inApp.toggle(t.type))} />
+          ))}
+        </AccountCard>
+        <AccountCard title="Par e-mail" description={`Envoyés à ${email}.`}>
+          <PreferenceRow label="Rappels de documents à déposer" description="Quand un document demandé tarde à être déposé." enabled={mail.preferences.reminders_enabled} disabled={mail.saving} onChange={(next) => void save('Rappels de documents à déposer', mail.update({ reminders_enabled: next }))} />
+          <p className="bg-gray-50 px-4 py-3 text-[13px] text-gray-600 md:px-6">Les messages de sécurité et ceux qui demandent une décision sont toujours envoyés.</p>
+        </AccountCard>
+      </div>
       <p className="text-[13px] text-gray-600">Vos choix sont enregistrés dès que vous les modifiez.</p>
     </div>
   )

@@ -40,36 +40,38 @@ export function PasswordPolicyForm({ policy, saving, onSave }: Props): JSX.Eleme
   }
 
   return (
-    <div className="space-y-5 max-w-3xl">
-      <Card title="Complexité" desc="Exigences appliquées à chaque nouveau mot de passe.">
-        <div className="grid grid-cols-2 gap-4 mb-2">
-          <NumberField label="Longueur minimale" value={form.min_length} min={8} max={72} onChange={(v) => setNum('min_length', v)} />
-          <NumberField label="Caractères différents min." value={form.min_unique} min={1} max={72} onChange={(v) => setNum('min_unique', v)} />
-        </div>
-        <div className="divide-y divide-gray-100 border-t border-gray-100 mt-2">
-          {TOGGLES.map((t) => (
-            <div key={t.key} className="flex items-center justify-between gap-4 py-3">
-              <span className="text-[12.5px] text-gray-800">
-                {t.label}
-                {t.hint && <span className="ml-2 text-[11px] text-gray-400">{t.hint}</span>}
-              </span>
-              <Toggle checked={form[t.key]} onChange={(v) => setForm((f) => ({ ...f, [t.key]: v }))} />
-            </div>
-          ))}
-        </div>
-      </Card>
+    <div className="space-y-5">
+      <div className="grid items-start gap-5 xl:grid-cols-2">
+        <Card title="Complexité" desc="Exigences appliquées à chaque nouveau mot de passe.">
+          <div className="grid grid-cols-2 gap-4 mb-2">
+            <NumberField label="Longueur minimale" value={form.min_length} min={8} max={72} onChange={(v) => setNum('min_length', v)} />
+            <NumberField label="Caractères différents min." value={form.min_unique} min={1} max={72} onChange={(v) => setNum('min_unique', v)} />
+          </div>
+          <div className="divide-y divide-gray-100 border-t border-gray-100 mt-2">
+            {TOGGLES.map((t) => (
+              <div key={t.key} className="flex items-center justify-between gap-4 py-3">
+                <span className="text-[12.5px] text-gray-800">
+                  {t.label}
+                  {t.hint && <span className="ml-2 text-[11px] text-gray-400">{t.hint}</span>}
+                </span>
+                <Toggle checked={form[t.key]} onChange={(v) => setForm((f) => ({ ...f, [t.key]: v }))} />
+              </div>
+            ))}
+          </div>
+        </Card>
 
-      <Card title="Expiration &amp; historique" desc="Déconseillés par NIST : à activer seulement si un référentiel l’impose.">
-        <div className="grid grid-cols-2 gap-4">
-          <NumberField label="Expiration (jours, 0 = désactivée)" value={form.rotation_days ?? 0} min={0} max={3650}
-            onChange={(v) => setForm((f) => ({ ...f, rotation_days: v > 0 ? v : null }))} />
-          <NumberField label="Historique de non-réutilisation (0 = désactivé)" value={form.history_count} min={0} max={24}
-            onChange={(v) => setForm((f) => ({ ...f, history_count: v }))} />
-        </div>
-        <p className="mt-3 text-[11px] text-gray-400">
-          L’activation de la rotation démarre le compteur pour tous les comptes (aucun verrouillage immédiat).
-        </p>
-      </Card>
+        <Card title="Expiration &amp; historique" desc="Déconseillés par NIST : à activer seulement si un référentiel l’impose.">
+          <div className="grid grid-cols-2 gap-4">
+            <NumberField label="Expiration (jours, 0 = désactivée)" value={form.rotation_days ?? 0} min={0} max={3650}
+              onChange={(v) => setForm((f) => ({ ...f, rotation_days: v > 0 ? v : null }))} />
+            <NumberField label="Historique de non-réutilisation (0 = désactivé)" value={form.history_count} min={0} max={24}
+              onChange={(v) => setForm((f) => ({ ...f, history_count: v }))} />
+          </div>
+          <p className="mt-3 text-[11px] text-gray-400">
+            L’activation de la rotation démarre le compteur pour tous les comptes (aucun verrouillage immédiat).
+          </p>
+        </Card>
+      </div>
 
       <button type="button" onClick={submit} disabled={saving}
         className="rounded-lg bg-forest-700 hover:bg-forest-900 px-5 py-2 text-[12.5px] font-semibold text-white disabled:opacity-50">

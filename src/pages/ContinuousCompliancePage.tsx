@@ -13,7 +13,7 @@ export function ContinuousCompliancePage(): JSX.Element {
   if (loading) return <LoadingSpinner />
 
   return (
-    <div className="max-w-3xl">
+    <div>
       <h2 className="text-xl font-semibold text-gray-900">Conformité continue</h2>
       <p className="mt-1 text-[13px] text-gray-500">
         Collectez automatiquement la preuve de conformité depuis vos outils : vérifiée, horodatée et versée dans la piste d&apos;audit.

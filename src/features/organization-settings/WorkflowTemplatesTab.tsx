@@ -60,7 +60,7 @@ export function WorkflowTemplatesTab(): JSX.Element {
   }
 
   return (
-    <div className="max-w-2xl">
+    <div>
       <p className="text-[12.5px] text-gray-500 mb-4">
         Cr&eacute;ez des <b>parcours de mission</b> r&eacute;utilisables en d&eacute;s&eacute;lectionnant des &eacute;tapes. &Agrave; la cr&eacute;ation d&rsquo;une mission, vous choisirez le mod&egrave;le &agrave; appliquer&nbsp;; les missions en cours ne changent pas.
       </p>
