@@ -1,6 +1,7 @@
 import { useState, useCallback } from 'react'
 import { supabase } from '../../lib/supabase'
 import { readInvokeError } from '../../lib/edgeError'
+import { useToast } from '../../hooks/useToast'
 
 interface AssignEntry {
   control_id: string
@@ -14,6 +15,7 @@ interface UseAssignControlsResult {
 }
 
 export function useAssignControls(onSuccess?: () => void): UseAssignControlsResult {
+  const toast = useToast()
   const [assigning, setAssigning] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -28,6 +30,7 @@ export function useAssignControls(onSuccess?: () => void): UseAssignControlsResu
     if (fnError) {
       const detail = await readInvokeError(fnError, data, 'Affectation impossible')
       setError(detail)
+      toast.error(detail)
       setAssigning(false)
       return false
     }
@@ -38,10 +41,12 @@ export function useAssignControls(onSuccess?: () => void): UseAssignControlsResu
       return false
     }
 
+    const skipped = (data as { skipped?: number } | null)?.skipped ?? 0
+    if (skipped > 0) toast.warn(`${skipped} contrôle(s) déjà soumis ou validé(s) : auditeur inchangé.`)
     setAssigning(false)
     onSuccess?.()
     return true
-  }, [onSuccess])
+  }, [onSuccess, toast])
 
   return { assignControls, assigning, error }
 }

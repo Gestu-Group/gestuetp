@@ -1,10 +1,12 @@
 import { Check, Clock, X, Calendar, UserCheck, Users } from 'lucide-react'
 import { useValidationTimeline, type ValidatorInfo } from './useValidationTimeline'
+import { isWithClient } from '../../review/reviewQueue'
 import type { AssessmentWithControl } from '../../useAuditorAssessments'
 import type { AssessmentValidation, ValidationStage } from '../../../../types/database.types'
 
 interface ValidationTabProps {
   assessment: AssessmentWithControl | null
+  missionStatus: string
   missionEndDate?: string | null
 }
 
@@ -29,7 +31,8 @@ function formatDateTime(iso: string): string {
   })
 }
 
-function currentStageFor(status: string, stage: ValidationStage): boolean {
+function currentStageFor(status: string, stage: ValidationStage, missionStatus: string): boolean {
+  if (isWithClient(status, missionStatus)) return stage === 'client_review'
   if (stage === 'auditor_submitted') return status === 'submitted'
   if (stage === 'lead_review') return status === 'submitted'
   if (stage === 'associate_review') return status === 'in_review'
@@ -55,7 +58,7 @@ function formatDeadline(iso: string): string {
   return new Date(iso).toLocaleDateString('fr-FR', { day: '2-digit', month: 'long' })
 }
 
-export function ValidationTab({ assessment, missionEndDate }: ValidationTabProps) {
+export function ValidationTab({ assessment, missionStatus, missionEndDate }: ValidationTabProps) {
   const { validations, validatorMap, loading, error } = useValidationTimeline(assessment?.id ?? null)
 
   if (!assessment) {
@@ -85,7 +88,7 @@ export function ValidationTab({ assessment, missionEndDate }: ValidationTabProps
             key={stage}
             stage={stage}
             validation={validationByStage.get(stage)}
-            isCurrent={!validationByStage.get(stage) && currentStageFor(assessment.status, stage)}
+            isCurrent={!validationByStage.get(stage) && currentStageFor(assessment.status, stage, missionStatus)}
             validator={validationByStage.get(stage) ? validatorMap.get(validationByStage.get(stage)!.validated_by) : undefined}
           />
         ))}

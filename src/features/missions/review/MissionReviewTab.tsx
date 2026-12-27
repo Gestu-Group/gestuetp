@@ -93,6 +93,7 @@ export function MissionReviewTab({ mission }: MissionReviewTabProps){
       {selected && (
         <ValidationDetailPanel
           assessment={selected}
+          mission={mission}
           reviewStage={reviewStage}
           onClose={handleClose}
           onReviewed={refetch}

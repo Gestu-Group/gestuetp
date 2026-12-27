@@ -49,7 +49,7 @@ Deno.serve(async (req) => {
       return json({ error: "La mission n'est pas en revue interne" }, 400)
     }
 
-    const { error: uErr } = await admin.from('missions').update({ status: 'fieldwork' }).eq('id', mission_id)
+    const { error: uErr } = await admin.from('missions').update({ status: 'fieldwork' }).eq('id', mission_id).eq('status', 'internal_review')
     if (uErr) {
       console.error('return-to-fieldwork update:', uErr.message)
       return json({ error: 'Erreur lors du renvoi' }, 500)

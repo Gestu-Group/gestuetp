@@ -74,7 +74,7 @@ export function RightRail({ mission, assessment, collapsed, onToggle }: RightRai
       <div className="flex-1 overflow-hidden flex flex-col">
         {activeTab === 'validation' && (
           <div className="flex-1 overflow-y-auto">
-            <ValidationTab assessment={assessment} missionEndDate={mission.end_date ?? null} />
+            <ValidationTab assessment={assessment} missionStatus={mission.status} missionEndDate={mission.end_date ?? null} />
             <PolicyEvidencePanel controlId={assessment?.control_id ?? null} />
           </div>
         )}
