@@ -173,6 +173,25 @@ begin
     insert into ids values ('fournisseur_' || v_who, v_id);
     insert into storage.objects (bucket_id, name) values ('documents', 'vendor-assessments/' || v_id || '/x/test-preuve');
   end loop;
+
+  -- Portail client : ce que le client reçoit de l'équipe d'audit.
+  foreach v_who in array array['a_repondre', 'repondue'] loop
+    insert into public.corrective_action_requests (mission_id, assessment_id, code, finding_classification, description, deadline, status, created_by)
+      values (m.id, a[1], 'TEST-' || v_who, 'minor_nc', 'Test', current_date, case v_who when 'repondue' then 'client_responded' else 'open' end, pg_temp.id('chef'))
+      returning id into v_id;
+    insert into ids values ('car_' || v_who, v_id);
+  end loop;
+  insert into public.client_action_items (mission_id, title, due_date, created_by) values (m.id, 'Test', current_date, pg_temp.id('chef')) returning id into v_id;
+  insert into ids values ('recommandation', v_id);
+  insert into public.interview_schedules (mission_id, auditor_id, title, scheduled_date, scheduled_time)
+    values (m.id, pg_temp.id('auditeur'), 'Test', current_date, '10:00') returning id into v_id;
+  insert into ids values ('entretien', v_id);
+  insert into public.evidence_catalog (control_id, name) select control_id, 'Test ' || gen_random_uuid() from public.control_assessments where id = a[1] returning id into v_ver;
+  insert into public.mission_evidence_requests (mission_id, evidence_catalog_id, requested_by) values (m.id, v_ver, pg_temp.id('chef')) returning id into v_id;
+  insert into ids values ('demande', v_id);
+  insert into public.assessment_validations (assessment_id, stage, decision, comment, validated_by) values
+    (pg_temp.id('evaluation_partant'), 'lead_review', 'rejected', 'Test interne', pg_temp.id('chef')),
+    (pg_temp.id('evaluation_partant'), 'client_review', 'approved', null, pg_temp.id('approbateur'));
 end $$;
 
 insert into essais (qui, quoi, attendu, sql) values
@@ -206,6 +225,24 @@ insert into essais (qui, quoi, attendu, sql) values
   -- Client approbateur
   ('approbateur', 'enregistrer une validation', 'refus', $q$insert into public.assessment_validations (assessment_id, stage, decision, validated_by) values (pg_temp.id('soumis'), 'client_review', 'approved', pg_temp.id('approbateur'))$q$),
   ('approbateur', 'modifier une évaluation', 'refus', $q$update public.control_assessments set status = 'approved' where id = pg_temp.id('soumis')$q$),
+  -- Portail client (00400) : le client répond, il ne décide pas à la place de l'équipe
+  ('approbateur', 'répondre à une action corrective', 'permis', $q$update public.corrective_action_requests set client_action = 'x', client_root_cause = 'x', client_target_date = current_date, client_responsible_id = pg_temp.id('contact'), status = 'client_responded' where id = pg_temp.id('car_a_repondre')$q$),
+  ('approbateur', 'accepter sa propre action corrective', 'refus', $q$update public.corrective_action_requests set status = 'verified', verification_status = 'accepted' where id = pg_temp.id('car_repondue')$q$),
+  ('approbateur', 'terminer une action par le seul statut', 'refus', $q$update public.corrective_action_requests set status = 'closed' where id = pg_temp.id('car_a_repondre')$q$),
+  ('approbateur', 'répondre en repoussant l''échéance', 'refus', $q$update public.corrective_action_requests set client_action = 'x', status = 'client_responded', deadline = current_date + 90 where id = pg_temp.id('car_a_repondre')$q$),
+  ('approbateur', 'changer sa réponse pendant l''examen', 'refus', $q$update public.corrective_action_requests set client_action = 'y' where id = pg_temp.id('car_repondue')$q$),
+  ('auditeur', 'modifier une action corrective', 'permis', $q$update public.corrective_action_requests set deadline = current_date + 90 where id = pg_temp.id('car_a_repondre')$q$),
+  ('approbateur', 'avancer une recommandation', 'permis', $q$update public.client_action_items set status = 'done' where id = pg_temp.id('recommandation')$q$),
+  ('approbateur', 'repousser la date d''une recommandation', 'refus', $q$update public.client_action_items set due_date = current_date + 90 where id = pg_temp.id('recommandation')$q$),
+  ('auditeur', 'modifier une recommandation', 'permis', $q$update public.client_action_items set due_date = current_date + 90 where id = pg_temp.id('recommandation')$q$),
+  ('approbateur', 'lire un entretien', 'permis', $q$select 1 from public.interview_schedules where id = pg_temp.id('entretien')$q$),
+  ('approbateur', 'annuler un entretien', 'refus', $q$update public.interview_schedules set status = 'cancelled' where id = pg_temp.id('entretien')$q$),
+  ('auditeur', 'annuler un entretien', 'permis', $q$update public.interview_schedules set status = 'cancelled' where id = pg_temp.id('entretien')$q$),
+  ('approbateur', 'lire une demande de document', 'permis', $q$select 1 from public.mission_evidence_requests where id = pg_temp.id('demande')$q$),
+  ('approbateur', 'classer une demande de document', 'refus', $q$update public.mission_evidence_requests set status = 'accepted' where id = pg_temp.id('demande')$q$),
+  ('serveur', 'enregistrer un refus de document', 'permis', $q$update public.mission_evidence_requests set status = 'declined_by_client' where id = pg_temp.id('demande')$q$),
+  ('approbateur', 'lire un commentaire de relecture interne', 'refus', $q$select 1 from public.assessment_validations where assessment_id = pg_temp.id('evaluation_partant') and stage = 'lead_review'$q$),
+  ('approbateur', 'lire une décision du client', 'permis', $q$select 1 from public.assessment_validations where assessment_id = pg_temp.id('evaluation_partant') and stage = 'client_review'$q$),
   -- Risques : lecture pour tous, écriture avec can_manage_risks
   ('auditeur', 'lire un risque', 'permis', $q$select 1 from public.risk_scenarios where id = pg_temp.id('risque')$q$),
   ('auditeur', 'créer un risque', 'refus', $q$insert into public.risk_scenarios (organization_id, title, inherent_likelihood, inherent_impact) values (pg_temp.id('cabinet'), 'x', 1, 1)$q$),
