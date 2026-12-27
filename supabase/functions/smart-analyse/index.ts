@@ -6,6 +6,9 @@ import { CLAUDE_SONNET } from '../_shared/models.ts'
 import { authenticateCaller } from '../_shared/auth.ts'
 import { requireMissionTeam } from '../_shared/mission-team.ts'
 import { guardAiExposure, resolveAiConsent } from '../_shared/ai-gate.ts'
+import { AI_DISABLED_REASON, isAiEnabled } from '../_shared/ai-guard.ts'
+import { docExclusion, type ExcludedDocument } from '../_shared/ai-doc-exposure.ts'
+import { prepareDocuments, type AnalysisDoc } from './documents.ts'
 import { rehydrate } from '../_shared/ai-pseudonymize.ts'
 
 // ============================================================================
@@ -61,6 +64,12 @@ function validateFinding(raw: unknown): AiFinding | null {
   return { classification, description, risk, recommendation, priority, proposed_deadline_days }
 }
 
+/** Réponse quand rien n'est envoyé à l'IA. */
+function skipped(reason: string): Response {
+  return new Response(JSON.stringify({ findings: [], analysis_summary: '', skipped_reason: reason }),
+    { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders })
@@ -79,7 +88,7 @@ Deno.serve(async (req) => {
     const admin = createClient(supabaseUrl, serviceRoleKey)
     const callerAuth = req.headers.get('Authorization') ?? ''
 
-    // Authentification obligatoire (la fonction lit des donnees tenant + genere des URLs signees via service_role)
+    // Authentification obligatoire (la fonction lit des donnees tenant via service_role)
     const auth = await authenticateCaller(admin, req)
     if (!auth.ok) {
       return new Response(JSON.stringify({ error: auth.message }),
@@ -189,15 +198,13 @@ Deno.serve(async (req) => {
     // -- 2. Fetch documents - priority to those tied to this control ----------
     // deno-lint-ignore no-explicit-any
     type ContentBlock = any
-    // deno-lint-ignore no-explicit-any
-    type DocRow = any
+    type DocRow = AnalysisDoc
 
     const contentParts: ContentBlock[] = []
     const docDescriptions: string[] = []
     const MAX_DOCS = 5
-    let pdfCount = 0
     let useFilesApi = false
-    const MAX_PDFS = 1
+    const excluded: ExcludedDocument[] = []
 
     const dedicatedDocs: DocRow[] = []
     const dedicatedPaths = new Set<string>()
@@ -205,7 +212,7 @@ Deno.serve(async (req) => {
 
     if (mission_id && control_id) {
       const { data: directDocs } = await admin.from('documents')
-        .select('file_name, file_path, mime_type, file_size, anthropic_file_id, anthropic_file_kind, evidence_request_id, ai_sensitivity, ai_secret_count')
+        .select('id, file_name, file_path, file_size, anthropic_file_id, anthropic_file_kind, evidence_request_id, ai_sensitivity, ai_secret_count')
         .eq('mission_id', mission_id)
         .eq('control_id', control_id)
         .order('created_at', { ascending: false })
@@ -218,7 +225,7 @@ Deno.serve(async (req) => {
 
       const { data: viaEvidence } = await admin.from('documents')
         .select(`
-          file_name, file_path, mime_type, file_size, anthropic_file_id, anthropic_file_kind, evidence_request_id, ai_sensitivity, ai_secret_count,
+          id, file_name, file_path, file_size, anthropic_file_id, anthropic_file_kind, evidence_request_id, ai_sensitivity, ai_secret_count,
           evidence_request:mission_evidence_requests!evidence_request_id (
             evidence_catalog:evidence_catalog!evidence_catalog_id ( control_id )
           )
@@ -226,7 +233,7 @@ Deno.serve(async (req) => {
         .eq('mission_id', mission_id)
         .not('evidence_request_id', 'is', null)
         .order('created_at', { ascending: false })
-      for (const d of (viaEvidence ?? []) as DocRow[]) {
+      for (const d of (viaEvidence ?? []) as unknown as DocRow[]) {
         const ctrlId = d.evidence_request?.evidence_catalog?.control_id
         if (ctrlId === control_id && !dedicatedPaths.has(d.file_path)) {
           dedicatedDocs.push(d)
@@ -234,144 +241,38 @@ Deno.serve(async (req) => {
         }
       }
       dedicatedCount = dedicatedDocs.length
-
-      // Garde documentaire (RFC 0012) : refuser l'analyse si un document du périmètre est
-      // sensible sans accord. Un secret bloque toujours ; un document « élevé » exige le
-      // consentement client. Ferme l'écart « document bloqué mais analyse qui tourne ».
-      const hasSecretDoc = dedicatedDocs.some((d) => (d.ai_secret_count ?? 0) > 0)
-      const hasElevatedDoc = dedicatedDocs.some((d) => d.ai_sensitivity === 'elevee')
-      if (hasSecretDoc || hasElevatedDoc) {
-        const consent = cabinetIdForLog
-          ? await resolveAiConsent(admin, cabinetIdForLog, mission_id, null)
-          : false
-        if (hasSecretDoc) {
-          return new Response(JSON.stringify({ findings: [], analysis_summary: '', skipped_reason: 'blocked' }),
-            { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
-        }
-        if (hasElevatedDoc && !consent) {
-          return new Response(JSON.stringify({ findings: [], analysis_summary: '', skipped_reason: 'consent_required' }),
-            { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
-        }
-      }
-
-      const dedicatedNeedingUpload = dedicatedDocs.filter((d) => !d.anthropic_file_id)
-      if (dedicatedNeedingUpload.length > 0 && callerAuth) {
-        console.log(`[smart-analyse] Self-heal: triggering upload for ${dedicatedNeedingUpload.length} dedicated doc(s) without file_id`)
-        const uploadUrl = `${supabaseUrl}/functions/v1/ai-documents`
-        for (const doc of dedicatedNeedingUpload) {
-          const { data: docRow } = await admin
-            .from('documents')
-            .select('id')
-            .eq('file_path', doc.file_path)
-            .single()
-          const docId = (docRow as { id?: string } | null)?.id
-          if (!docId) {
-            console.warn(`[smart-analyse] self-heal: cannot resolve doc id for ${doc.file_name}`)
-            continue
-          }
-          try {
-            const res = await fetch(uploadUrl, {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                'Authorization': callerAuth,
-                'apikey': anonKey,
-              },
-              body: JSON.stringify({ action: 'upload', document_id: docId }),
-            })
-            if (!res.ok) {
-              const body = await res.text().catch(() => '')
-              console.warn(`[smart-analyse] self-heal upload failed for ${doc.file_name}: status=${res.status} body=${body.slice(0, 200)}`)
-              continue
-            }
-            const out = await res.json() as { file_id?: string; kind?: 'document' | 'image' }
-            if (out.file_id) {
-              doc.anthropic_file_id = out.file_id
-              doc.anthropic_file_kind = out.kind ?? 'document'
-              console.log(`[smart-analyse] self-heal OK for ${doc.file_name} -> ${out.file_id}`)
-            }
-          } catch (err) {
-            const msg = err instanceof Error ? err.message : 'unknown'
-            console.warn(`[smart-analyse] self-heal threw for ${doc.file_name}: ${msg}`)
-          }
-        }
-      }
     }
 
-    let docs: DocRow[] = []
-    if (mission_id) {
-      const { data: otherDocs } = await admin.from('documents')
-        .select('file_name, file_path, mime_type, file_size, anthropic_file_id, anthropic_file_kind, evidence_request_id')
-        .eq('mission_id', mission_id)
-        .order('created_at', { ascending: false }).limit(10)
-      const generalDocs = ((otherDocs ?? []) as DocRow[]).filter((d) => !dedicatedPaths.has(d.file_path))
-      docs = [...dedicatedDocs, ...generalDocs]
-      console.log(`[smart-analyse] dedicated=${dedicatedCount} general=${generalDocs.length} for control_id=${control_id ?? 'none'}`)
+    if (!(await isAiEnabled(admin, cabinetIdForLog))) return skipped(AI_DISABLED_REASON)
 
-      if (docs.length > 0) {
-        for (const doc of docs.slice(0, MAX_DOCS)) {
-          const ext = doc.file_name.split('.').pop()?.toLowerCase()
-          const isImage = ['jpg', 'jpeg', 'png', 'gif', 'webp'].includes(ext ?? '')
-          const isPdf = ext === 'pdf'
-          const role = dedicatedPaths.has(doc.file_path) ? 'DEDIE' : 'CONTEXTE'
-          const sizeMb = doc.file_size ? `${(doc.file_size / 1024 / 1024).toFixed(1)}Mo` : '?'
+    const { data: otherDocs } = await admin.from('documents')
+      .select('id, file_name, file_path, file_size, anthropic_file_id, anthropic_file_kind, evidence_request_id, ai_sensitivity, ai_secret_count')
+      .eq('mission_id', mission_id)
+      .order('created_at', { ascending: false }).limit(10)
+    const generalDocs = ((otherDocs ?? []) as DocRow[]).filter((d) => !dedicatedPaths.has(d.file_path))
+    const candidates = [...dedicatedDocs, ...generalDocs]
 
-          if (doc.anthropic_file_id) {
-            const kind: 'document' | 'image' = doc.anthropic_file_kind === 'image' ? 'image' : 'document'
-            contentParts.push({
-              type: kind,
-              source: { type: 'file', file_id: doc.anthropic_file_id },
-            })
-            useFilesApi = true
-            docDescriptions.push(`[${role}] [${doc.file_name}] OK Files API (${sizeMb}, kind=${kind})`)
-            console.log(`[smart-analyse] [${role}] file_id ${doc.anthropic_file_id} kind=${kind} for ${doc.file_name}`)
-            continue
-          }
+    // Chaque document est contrôlé avant l'envoi, y compris ceux joints « pour le contexte ».
+    // Seule la copie issue du contrôle part vers l'IA, jamais l'original.
+    const consent = await resolveAiConsent(admin, team.cabinetId, mission_id, null)
+    await prepareDocuments(candidates, { hasConsent: consent, max: MAX_DOCS, supabaseUrl, anonKey, callerAuth })
 
-          if (!isImage && !isPdf) {
-            docDescriptions.push(`[${role}] [${doc.file_name}] (format ${ext ?? '?'} : conversion IA en attente)`)
-            console.warn(`[smart-analyse] [${role}] SKIPPED ${doc.file_name} (format ${ext ?? '?'}, no anthropic_file_id)`)
-            continue
-          }
+    // Une pièce de CE contrôle bloquée arrête l'analyse ; un document de contexte est seulement écarté.
+    const dedicatedReasons = dedicatedDocs.map((d) => docExclusion(d, consent))
+    if (dedicatedReasons.includes('blocked')) return skipped('blocked')
+    if (dedicatedReasons.includes('consent_required')) return skipped('consent_required')
 
-          if (isPdf) {
-            if (pdfCount >= MAX_PDFS) {
-              docDescriptions.push(`[${role}] [${doc.file_name}] (limite a ${MAX_PDFS} PDF en mode URL)`)
-              continue
-            }
-            if (doc.file_size && doc.file_size > 10 * 1024 * 1024) {
-              docDescriptions.push(`[${role}] [${doc.file_name}] (trop volumineux pour mode URL : ${sizeMb})`)
-              continue
-            }
-            const { data: signedData, error: signErr } = await admin.storage
-              .from('documents').createSignedUrl(doc.file_path, 3600)
-            if (signErr || !signedData?.signedUrl) {
-              docDescriptions.push(`[${role}] [${doc.file_name}] (erreur URL)`)
-              continue
-            }
-            contentParts.push({
-              type: 'document',
-              source: { type: 'url', url: signedData.signedUrl },
-            })
-            pdfCount++
-            docDescriptions.push(`[${role}] [${doc.file_name}] OK URL (${sizeMb})`)
-          } else {
-            const { data: signedData, error: signErr } = await admin.storage
-              .from('documents').createSignedUrl(doc.file_path, 3600)
-            if (signErr || !signedData?.signedUrl) {
-              docDescriptions.push(`[${role}] [${doc.file_name}] (erreur URL)`)
-              continue
-            }
-            const mediaTypes: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp' }
-            contentParts.push({
-              type: 'image',
-              source: { type: 'url', url: signedData.signedUrl, media_type: mediaTypes[ext ?? ''] ?? 'image/jpeg' },
-            })
-            docDescriptions.push(`[${role}] [${doc.file_name}] OK image (${sizeMb})`)
-          }
-        }
-      }
+    for (const doc of candidates) {
+      const reason = docExclusion(doc, consent) ?? (doc.anthropic_file_id ? null : 'unavailable')
+      if (reason) { excluded.push({ file_name: doc.file_name, reason }); continue }
+      if (contentParts.length >= MAX_DOCS) continue
+      const role = dedicatedPaths.has(doc.file_path) ? 'DEDIE' : 'CONTEXTE'
+      const kind = doc.anthropic_file_kind === 'image' ? 'image' : 'document'
+      contentParts.push({ type: kind, source: { type: 'file', file_id: doc.anthropic_file_id } })
+      useFilesApi = true
+      docDescriptions.push(`[${role}] [${doc.file_name}]`)
     }
+    console.log(`[smart-analyse] dedicated=${dedicatedCount} general=${generalDocs.length} joined=${contentParts.length} excluded=${excluded.length}`)
 
     // -- 3. Build prompt (sections-based, only include what we have) ----------
     const promptSections: string[] = []
@@ -439,7 +340,7 @@ JSON uniquement, en francais. Maximum ${MAX_FINDINGS} findings.`
     const prompt = promptIntro + '\n\n' + promptSections.join('\n\n') + '\n\n' + promptInstructions
 
     // Garde d'exposition IA (P2) : kill-switch + détection + consentement + politique + caviardage + scellement F6.
-    // Porte sur le contexte textuel ; le contenu des documents (file_id/URL) n'est pas lisible ici.
+    // Porte sur le contexte textuel ; les documents ont été contrôlés un par un plus haut.
     const gate = await guardAiExposure({
       admin,
       cabinetId: cabinetIdForLog,
@@ -577,6 +478,7 @@ JSON uniquement, en francais. Maximum ${MAX_FINDINGS} findings.`
       suggested_conformity_level,
       docs_analyzed: contentParts.length - 1,
       dedicated_docs: dedicatedCount,
+      excluded_documents: excluded,
     }), { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
 
   } catch (err) {

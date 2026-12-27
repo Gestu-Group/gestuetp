@@ -19,6 +19,12 @@ export interface Persona {
   aiGate?: string
   /** Colonnes à forcer sur les lignes lues, par exemple le statut de la mission. */
   row?: Record<string, unknown>
+  /** Documents de la mission. Leur présence active la fausse IA, qui note tout ce qu'elle reçoit. */
+  docs?: Record<string, unknown>[]
+  /** Contenu du fichier stocké. */
+  stored?: string
+  /** Réponse de ai-documents quand une autre fonction lui demande un contrôle. */
+  scan?: Record<string, unknown>
 }
 
 export interface Call {
@@ -33,6 +39,8 @@ export interface Outcome {
   text: string
   /** Écritures reçues par le faux serveur : « POST missions ». */
   writes: string[]
+  /** Envois reçus par la fausse IA : méthode, chemin et contenu. */
+  sent: string[]
 }
 
 export const INSIDER: Persona = {
@@ -80,11 +88,21 @@ function answer(p: Persona, url: URL, body: string): unknown[] | Record<string, 
   if (path.includes('/rpc/ai_usage_gate')) return p.aiGate ?? 'ok'
   if (path.includes('/rpc/')) return null
   const table = path.split('/').pop() ?? ''
+  if (table === 'documents' && p.docs) return matching(p.docs, url.searchParams)
   const r = row(p, table, table === 'users' && url.searchParams.has('auth_id'))
   if (isHidden(p, table, r, url.searchParams)) return []
   // « id=in.(a,b) » : une ligne par identifiant demandé.
   const ids = url.searchParams.get('id')?.match(/^in\.\((.*)\)$/)?.[1].split(',')
   return ids ? ids.map((id) => ({ ...r, id })) : [r]
+}
+
+/** Filtres PostgREST utilisés sur les documents : égalité, liste, non nul. */
+function matching(docs: Record<string, unknown>[], filters: URLSearchParams): Record<string, unknown>[] {
+  return docs.map((d): Record<string, unknown> => ({ mission_id: 'm', control_id: null, evidence_request_id: null, ...d })).filter((d) => [...filters].every(([column, f]) => {
+    if (f.startsWith('eq.')) return String(d[column]) === f.slice(3)
+    if (f.startsWith('in.(')) return f.slice(4, -1).split(',').includes(String(d[column]))
+    return f !== 'not.is.null' || d[column] !== null
+  }))
 }
 
 /** La ligne n'est pas servie si la personne n'est pas rattachée, ou si un filtre d'organisation l'exclut. */
@@ -96,11 +114,17 @@ function isHidden(p: Persona, table: string, r: Record<string, unknown>, filters
   })
 }
 
-function fakeSupabase(p: Persona, writes: string[]): Deno.HttpServer<Deno.NetAddr> {
+function fakeSupabase(p: Persona, writes: string[], sent: string[]): Deno.HttpServer<Deno.NetAddr> {
   return Deno.serve({ hostname: '127.0.0.1', port: 0, onListen: () => {} }, async (req) => {
     const url = new URL(req.url)
     const path = url.pathname
     const body = await req.text()
+    if (path.startsWith('/fausse-ia/')) {
+      sent.push(`${req.method} ${path.slice('/fausse-ia'.length)} ${body}`)
+      return Response.json({ id: 'copie-neuve', content: [{ type: 'text', text: '{"findings":[]}' }], usage: {} })
+    }
+    if (p.docs && path.startsWith('/storage/')) return new Response(p.stored ?? '')
+    if (p.scan && path === '/functions/v1/ai-documents') return Response.json(p.scan)
     const isWrite = !['GET', 'HEAD'].includes(req.method)
     if (isWrite && !path.includes('/rpc/') && !path.includes('/auth/v1/user')) writes.push(`${req.method} ${path.split('/').pop()}`)
     if (path.startsWith('/auth/v1/admin/')) writes.push(`${req.method} ${path}`)
@@ -122,25 +146,29 @@ function freePort(): number {
 /** Démarre la fonction une seule fois pour ce profil et joue les appels dans l'ordre. */
 export async function run(root: string, fn: string, persona: Persona, calls: Call[]): Promise<Outcome[]> {
   const writes: string[] = []
-  const server = fakeSupabase(persona, writes)
+  const sent: string[] = []
+  const server = fakeSupabase(persona, writes, sent)
   const port = freePort()
   const child = new Deno.Command('deno', {
-    args: ['run', '--no-check', '--no-lock', '--allow-env', '--allow-read', '--allow-sys', '--allow-net=127.0.0.1', '--node-modules-dir=none', `${root}/${fn}/index.ts`],
+    args: ['run', '--no-check', '--no-lock', '--allow-env', '--allow-read', '--allow-sys', '--allow-net=127.0.0.1', '--node-modules-dir=none', new URL('./entry.ts', import.meta.url).pathname, `${root}/${fn}/index.ts`],
     clearEnv: true, stdout: 'null', stderr: 'null', cwd: Deno.env.get('TMPDIR') ?? '/tmp',
     env: {
       PATH: Deno.env.get('PATH') ?? '', HOME: Deno.env.get('HOME') ?? '',
       DENO_SERVE_ADDRESS: `tcp:127.0.0.1:${port}`, SUPABASE_URL: `http://127.0.0.1:${server.addr.port}`,
       SUPABASE_SERVICE_ROLE_KEY: 'k', SUPABASE_ANON_KEY: 'k', ANTHROPIC_API_KEY: 'k', MFA_ENFORCE: 'on',
       PROBATIVE_CRON_SECRET: CRON_SECRET, PROBATIVE_TSA_URL: 'off', CONNECTOR_CRON_SECRET: CRON_SECRET, REVIEW_CRON_SECRET: CRON_SECRET,
-      FEASIBILITY_CALLBACK_SECRET: CRON_SECRET,
+      FEASIBILITY_CALLBACK_SECRET: CRON_SECRET, AI_CLEANUP_CRON_SECRET: CRON_SECRET, FAKE_AI: persona.docs ? 'on' : 'off',
     },
   }).spawn()
   try {
     const out: Outcome[] = []
     for (const c of calls) {
       writes.length = 0
+      sent.length = 0
       const { status, text } = await send(port, persona, c)
-      out.push({ status, text, writes: [...writes] })
+      // Les envois en tâche de fond finissent juste après la réponse.
+      if (persona.docs) await new Promise((ok) => setTimeout(ok, 300))
+      out.push({ status, text, writes: [...writes], sent: [...sent] })
     }
     return out
   } finally {
@@ -156,7 +184,7 @@ async function send(port: number, p: Persona, c: Call): Promise<{ status: number
   for (let i = 0; i < 120; i++) {
     try {
       const r = await fetch(`http://127.0.0.1:${port}/`, { method: 'POST', headers, body: c.form ?? JSON.stringify(c.body ?? {}), signal: AbortSignal.timeout(15_000) })
-      return { status: r.status, text: (await r.text()).slice(0, 400) }
+      return { status: r.status, text: (await r.text()).slice(0, 2000) }
     } catch (e) {
       if (e instanceof DOMException) return { status: 0, text: 'sans réponse' }
       await new Promise((ok) => setTimeout(ok, 150))

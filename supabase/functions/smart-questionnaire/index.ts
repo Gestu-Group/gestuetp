@@ -5,7 +5,8 @@ import { CLAUDE_SONNET } from '../_shared/models.ts'
 import { corsHeaders } from '../_shared/cors.ts'
 import { authenticateCaller } from '../_shared/auth.ts'
 import { requireMissionTeam } from '../_shared/mission-team.ts'
-import { guardAiExposure } from '../_shared/ai-gate.ts'
+import { guardAiExposure, resolveAiConsent } from '../_shared/ai-gate.ts'
+import { docExclusion } from '../_shared/ai-doc-exposure.ts'
 
 /**
  * Edge Function : smart-questionnaire (Passe 2 du pipeline IA)
@@ -81,6 +82,8 @@ interface DocRow {
   ai_metadata: DocumentAiMetadata | null
   ai_extracted_at: string | null
   ai_extract_error: string | null
+  ai_sensitivity: string | null
+  ai_secret_count: number | null
 }
 
 const MODEL = CLAUDE_SONNET
@@ -187,15 +190,20 @@ Deno.serve(async (req) => {
     // cache obsolète automatiquement.
     const { data: docsData } = await admin
       .from('documents')
-      .select('id, file_name, anthropic_file_id, anthropic_file_kind, ai_metadata, ai_extracted_at, ai_extract_error')
+      .select('id, file_name, anthropic_file_id, anthropic_file_kind, ai_metadata, ai_extracted_at, ai_extract_error, ai_sensitivity, ai_secret_count')
       .eq('mission_id', mission_id)
       .order('created_at', { ascending: false })
 
-    let allDocs = (docsData ?? []) as DocRow[]
+    // Un document bloqué ne sert ni en pièce jointe ni par son résumé.
+    const hasConsent = await resolveAiConsent(admin, mission.cabinet_id, mission_id, mission.client_id)
+    const isAllowed = (d: DocRow): boolean => docExclusion(d, hasConsent) === null
+    const loadedDocs = (docsData ?? []) as DocRow[]
+    const docsSkipped = loadedDocs.filter((d) => !isAllowed(d)).map((d) => d.file_name)
+    let allDocs = loadedDocs.filter(isAllowed)
     if (allDocs.length === 0) {
       return jsonResponse({
         answers: [], docs_analyzed: 0, docs_total: 0,
-        docs_analyzed_names: [], docs_skipped: [], docs_failed: [],
+        docs_analyzed_names: [], docs_skipped: docsSkipped, docs_failed: [],
       })
     }
 
@@ -228,10 +236,10 @@ Deno.serve(async (req) => {
       const backfillResult = await runBackfill(admin, pendingDocs, authHeader)
       const { data: refreshed } = await admin
         .from('documents')
-        .select('id, file_name, anthropic_file_id, anthropic_file_kind, ai_metadata, ai_extracted_at, ai_extract_error')
+        .select('id, file_name, anthropic_file_id, anthropic_file_kind, ai_metadata, ai_extracted_at, ai_extract_error, ai_sensitivity, ai_secret_count')
         .eq('mission_id', mission_id)
         .order('created_at', { ascending: false })
-      allDocs = (refreshed ?? []) as DocRow[]
+      allDocs = ((refreshed ?? []) as DocRow[]).filter(isAllowed)
       const postExtracted = allDocs.filter((d) => d.ai_extracted_at).length
       const postFailed = allDocs.filter((d) => d.ai_extract_error && !isTransientError(d.ai_extract_error)).length
       const postPendingAll = allDocs.filter(
@@ -252,7 +260,7 @@ Deno.serve(async (req) => {
           docs_analyzed: 0,
           docs_total: allDocs.length,
           docs_analyzed_names: [],
-          docs_skipped: [],
+          docs_skipped: docsSkipped,
           docs_failed: [],
           backfill_in_progress: true,
           backfill_processed: doneAmongTodo,
@@ -280,7 +288,7 @@ Deno.serve(async (req) => {
           docs_analyzed: cached.docs_analyzed_names?.length ?? 0,
           docs_total: cached.docs_total ?? 0,
           docs_analyzed_names: cached.docs_analyzed_names ?? [],
-          docs_skipped: [],
+          docs_skipped: docsSkipped,
           docs_failed: cached.docs_failed ?? [],
           from_cache: true,
         })
@@ -304,7 +312,7 @@ Deno.serve(async (req) => {
     }
 
     // Garde d'exposition IA (P2) : kill-switch + détection + consentement + politique + caviardage + scellement F6.
-    // Les documents (file_id) ont déjà été filtrés à l'upload ; on filtre ici le contexte client inline.
+    // Les documents ont été filtrés plus haut ; on filtre ici le contexte client inline.
     const gate = await guardAiExposure({
       admin,
       cabinetId: mission.cabinet_id,
@@ -321,7 +329,7 @@ Deno.serve(async (req) => {
     if (!gate.allowed) {
       return jsonResponse({
         answers: [], docs_analyzed: 0, docs_total: 0,
-        docs_analyzed_names: [], docs_skipped: [], docs_failed: [],
+        docs_analyzed_names: [], docs_skipped: docsSkipped, docs_failed: [],
         skipped_reason: gate.skipped_reason,
       })
     }
@@ -337,6 +345,7 @@ Deno.serve(async (req) => {
     // 6. Pièces dédiées : docs uploadés en réponse à une demande de preuve
     //    (mapping fort doc → contrôle / sujet) + pièces déclinées par le client.
     const evidenceContext = await loadEvidenceContext(admin, mission_id)
+    evidenceContext.dedicatedDocs = evidenceContext.dedicatedDocs.filter((d) => !docsSkipped.includes(d.file_name))
     if (evidenceContext.dedicatedDocs.length > 0 || evidenceContext.declinedRequests.length > 0) {
       console.log(`[smart-questionnaire] Evidence context: ${evidenceContext.dedicatedDocs.length} dedicated, ${evidenceContext.declinedRequests.length} declined`)
     }
@@ -382,7 +391,7 @@ Deno.serve(async (req) => {
       docs_analyzed: result.docs_analyzed_names.length,
       docs_total: allDocs.length,
       docs_analyzed_names: result.docs_analyzed_names,
-      docs_skipped: [],
+      docs_skipped: docsSkipped,
       docs_failed: result.docs_failed,
       mode: useMetadataMode ? 'metadata' : 'fallback',
     })

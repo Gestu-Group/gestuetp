@@ -1,5 +1,6 @@
 import { Sparkles, RefreshCw, Check } from 'lucide-react'
 import { SafeMarkdown } from '../../../../components/ui/SafeMarkdown'
+import type { ExcludedDocument } from '../../aiSkip'
 import type { FindingClassification, FindingPriority } from '../findings/useAssessmentFindings'
 
 export interface AiFinding {
@@ -20,6 +21,7 @@ export interface AiAnalysis {
   suggested_conformity_level?: 'c' | 'lc' | 'pc' | 'nc' | 'na'
   docs_analyzed: number
   cadrage_answers_count?: number
+  excluded_documents?: ExcludedDocument[]
 }
 
 const FINDING_CARD_COLORS: Record<FindingClassification, string> = {

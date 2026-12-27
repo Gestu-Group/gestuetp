@@ -4,6 +4,7 @@ import { readInvokeError } from '../../../lib/edgeError'
 import { useFeatureFlag } from '../../../hooks/useFeatureFlag'
 import { AiPreflightPanel } from '../../../components/ui/AiPreflightPanel'
 import { isAiSkip } from '../aiSkip'
+import { ExcludedDocumentsNotice } from './steps/ExcludedDocumentsNotice'
 import { AiAnalysisPanel, type AiAnalysis, type AiFinding } from './steps/AiAnalysisPanel'
 import type { ConformityLevel } from '../mission-constants'
 import type { AssessmentWithControl } from '../useAuditorAssessments'
@@ -92,6 +93,7 @@ export function AiPreAnalysisSection({ assessment, observations, evidenceNotes, 
         findings: rawFindings,
         suggested_conformity_level: data.suggested_conformity_level,
         docs_analyzed: data.docs_analyzed ?? 0,
+        excluded_documents: Array.isArray(data.excluded_documents) ? data.excluded_documents : [],
       })
     }
     setAiLoading(false)
@@ -132,6 +134,8 @@ export function AiPreAnalysisSection({ assessment, observations, evidenceNotes, 
       )}
 
       <AiPreflightPanel reason={aiSkip} onDismiss={() => setAiSkip(null)} />
+
+      {aiAnalysis && <ExcludedDocumentsNotice documents={aiAnalysis.excluded_documents ?? []} />}
 
       {aiAnalysis && (
         <AiAnalysisPanel

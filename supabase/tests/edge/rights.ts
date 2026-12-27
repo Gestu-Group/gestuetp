@@ -41,6 +41,7 @@ const orgChart = new FormData()
 orgChart.append('mission_id', 'm')
 
 export const RULES: Record<string, Rule> = {
+  'ai-file-cleanup': cron,
   'admin-add-member': platform,
   'admin-cabinet': platform,
   'admin-cabinet-branding': platform,

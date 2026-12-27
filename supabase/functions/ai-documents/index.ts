@@ -6,7 +6,8 @@ import { logAiCall } from '../_shared/log-ai-call.ts'
 import { CLAUDE_SONNET } from '../_shared/models.ts'
 import { authenticateCaller, ACCESS_DENIED, type CallerProfile } from '../_shared/auth.ts'
 import { requireMissionTeam } from '../_shared/mission-team.ts'
-import { guardAiExposure } from '../_shared/ai-gate.ts'
+import { guardAiExposure, resolveAiConsent } from '../_shared/ai-gate.ts'
+import { docExclusion } from '../_shared/ai-doc-exposure.ts'
 // @deno-types="npm:@types/mammoth"
 import mammoth from 'npm:mammoth@1.6.0'
 import * as XLSX from 'npm:xlsx@0.18.5'
@@ -33,6 +34,9 @@ const MAX_FILE_SIZE = 32 * 1024 * 1024 // 32 MB (Anthropic Files API limit)
 // Plafond dédié à l'extraction de texte PDF (pdfjs via unpdf est plus gourmand en
 // mémoire que mammoth/sheetjs) : au-delà, on n'extrait pas (PDF envoyé natif, non inspecté).
 const MAX_PDF_EXTRACT = 15 * 1024 * 1024 // 15 MB
+
+/** En dessous, un PDF est considéré comme scanné, donc non inspecté. */
+const MIN_PDF_CHARS_PER_PAGE = 50
 
 type FileKind = 'document' | 'image'
 
@@ -106,7 +110,7 @@ async function callerInTeam(
 async function handleUpload(
   admin: ReturnType<typeof createClient>,
   anthropicKey: string,
-  body: { document_id: string; ocr_text?: string },
+  body: { document_id: string; ocr_text?: string; wait?: boolean },
   callerAuth: string,
   caller: CallerProfile,
 ): Promise<Response> {
@@ -115,7 +119,7 @@ async function handleUpload(
 
   const { data: doc, error: docErr } = await admin
     .from('documents')
-    .select('id, file_name, file_path, file_size, mime_type, anthropic_file_id, mission_id')
+    .select('id, file_name, file_path, file_size, mime_type, anthropic_file_id, anthropic_file_kind, mission_id, ai_sensitivity, ai_secret_count')
     .eq('id', document_id)
     .single()
 
@@ -129,8 +133,12 @@ async function handleUpload(
   const { data: mForAi } = await admin.from('missions').select('cabinet_id').eq('id', (doc as { mission_id?: string }).mission_id).maybeSingle()
   const cabinetId = (mForAi as { cabinet_id?: string } | null)?.cabinet_id ?? null
 
-  if (doc.anthropic_file_id) {
-    return jsonResponse({ file_id: doc.anthropic_file_id, already_uploaded: true })
+  // Jamais contrôlé : on ne réutilise pas la copie existante, on reprend depuis le contrôle.
+  if (doc.anthropic_file_id && doc.ai_sensitivity) {
+    return jsonResponse({
+      file_id: doc.anthropic_file_id, kind: doc.anthropic_file_kind ?? 'document', already_uploaded: true,
+      ai_sensitivity: doc.ai_sensitivity, ai_secret_count: doc.ai_secret_count,
+    })
   }
 
   if (doc.file_size && doc.file_size > MAX_FILE_SIZE) {
@@ -191,6 +199,7 @@ async function handleUpload(
     functionName: 'ai-documents',
     actorUserId: caller.id,
     usage: 'none',
+    uninspected: !isTextual,
     targetType: 'document',
     targetId: document_id,
   })
@@ -225,64 +234,83 @@ async function handleUpload(
   const blobToUpload = redacting ? new Blob([gate.text], { type: 'text/plain' }) : prepared.blob
   const uploadName = redacting ? prepared.fileName.replace(/\.[^.]+$/, '') + '.redacted.txt' : prepared.fileName
 
-  // Upload vers Anthropic + Passe 1 en TÂCHE DE FOND : on répond tout de suite (la
-  // sensibilité est déjà persistée), sans bloquer sur le round-trip réseau Anthropic.
-  const background = (async () => {
-    try {
-      const formData = new FormData()
-      formData.append('file', blobToUpload, uploadName)
+  const send = (): Promise<string | null> =>
+    uploadToAnthropic(admin, anthropicKey, { id: document_id, fileName: doc.file_name, kind: prepared.kind }, blobToUpload, uploadName)
 
-      const uploadRes = await fetch(`${ANTHROPIC_API}/files`, {
-        method: 'POST',
-        headers: {
-          'x-api-key': anthropicKey,
-          'anthropic-version': '2023-06-01',
-          'anthropic-beta': ANTHROPIC_BETA,
-        },
-        body: formData,
-      })
+  // smart-analyse attend le fichier pour l'utiliser aussitôt ; l'extraction reste en tâche de fond.
+  if (body.wait === true) {
+    const fileId = await send()
+    if (fileId) inBackground(triggerExtraction(document_id, callerAuth))
+    return jsonResponse({ ...exposureFields, kind: prepared.kind, file_id: fileId })
+  }
 
-      if (!uploadRes.ok) {
-        const errText = await uploadRes.text()
-        console.error('[ai-documents] Anthropic upload error:', uploadRes.status, errText)
-        await persistExtractError(admin, document_id, `anthropic_${uploadRes.status}`)
-        return
-      }
+  // Sinon tout se fait en TÂCHE DE FOND : on répond tout de suite (la sensibilité est déjà
+  // persistée), sans bloquer sur le round-trip réseau Anthropic.
+  inBackground(send().then((fileId) => (fileId ? triggerExtraction(document_id, callerAuth) : undefined)))
+  return jsonResponse({ ...exposureFields, kind: prepared.kind, pending_ai_upload: true })
+}
 
-      const fileId = (await uploadRes.json()).id as string
-      console.log(`[ai-documents] Uploaded ${doc.file_name} (kind=${prepared.kind}) → ${fileId}`)
-
-      // deno-lint-ignore no-explicit-any
-      const { error: updateErr } = await (admin.from('documents') as any)
-        .update({
-          anthropic_file_id: fileId,
-          anthropic_file_uploaded_at: new Date().toISOString(),
-          anthropic_file_kind: prepared.kind,
-        })
-        .eq('id', document_id)
-      if (updateErr) console.error('[ai-documents] DB update error:', updateErr.message)
-
-      // Passe 1 (extraction métadonnées). Forward du JWT utilisateur (callerAuth).
-      const supabaseUrl = Deno.env.get('SUPABASE_URL')!
-      const anonKey = Deno.env.get('SUPABASE_ANON_KEY')!
-      await fetch(`${supabaseUrl}/functions/v1/extract-document-metadata`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Authorization': callerAuth, 'apikey': anonKey },
-        body: JSON.stringify({ document_id }),
-      }).catch((err: unknown) => {
-        console.warn('[ai-documents] extract-document-metadata fetch failed:', err instanceof Error ? err.message : 'unknown')
-      })
-    } catch (err) {
-      console.error('[ai-documents] background upload failed:', err instanceof Error ? err.message : 'unknown')
-    }
-  })()
-
+function inBackground(task: Promise<unknown>): void {
   // deno-lint-ignore no-explicit-any
   const runtime = (globalThis as any).EdgeRuntime
-  if (runtime?.waitUntil) runtime.waitUntil(background)
-  else void background
+  if (runtime?.waitUntil) runtime.waitUntil(task)
+  else void task
+}
 
-  return jsonResponse({ ...exposureFields, kind: prepared.kind, pending_ai_upload: true })
+/** Téléverse le fichier préparé et enregistre son identifiant. Renvoie null en cas d'échec. */
+async function uploadToAnthropic(
+  admin: ReturnType<typeof createClient>,
+  anthropicKey: string,
+  doc: { id: string; fileName: string; kind: FileKind },
+  blob: Blob,
+  uploadName: string,
+): Promise<string | null> {
+  try {
+    const formData = new FormData()
+    formData.append('file', blob, uploadName)
+    const uploadRes = await fetch(`${ANTHROPIC_API}/files`, {
+      method: 'POST',
+      headers: { 'x-api-key': anthropicKey, 'anthropic-version': '2023-06-01', 'anthropic-beta': ANTHROPIC_BETA },
+      body: formData,
+    })
+    if (!uploadRes.ok) {
+      console.error('[ai-documents] Anthropic upload error:', uploadRes.status, await uploadRes.text())
+      await persistExtractError(admin, doc.id, `anthropic_${uploadRes.status}`)
+      return null
+    }
+
+    const fileId = (await uploadRes.json()).id as string
+    // deno-lint-ignore no-explicit-any
+    const { data: saved, error: updateErr } = await (admin.from('documents') as any)
+      .update({ anthropic_file_id: fileId, anthropic_file_uploaded_at: new Date().toISOString(), anthropic_file_kind: doc.kind })
+      .eq('id', doc.id)
+      .select('id')
+    if (updateErr || (saved ?? []).length === 0) {
+      // Document supprimé entre-temps : la copie n'a plus de propriétaire, on programme son effacement.
+      console.error('[ai-documents] DB update error:', updateErr?.message ?? 'document introuvable')
+      // deno-lint-ignore no-explicit-any
+      const { error: queueErr } = await (admin.from('ai_file_deletions') as any).insert({ file_id: fileId })
+      if (queueErr) console.error('[ai-documents] copie orpheline non programmée:', queueErr.message)
+      return null
+    }
+    return fileId
+  } catch (err) {
+    console.error('[ai-documents] upload failed:', err instanceof Error ? err.message : 'unknown')
+    return null
+  }
+}
+
+/** Passe 1 (extraction des métadonnées), avec le JWT de l'utilisateur. */
+async function triggerExtraction(documentId: string, callerAuth: string): Promise<void> {
+  try {
+    await fetch(`${Deno.env.get('SUPABASE_URL')!}/functions/v1/extract-document-metadata`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': callerAuth, 'apikey': Deno.env.get('SUPABASE_ANON_KEY')! },
+      body: JSON.stringify({ document_id: documentId }),
+    })
+  } catch (err) {
+    console.warn('[ai-documents] extract-document-metadata fetch failed:', err instanceof Error ? err.message : 'unknown')
+  }
 }
 
 // -- DELETE ------------------------------------------------------------------
@@ -368,10 +396,10 @@ async function handleAnalyze(
   // Lookup kinds + mission en un seul SELECT pour ne pas multiplier les RTT
   const { data: docsForKind } = await admin
     .from('documents')
-    .select('anthropic_file_id, anthropic_file_kind, mission_id')
+    .select('anthropic_file_id, anthropic_file_kind, mission_id, ai_sensitivity, ai_secret_count')
     .in('anthropic_file_id', trimmedFileIds)
 
-  const docRows = (docsForKind ?? []) as Array<{ anthropic_file_id: string; anthropic_file_kind: FileKind | null; mission_id: string }>
+  const docRows = (docsForKind ?? []) as Array<{ anthropic_file_id: string; anthropic_file_kind: FileKind | null; mission_id: string; ai_sensitivity: string | null; ai_secret_count: number | null }>
 
   // Cloisonnement : chaque file_id doit correspondre a un document connu ET
   // toutes leurs missions doivent appartenir au cabinet de l'appelant.
@@ -384,6 +412,14 @@ async function handleAnalyze(
   const owned = checks.flatMap((c) => (c.ok ? [c.cabinetId] : []))
   if (owned.length === 0 || owned.length !== checks.length) {
     return jsonResponse({ error: ACCESS_DENIED }, 403)
+  }
+
+  for (const c of checks) {
+    if (!c.ok) continue
+    const missionId = missionIds[checks.indexOf(c)]
+    const consent = await resolveAiConsent(admin, c.cabinetId, missionId)
+    const reasons = docRows.filter((d) => d.mission_id === missionId).map((d) => docExclusion(d, consent)).filter(Boolean)
+    if (reasons.length > 0) return jsonResponse({ skipped_reason: reasons.includes('blocked') ? 'blocked' : reasons[0] })
   }
 
   const kindByFileId = new Map<string, FileKind>()
@@ -418,7 +454,7 @@ async function handleAnalyze(
   const cabinetIdForLog = owned[0]
 
   // Garde d'exposition IA (P2) : kill-switch + détection + consentement + politique + caviardage + scellement F6.
-  // Porte sur le prompt textuel ; le contenu des fichiers (file_id) a déjà été filtré au téléversement.
+  // Porte sur le prompt textuel ; les fichiers viennent d'être contrôlés ci-dessus.
   const gate = await guardAiExposure({
     admin,
     cabinetId: cabinetIdForLog,
@@ -506,8 +542,10 @@ async function prepareAsset(blob: Blob, fileName: string): Promise<PreparedAsset
       try {
         const buffer = await blob.arrayBuffer()
         const pdf = await getDocumentProxy(new Uint8Array(buffer))
-        const { text } = await extractText(pdf, { mergePages: true })
-        extractedText = (Array.isArray(text) ? text.join('\n') : text).trim()
+        const { text, totalPages } = await extractText(pdf, { mergePages: true })
+        const found = (Array.isArray(text) ? text.join('\n') : text).trim()
+        // Presque pas de texte : PDF scanné. Il n'a pas été lu, il ne doit pas passer pour « faible ».
+        if (found.length >= MIN_PDF_CHARS_PER_PAGE * totalPages) extractedText = found
       } catch (err) {
         console.warn('[ai-documents] PDF extraction failed (scan ignoré):', err instanceof Error ? err.message : 'unknown')
       }
