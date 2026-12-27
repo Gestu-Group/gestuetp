@@ -2,7 +2,7 @@ import { ChevronRight } from 'lucide-react'
 import type { DomainSummary } from './useMissionControls'
 
 interface ControlSyntheseViewProps {
-  globalScore: number
+  globalScore: number | null
   totalControls: number
   conformesCount: number
   observationsCount: number
@@ -34,11 +34,11 @@ export function ControlSyntheseView({
       <div className="grid grid-cols-4 gap-3 mb-6">
         <div className="bg-white border border-gray-200 rounded-xl p-4">
           <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-500 mb-2">Score global</p>
-          <p className="text-[24px] font-bold leading-none text-forest-700">{globalScore}%</p>
+          <p className="text-[24px] font-bold leading-none text-forest-700">{globalScore === null ? '-' : `${globalScore}%`}</p>
           <div className="h-1 bg-gray-100 rounded-full mt-2 overflow-hidden">
             <div
               className="h-1 rounded-full transition-all"
-              style={{ width: `${globalScore}%`, background: barColor(globalScore) }}
+              style={{ width: `${globalScore ?? 0}%`, background: barColor(globalScore ?? 0) }}
             />
           </div>
         </div>
@@ -89,12 +89,16 @@ export function ControlSyntheseView({
               </div>
 
               <div className="flex-1 h-[18px] bg-gray-100 rounded-md overflow-hidden">
-                <div
-                  className="h-full flex items-center pl-2 transition-all"
-                  style={{ width: `${Math.max(d.score, 4)}%`, background: barColor(d.score) }}
-                >
-                  <span className="text-[10px] text-white font-bold">{d.score}%</span>
-                </div>
+                {d.score === null ? (
+                  <span className="h-full flex items-center pl-2 text-[10px] text-gray-400">Non noté</span>
+                ) : (
+                  <div
+                    className="h-full flex items-center pl-2 transition-all"
+                    style={{ width: `${Math.max(d.score, 4)}%`, background: barColor(d.score) }}
+                  >
+                    <span className="text-[10px] text-white font-bold">{d.score}%</span>
+                  </div>
+                )}
               </div>
 
               <div className="w-[140px] flex gap-1 justify-end shrink-0 flex-wrap">

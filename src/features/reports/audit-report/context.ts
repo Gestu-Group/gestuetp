@@ -1,7 +1,7 @@
 import type { MissionDetail, MissionMemberRow } from '../../missions/useMissionDetail'
 import type { DomainWithControls } from '../../frameworks/useFrameworkDetail'
 import type { AssessmentFinding, CabinetClient, ControlAssessment, ReportTemplateSection } from '../../../types/database.types'
-import { conformityWeight } from './utils'
+import { conformityWeight } from '../../../lib/conformity'
 
 // Types + calculs du rapport d'audit, PARTAGES par le moteur react-pdf v2. Le moteur
 // jsPDF v1 a ete retire (RFC 0021 Lot 4) : ce fichier ne contient plus de dependance PDF.

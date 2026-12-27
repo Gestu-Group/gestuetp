@@ -65,6 +65,7 @@ function row(p: Persona, table: string, isCaller: boolean): Record<string, unkno
     organization_id: isCaller ? 'org' : p.rowsOrg,
     role: p.role, is_active: p.active, is_platform_owner: p.owner, is_globally_enabled: true,
     types: ['group'], mission_id: 'm', entity_id: p.missionEntity, client_org_id: 'ent', framework_id: 'f',
+    client_portal_contacts: { client_org_id: 'ent', users: { id: 'v', is_active: true } },
     source: 'manual', actor_org_id: p.rowsOrg, target_org_id: 'ent', nature: 'supplier', auditor_id: mine, user_id: mine, seq: 1, hash: 'h',
     mission, missions: mission, permissions: { can_manage_subsidiaries: false }, platform_roles: { permissions: { can_manage_subsidiaries: false } }, evidence_catalog: { id: 'c', name: 'n', control_id: 'k' },
     ...(table === 'incidents' ? { status: 'declared' } : {}),
@@ -108,6 +109,8 @@ function matching(docs: Record<string, unknown>[], filters: URLSearchParams): Re
 /** La ligne n'est pas servie si la personne n'est pas rattachée, ou si un filtre d'organisation l'exclut. */
 function isHidden(p: Persona, table: string, r: Record<string, unknown>, filters: URLSearchParams): boolean {
   if (EMPTY_TABLES.includes(table) || (LINK_TABLES.includes(table) && !p.team)) return true
+  const contactOrg = filters.get('client_portal_contacts.client_org_id')
+  if (contactOrg && contactOrg !== `eq.${r.client_org_id}`) return true
   return ['organization_id', 'cabinet_id'].some((c) => {
     const f = filters.get(c)
     return f !== null && f.startsWith('eq.') && f.slice(3) !== r[c]

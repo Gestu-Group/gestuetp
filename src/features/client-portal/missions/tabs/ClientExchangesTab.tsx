@@ -41,7 +41,9 @@ export function ClientExchangesTab({ mission, canContribute }: Props): JSX.Eleme
   for (const r of responses) {
     const val = r.response
     if (val && typeof val === 'object' && 'value' in val) {
-      initialResponses.set(r.question_code, (val as { value: unknown }).value)
+      // « Je ne sais pas » : reproposée à son auteur, qui peut compléter plus tard.
+      const canComplete = r.skip_reason !== null && r.responded_by === profile?.id
+      if (!canComplete) initialResponses.set(r.question_code, (val as { value: unknown }).value)
     }
   }
 
