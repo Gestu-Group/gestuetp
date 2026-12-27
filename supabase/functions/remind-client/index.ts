@@ -40,9 +40,24 @@ Deno.serve(async (req) => {
     }
     if (!mission.client_id) return json({ error: 'Cette mission n\'a pas de client à relancer' }, 400)
 
-    const { data: clientUsers } = await admin
-      .from('users').select('id').eq('organization_id', mission.client_id).eq('is_active', true)
-    const ids = ((clientUsers ?? []) as { id: string }[]).map((u) => u.id)
+    // Comptes de l'organisation cliente, et contacts invités par le cabinet sur cette mission.
+    const [members, contacts] = await Promise.all([
+      admin.from('users').select('id').eq('organization_id', mission.client_id).eq('is_active', true),
+      admin.from('client_mission_access')
+        .select('client_portal_contacts!inner(client_org_id, users!inner(id, is_active))')
+        .eq('mission_id', mission_id)
+        .eq('client_portal_contacts.client_org_id', mission.client_id)
+        .eq('client_portal_contacts.users.is_active', true),
+    ])
+    if (members.error || contacts.error) {
+      console.error('remind-client destinataires:', members.error?.message ?? contacts.error?.message)
+      return json({ error: 'Lecture des destinataires impossible' }, 500)
+    }
+    const invited = (contacts.data ?? []) as unknown as { client_portal_contacts: { users: { id: string } } }[]
+    const ids = [...new Set([
+      ...((members.data ?? []) as { id: string }[]).map((u) => u.id),
+      ...invited.map((c) => c.client_portal_contacts.users.id),
+    ])]
     if (ids.length === 0) return json({ success: true, count: 0 }, 200)
 
     const qp = typeof questPending === 'number' && questPending > 0 ? `${questPending} question(s) du questionnaire en attente` : null

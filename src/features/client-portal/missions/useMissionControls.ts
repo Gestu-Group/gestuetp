@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback } from 'react'
 import { supabase } from '../../../lib/supabase'
+import { resultStats, type ResultStats } from './controlResult'
 import type { AssessmentObservation, AssessmentFinding, AssessmentStatus, FindingClassification } from '../../../types/database.types'
 
 export interface ControlWithAssessment {
@@ -23,25 +24,18 @@ export interface ControlWithAssessment {
   hasResponse: boolean
 }
 
-export interface DomainSummary {
+export interface DomainSummary extends ResultStats {
   domainId: string
   code: string
   name: string
   sortOrder: number
-  total: number
-  conformes: number
-  observations: number
-  minorNc: number
-  majorNc: number
-  strengths: number
-  score: number
 }
 
 interface UseMissionControlsReturn {
   controls: ControlWithAssessment[]
   domainSummaries: DomainSummary[]
   totalControls: number
-  globalScore: number
+  globalScore: number | null
   conformesCount: number
   observationsCount: number
   minorNcCount: number
@@ -219,44 +213,23 @@ export function useMissionControls(missionId: string | undefined): UseMissionCon
     return () => controller.abort()
   }, [missionId, refreshKey])
 
-  // Compute domain summaries + global stats
-  const domainMap = new Map<string, DomainSummary>()
-  for (const c of controls) {
-    const existing = domainMap.get(c.domainId) ?? {
-      domainId: c.domainId, code: c.domainCode, name: c.domainName,
-      sortOrder: c.domainSortOrder,
-      total: 0, conformes: 0, observations: 0, minorNc: 0, majorNc: 0, strengths: 0, score: 0,
-    }
-    existing.total++
-    if (c.assessmentId) {
-      if (c.classification === 'major_nc') existing.majorNc++
-      else if (c.classification === 'minor_nc') existing.minorNc++
-      else if (c.classification === 'observation') existing.observations++
-      else if (c.classification === 'strength') existing.strengths++
-      else existing.conformes++
-    }
-    domainMap.set(c.domainId, existing)
-  }
-
-  const domainSummaries: DomainSummary[] = [...domainMap.values()]
-    .map((d) => ({
-      ...d,
-      score: d.total > 0 ? Math.round((d.conformes / d.total) * 100) : 0,
+  // Synthèse par domaine et globale
+  const byDomain = new Map<string, ControlWithAssessment[]>()
+  for (const c of controls) byDomain.set(c.domainId, [...(byDomain.get(c.domainId) ?? []), c])
+  const domainSummaries: DomainSummary[] = [...byDomain.values()]
+    .map((list) => ({
+      domainId: list[0].domainId, code: list[0].domainCode, name: list[0].domainName,
+      sortOrder: list[0].domainSortOrder, ...resultStats(list),
     }))
     .sort((a, b) => a.sortOrder - b.sortOrder)
 
-  const totalControls = controls.length
-  const conformesCount = controls.filter((c) => c.assessmentId && !c.classification).length
-  const observationsCount = controls.filter((c) => c.classification === 'observation').length
-  const minorNcCount = controls.filter((c) => c.classification === 'minor_nc').length
-  const majorNcCount = controls.filter((c) => c.classification === 'major_nc').length
-  const strengthsCount = controls.filter((c) => c.classification === 'strength').length
+  const totals = resultStats(controls)
   const myObservationsCount = controls.filter((c) => c.myObservationId).length
-  const globalScore = totalControls > 0 ? Math.round((conformesCount / totalControls) * 100) : 0
 
   return {
-    controls, domainSummaries, totalControls, globalScore,
-    conformesCount, observationsCount, minorNcCount, majorNcCount, strengthsCount,
+    controls, domainSummaries, totalControls: totals.total, globalScore: totals.score,
+    conformesCount: totals.conformes, observationsCount: totals.observations,
+    minorNcCount: totals.minorNc, majorNcCount: totals.majorNc, strengthsCount: totals.strengths,
     myObservationsCount,
     loading, error, refetch,
   }

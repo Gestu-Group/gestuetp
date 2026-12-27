@@ -71,7 +71,15 @@ const aiLimits: Scenario[] = [
   { fn: 'extract-document-metadata', label: 'budget atteint', persona: { ...staff, aiGate: 'budget_reached', row: { ...staff.row, ai_extracted_at: null } }, call: body({ document_id: 'd' }), want: 'retenu', text: 'ai_budget_reached' },
 ]
 
+/** Approbateur invité par le cabinet : son compte est rattaché au cabinet (org), sa fiche contact au client (ent). */
+const clientReview = body({ assessment_id: 'a', decision: 'approved' })
+const invited: Partial<Persona> = { role: 'client', team: true, row: { status: 'client_review' } }
+
 export const SCENARIOS: Scenario[] = [
+  { fn: 'client-review-assessment', label: 'approbateur invité par le cabinet', persona: invited, call: clientReview, want: 'accepté' },
+  { fn: 'client-review-assessment', label: 'invité sans droit sur la mission', persona: { ...invited, team: false }, call: clientReview, want: 'refusé' },
+  { fn: 'client-review-assessment', label: 'invité pour un autre client', persona: { ...invited, row: { status: 'client_review', client_org_id: 'autre' } }, call: clientReview, want: 'refusé' },
+  { fn: 'client-review-assessment', label: 'auditeur du cabinet', persona: { ...invited, role: 'auditor' }, call: clientReview, want: 'refusé' },
   ...pair('issue-measure', 'can_issue_measures', 'can_handle_incidents', issue),
   ...pair('manage-manual-action', 'can_handle_incidents', 'can_issue_measures', { action: 'set-status', car_id: 'c', status: 'closed' }),
   ...pair('declare-incident', 'can_handle_incidents', 'can_issue_measures', incidentStatus),
