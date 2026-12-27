@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { TrendingUp, TrendingDown, Minus } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
+import { approvedPct, fetchAssessmentCounts, statsByMission } from '../../lib/missionStats'
 import { useAuth } from '../../hooks/useAuth'
 import type { EntityScore } from './useSupervisionData'
 
@@ -34,7 +35,6 @@ export function SupervisionEvolution({ entities }: SupervisionEvolutionProps): J
 
       type CampRow = { id: string; name: string; period_label: string; status: string }
       type MissionRow = { id: string; campaign_id: string; client_id: string }
-      type AssessRow = { mission_id: string; status: string }
 
       // Fetch completed campaigns
       const { data: campsRaw } = await supabase
@@ -61,27 +61,15 @@ export function SupervisionEvolution({ entities }: SupervisionEvolutionProps): J
       const missions = (missionsRaw ?? []) as unknown as MissionRow[]
 
       const missionIds = missions.map((m) => m.id)
-      let scoresByMission = new Map<string, number>()
+      const scoresByMission = new Map<string, number>()
 
       if (missionIds.length > 0) {
-        const { data: assessments } = await supabase
-          .from('control_assessments')
-          .select('mission_id, status')
-          .in('mission_id', missionIds)
-          .abortSignal(controller.signal)
+        const { data: counts, error: countsError } = await fetchAssessmentCounts(missionIds, controller.signal)
 
         if (controller.signal.aborted) return
+        if (countsError) console.error('[SupervisionEvolution] scores:', countsError.message)
 
-        const totals = new Map<string, { total: number; approved: number }>()
-        for (const a of (assessments ?? []) as unknown as AssessRow[]) {
-          const entry = totals.get(a.mission_id) ?? { total: 0, approved: 0 }
-          entry.total++
-          if (a.status === 'approved') entry.approved++
-          totals.set(a.mission_id, entry)
-        }
-        for (const [mid, { total, approved }] of totals) {
-          scoresByMission.set(mid, total > 0 ? Math.round((approved / total) * 100) : 0)
-        }
+        for (const [mid, stats] of statsByMission(counts)) scoresByMission.set(mid, approvedPct(stats))
       }
 
       // Build periods
