@@ -79,7 +79,7 @@ Deno.serve(async (req) => {
     // Charger l'assessment et la mission
     const { data: assessment } = await supabaseAdmin
       .from('control_assessments')
-      .select('id, mission_id, status')
+      .select('id, mission_id, status, auditor_id, control:controls(code)')
       .eq('id', assessment_id)
       .single()
 
@@ -214,6 +214,22 @@ Deno.serve(async (req) => {
         })
       }
     }
+
+    // Notifier l'équipe d'audit de la réponse client (in-app, fail-soft). Une contestation prévient
+    // aussi l'auditeur du contrôle : c'est lui qui le corrige.
+    const rejected = decision === 'rejected'
+    // Relation imbriquée non typée : forme fixée par le select ci-dessus.
+    const code = (assessment.control as unknown as { code?: string } | null)?.code
+    const label = code ? `Résultat ${code}` : 'Résultat'
+    await notifyMany(supabaseAdmin, [mission.lead_auditor_id, mission.associate_id, rejected ? assessment.auditor_id : null], {
+      type: 'client_response',
+      title: rejected ? `${label} contesté par le client` : `${label} validé par le client`,
+      body: rejected
+        ? `À corriger ou à compléter, puis à soumettre de nouveau. Motif : ${comment}`
+        : 'Le client a validé un résultat.',
+      link: `/missions/${assessment.mission_id}`,
+      metadata: { mission_id: assessment.mission_id, assessment_id },
+    })
 
     return new Response(
       JSON.stringify({ success: true, new_status: decision === 'approved' ? 'approved' : 'draft' }),

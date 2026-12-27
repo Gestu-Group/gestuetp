@@ -1,0 +1,98 @@
+import type { SupabaseClient } from 'npm:@supabase/supabase-js@2'
+import { resolveCabinetSiteUrl } from './cabinet-site-url.ts'
+import { buildEmailFrom, type CabinetEmailBranding, loadCabinetEmailBranding } from './email-branding.ts'
+import { clientResultsHtml, clientResultsSubject, type ClientResultsMessage } from './email-templates/client-results.ts'
+import { notifyMany } from './notify.ts'
+import { claimReminder, recordResendId, releaseReminder } from './reminders.ts'
+import { sendEmail } from './resend.ts'
+
+/** Personnes qui valident les résultats au nom du client, et ce qu'on leur envoie. */
+
+export interface ClientApprover {
+  id: string
+  first_name: string | null
+  email: string
+}
+
+export interface ClientMission {
+  id: string
+  name: string
+  cabinet_id: string
+  client_id: string
+}
+
+/** Contacts actifs, approbateurs sur cette mission : les mêmes que ceux acceptés par client-review-assessment. */
+export async function findClientApprovers(admin: SupabaseClient, mission: ClientMission): Promise<ClientApprover[]> {
+  const { data, error } = await admin
+    .from('client_mission_access')
+    .select('client_portal_contacts!inner(client_org_id, users!inner(id, first_name, email, is_active))')
+    .eq('mission_id', mission.id)
+    .eq('permission', 'approver')
+    .eq('client_portal_contacts.client_org_id', mission.client_id)
+    .eq('client_portal_contacts.users.is_active', true)
+  if (error) throw new Error(`approbateurs: ${error.message}`)
+  // Relations imbriquées non typées : forme fixée par le select ci-dessus.
+  const rows = (data ?? []) as unknown as { client_portal_contacts: { users: ClientApprover } }[]
+  return [...new Map(rows.map((r) => [r.client_portal_contacts.users.id, r.client_portal_contacts.users])).values()]
+}
+
+/**
+ * Prévient les approbateurs dans l'application et par e-mail. Ne jette jamais : l'action est déjà faite.
+ * Un seul e-mail par personne, mission, sujet et jour, même si plusieurs résultats reviennent à la suite.
+ */
+export async function informClientApprovers(
+  admin: SupabaseClient,
+  mission: ClientMission,
+  approvers: ClientApprover[],
+  message: ClientResultsMessage,
+): Promise<void> {
+  if (approvers.length === 0) return
+  const returned = message.kind === 'returned'
+  await notifyMany(admin, approvers.map((a) => a.id), {
+    type: 'client_review',
+    title: returned ? 'Résultat à relire' : 'Résultats à valider',
+    body: returned
+      ? 'Un résultat que vous aviez contesté vous est renvoyé pour décision.'
+      : `${message.count} résultat${message.count > 1 ? 's vous ont été transmis' : ' vous a été transmis'} pour validation.`,
+    link: `/client/missions/${mission.id}`,
+    metadata: { mission_id: mission.id },
+  })
+  try {
+    const [branding, siteUrl] = await Promise.all([
+      loadCabinetEmailBranding(admin, mission.cabinet_id),
+      resolveCabinetSiteUrl(admin, mission.cabinet_id),
+    ])
+    const logType = `client_results_${message.kind}_${new Date().toISOString().slice(0, 10)}`
+    const url = `${siteUrl}/client/missions/${mission.id}`
+    await Promise.all(approvers.map((person) => emailApprover(admin, mission, person, message, { branding, url, logType })))
+  } catch (err) {
+    console.error('[client-approvers] e-mail:', err instanceof Error ? err.message : err)
+  }
+}
+
+/** Un envoi en échec n'empêche pas les autres et libère sa réservation. */
+async function emailApprover(
+  admin: SupabaseClient,
+  mission: ClientMission,
+  person: ClientApprover,
+  message: ClientResultsMessage,
+  { branding, url, logType }: { branding: CabinetEmailBranding | null; url: string; logType: string },
+): Promise<void> {
+  let claimed = false
+  try {
+    claimed = await claimReminder(admin, person.id, logType, mission.id)
+    if (!claimed) return
+    const result = await sendEmail({
+      to: person.email,
+      subject: clientResultsSubject(message, mission.name),
+      html: clientResultsHtml(message, { firstName: person.first_name ?? '', missionName: mission.name, url }, branding),
+      from: buildEmailFrom(branding),
+      replyTo: branding?.supportEmail ?? undefined,
+    })
+    if (result.error) throw new Error(result.error)
+    await recordResendId(admin, person.id, logType, mission.id, result.id)
+  } catch (err) {
+    console.error('[client-approvers] envoi:', err instanceof Error ? err.message : err)
+    if (claimed) await releaseReminder(admin, person.id, logType, mission.id)
+  }
+}
