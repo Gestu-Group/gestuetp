@@ -4,6 +4,7 @@ import { CHANGED_MEANWHILE, MISSION_CLOSED, refuse, WITH_CLIENT } from '../_shar
 import { mfaRefusal } from '../_shared/mfa.ts'
 import { logActivity } from '../_shared/audit-log.ts'
 import { notify } from '../_shared/notify.ts'
+import { findClientApprovers, informClientApprovers } from '../_shared/client-approvers.ts'
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
@@ -86,7 +87,7 @@ Deno.serve(async (req) => {
 
     const { data: mission } = await supabaseAdmin
       .from('missions')
-      .select('id, lead_auditor_id, associate_id, status')
+      .select('id, name, cabinet_id, client_id, lead_auditor_id, associate_id, status')
       .eq('id', assessment.mission_id)
       .single()
 
@@ -238,6 +239,15 @@ Deno.serve(async (req) => {
       link: `/missions/${assessment.mission_id}`,
       metadata: { mission_id: assessment.mission_id, assessment_id },
     })
+
+    // Résultat contesté puis corrigé : il attend de nouveau le client.
+    if (withClient && newStatus === 'in_review') {
+      try {
+        await informClientApprovers(supabaseAdmin, mission, await findClientApprovers(supabaseAdmin, mission), { kind: 'returned' })
+      } catch (err) {
+        console.error('review-assessment approvers:', err instanceof Error ? err.message : err)
+      }
+    }
 
     return new Response(
       JSON.stringify({ success: true, new_status: newStatus }),
