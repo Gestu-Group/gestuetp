@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import QRCode from 'qrcode'
 import { Modal } from '../../../components/ui/Modal'
+import { CopySecretButton } from './CopySecretButton'
 import { OtpInput } from '../../../components/ui/OtpInput'
 import { useMfa } from '../../auth/mfa/useMfa'
 import type { TotpEnrollment } from '../../auth/mfa/useMfa'
@@ -82,6 +83,10 @@ export function AddAuthenticatorDialog({ open, onClose, onAdded, title = 'Ajoute
             <a href={enroll.uri} className="flex min-h-11 items-center justify-center rounded-lg border border-forest-700 px-5 text-[13px] font-semibold text-forest-700">
               Ouvrir mon application
             </a>
+            <p className="text-[13px] text-gray-600">
+              Une autre application s&apos;ouvre&nbsp;? Copiez la clé et collez-la dans celle de votre choix.
+            </p>
+            <CopySecretButton secret={enroll.secret} />
             <p className="text-[13px] text-gray-600">
               L&apos;appareil à ajouter est un autre téléphone&nbsp;? Scannez ce QR code avec lui.
             </p>
