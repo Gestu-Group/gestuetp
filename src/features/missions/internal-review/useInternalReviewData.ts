@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback } from 'react'
+import { conformityScore, conformityWeight } from '../../../lib/conformity'
 import { supabase } from '../../../lib/supabase'
 
 export interface DomainScore {
@@ -165,17 +166,6 @@ export function useInternalReviewData(missionId: string, frameworkId: string): I
 
       const withFindings = all.filter((a) => (findingsByAssessment.get(a.id) ?? []).length > 0).length
 
-      // Pond\u00e9ration conformit\u00e9 : c=100, lc=75, pc=50, nc=0, NA exclus
-      const weightOf = (level: string | null | undefined): number | null => {
-        switch (level) {
-          case 'c':  return 100
-          case 'lc': return 75
-          case 'pc': return 50
-          case 'nc': return 0
-          default:   return null
-        }
-      }
-
       // 2. Count documents as evidence
       const { count: evidenceCount } = await supabase
         .from('documents')
@@ -199,7 +189,7 @@ export function useInternalReviewData(missionId: string, frameworkId: string): I
         const d = domainMap.get(key)!
         d.total++
         if (a.status === 'approved') d.approved++
-        const w = weightOf(a.conformity_level as string | null | undefined)
+        const w = conformityWeight(a.conformity_level)
         if (w !== null) { d.sum += w; d.count += 1 }
       }
       const domainScores: DomainScore[] = [...domainMap.values()]
@@ -239,13 +229,7 @@ export function useInternalReviewData(missionId: string, frameworkId: string): I
       }
 
       // Score global : pondération c=100/lc=75/pc=50/nc=0, NA exclus
-      let scoreSum = 0
-      let scoreCount = 0
-      for (const a of all) {
-        const w = weightOf(a.conformity_level as string | null | undefined)
-        if (w !== null) { scoreSum += w; scoreCount += 1 }
-      }
-      const globalScore = scoreCount > 0 ? Math.round(scoreSum / scoreCount) : 0
+      const globalScore = conformityScore(all.map((a) => a.conformity_level)) ?? 0
 
       // 6. Build per-assessment detail records (for timeline + quality callout)
       const assessmentDetails: AssessmentDetail[] = []

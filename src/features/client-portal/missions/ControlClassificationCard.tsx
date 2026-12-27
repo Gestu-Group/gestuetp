@@ -1,5 +1,5 @@
-import { AlertTriangle, CheckCircle2, Sparkles } from 'lucide-react'
-import type { FindingClassification } from '../../../types/database.types'
+import { AlertTriangle, CheckCircle2, MinusCircle, Sparkles } from 'lucide-react'
+import type { ControlResult } from './controlResult'
 
 interface ClassifMeta {
   label: string
@@ -10,12 +10,14 @@ interface ClassifMeta {
   desc: string
 }
 
-export const CLASSIF_META: Record<FindingClassification | 'conforme', ClassifMeta> = {
+export const CLASSIF_META: Record<ControlResult, ClassifMeta> = {
   conforme:    { label: 'Conforme',    color: '#059669', bg: '#ECFDF5', border: '#A7F3D0', icon: CheckCircle2,  desc: 'Ce contrôle a été validé par l’auditeur. La mesure est en place et documentée.' },
   observation: { label: 'Observation', color: '#B8922E', bg: '#FDF8E8', border: '#F2E2B1', icon: AlertTriangle, desc: 'Ce contrôle a une observation mineure. La mesure est en place mais des améliorations sont recommandées.' },
   minor_nc:    { label: 'NC mineure',  color: '#92400E', bg: '#FEF3C7', border: '#FCD34D', icon: AlertTriangle, desc: 'Non-conformité mineure. La mesure est partiellement en place, des lacunes ont été identifiées.' },
   major_nc:    { label: 'NC majeure',  color: '#C0392B', bg: '#FDE8E8', border: '#FCA5A5', icon: AlertTriangle, desc: 'Non-conformité majeure. Action corrective prioritaire requise.' },
   strength:    { label: 'Point fort',  color: '#B8922E', bg: '#FEF9C3', border: '#D4A843', icon: Sparkles,      desc: 'Mise en œuvre exemplaire qui dépasse les exigences minimales.' },
+  not_applicable: { label: 'Non applicable', color: '#6B7280', bg: '#F9FAFB', border: '#E5E7EB', icon: MinusCircle, desc: 'Ce contrôle ne s’applique pas à votre organisation. Il n’entre pas dans le score.' },
+  not_rated:   { label: 'Non noté',    color: '#6B7280', bg: '#F9FAFB', border: '#E5E7EB', icon: MinusCircle, desc: 'L’auditeur n’a pas encore attribué de niveau de conformité à ce contrôle.' },
 }
 
 /** Carte de classification d'un contrôle (extraite de ControlDetailDrawer, CLAUDE.md §2). */

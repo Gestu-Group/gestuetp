@@ -113,7 +113,8 @@ export function ScopingQuestionnaireTab({ mission, onRefetch }: ScopingQuestionn
       const hasValue = val && typeof val === 'object' && 'value' in val && (val as { value: unknown }).value !== null
       // Include responses that have a value OR a skip_reason (the client marked it explicitly)
       if (hasValue || r.skip_reason) {
-        const v = hasValue ? String((val as { value: unknown }).value) : ''
+        const raw = hasValue ? (val as { value: unknown }).value : ''
+        const v = Array.isArray(raw) ? raw.join(', ') : String(raw)
         map.set(r.question_code, {
           value: v,
           evidenceType: r.evidence_type,

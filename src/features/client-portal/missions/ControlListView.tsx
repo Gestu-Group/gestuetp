@@ -1,7 +1,7 @@
 import { useState, useMemo } from 'react'
 import { Search, MessageSquare, ChevronDown, ChevronRight } from 'lucide-react'
 import type { ControlWithAssessment, DomainSummary } from './useMissionControls'
-import type { FindingClassification } from '../../../types/database.types'
+import { controlResult, isConforme, levelLabel, type ControlResult } from './controlResult'
 
 type FilterKey = 'all' | 'conforme' | 'observation' | 'minor_nc' | 'major_nc' | 'strength' | 'my_observations'
 
@@ -27,19 +27,18 @@ const FILTER_META: Record<FilterKey, { label: string; dot: string }> = {
   my_observations: { label: 'Mes observations', dot: '#2D6A4F' },
 }
 
-const BADGE_META: Record<FindingClassification | 'conforme', { label: string; className: string }> = {
+const BADGE_META: Record<ControlResult, { label: string; className: string }> = {
   conforme:    { label: 'Conforme',    className: 'bg-green-50 text-green-700' },
   observation: { label: 'Observation', className: 'bg-gold-50 text-gold-600' },
   minor_nc:    { label: 'NC mineure',  className: 'bg-amber-50 text-amber-700' },
   major_nc:    { label: 'NC majeure',  className: 'bg-red-50 text-red-600' },
   strength:    { label: 'Point fort',  className: 'bg-gold-100 text-gold-600 border border-gold-500' },
+  not_applicable: { label: 'Non applicable', className: 'bg-gray-100 text-gray-500' },
+  not_rated:   { label: 'Non noté',    className: 'bg-gray-100 text-gray-500' },
 }
 
-function getClassifKey(c: ControlWithAssessment): FindingClassification | 'conforme' {
-  return c.classification ?? 'conforme'
-}
-
-function getDot(key: FindingClassification | 'conforme'): string {
+function getDot(key: ControlResult): string {
+  if (key === 'not_applicable' || key === 'not_rated') return '#9CA3AF'
   if (key === 'strength') return '#D4A843'
   if (key === 'major_nc') return '#C0392B'
   if (key === 'minor_nc') return '#F59E0B'
@@ -61,12 +60,9 @@ export function ControlListView({
   const filtered = useMemo(() => {
     let list = controls.filter((c) => c.assessmentId !== null) // only evaluated controls
 
-    if (filter === 'conforme') list = list.filter((c) => !c.classification)
-    else if (filter === 'observation') list = list.filter((c) => c.classification === 'observation')
-    else if (filter === 'minor_nc') list = list.filter((c) => c.classification === 'minor_nc')
-    else if (filter === 'major_nc') list = list.filter((c) => c.classification === 'major_nc')
-    else if (filter === 'strength') list = list.filter((c) => c.classification === 'strength')
+    if (filter === 'conforme') list = list.filter(isConforme)
     else if (filter === 'my_observations') list = list.filter((c) => c.myObservationId !== null)
+    else if (filter !== 'all') list = list.filter((c) => controlResult(c) === filter)
 
     if (search.trim()) {
       const q = search.toLowerCase()
@@ -166,12 +162,12 @@ export function ControlListView({
                   <span className="font-mono text-[11px] font-semibold text-forest-700">{domain.code}</span>
                   <span className="text-[13px] font-semibold text-gray-900 flex-1 text-left">{domain.name}</span>
                   <span className="text-[11px] text-gray-400">
-                    {items.length} contr{'ô'}le{items.length > 1 ? 's' : ''} {'·'} {domain.score}% conforme
+                    {items.length} contr{'ô'}le{items.length > 1 ? 's' : ''} {'·'} {domain.score === null ? 'non noté' : `${domain.score}% de conformité`}
                   </span>
                 </button>
 
                 {isOpen && items.map((c) => {
-                  const classifKey = getClassifKey(c)
+                  const classifKey = controlResult(c)
                   const badge = BADGE_META[classifKey]
                   const dot = getDot(classifKey)
                   const hasObs = c.observationCount > 0
@@ -198,7 +194,7 @@ export function ControlListView({
                         </span>
                       )}
                       <span className={`text-[10px] font-medium px-2 py-0.5 rounded-full shrink-0 ${badge.className}`}>
-                        {badge.label}
+                        {levelLabel(c) ?? badge.label}
                       </span>
                     </button>
                   )
