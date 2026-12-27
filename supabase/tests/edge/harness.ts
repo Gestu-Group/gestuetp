@@ -133,11 +133,15 @@ function isHidden(p: Persona, table: string, r: Record<string, unknown>, filters
   })
 }
 
-function fakeSupabase(p: Persona, writes: string[], stored: string[], sent: string[]): Deno.HttpServer<Deno.NetAddr> {
+function fakeSupabase(p: Persona, writes: string[], stored: string[], sent: string[], onReady: (port: number) => void): Deno.HttpServer<Deno.NetAddr> {
   return Deno.serve({ hostname: '127.0.0.1', port: 0, onListen: () => {} }, async (req) => {
     const url = new URL(req.url)
     const path = url.pathname
     const body = await req.text()
+    if (path.startsWith('/essai-pret/')) {
+      onReady(Number(path.split('/').pop()))
+      return new Response('ok')
+    }
     if (path.startsWith('/fausse-ia/')) {
       sent.push(`${req.method} ${path.slice('/fausse-ia'.length)} ${body}`)
       return Response.json({ id: 'copie-neuve', content: [{ type: 'text', text: '{"findings":[]}' }], usage: {} })
@@ -164,33 +168,32 @@ function fakeSupabase(p: Persona, writes: string[], stored: string[], sent: stri
   })
 }
 
-function freePort(): number {
-  const l = Deno.listen({ hostname: '127.0.0.1', port: 0 })
-  const { port } = l.addr
-  l.close()
-  return port
-}
-
 /** Démarre la fonction une seule fois pour ce profil et joue les appels dans l'ordre. */
 export async function run(root: string, fn: string, persona: Persona, calls: Call[]): Promise<Outcome[]> {
   const writes: string[] = []
   const stored: string[] = []
   const sent: string[] = []
-  const server = fakeSupabase(persona, writes, stored, sent)
-  const port = freePort()
+  // La fonction choisit un port libre et l'annonce (entry.ts) : deux essais ne peuvent pas prendre le même.
+  const ready = Promise.withResolvers<number>()
+  const server = fakeSupabase(persona, writes, stored, sent, ready.resolve)
   const child = new Deno.Command('deno', {
     args: ['run', '--no-check', '--no-lock', '--allow-env', '--allow-read', '--allow-sys', '--allow-net=127.0.0.1', '--node-modules-dir=none', new URL('./entry.ts', import.meta.url).pathname, `${root}/${fn}/index.ts`],
     clearEnv: true, stdout: 'null', stderr: 'null', cwd: Deno.env.get('TMPDIR') ?? '/tmp',
     env: {
       PATH: Deno.env.get('PATH') ?? '', HOME: Deno.env.get('HOME') ?? '',
-      DENO_SERVE_ADDRESS: `tcp:127.0.0.1:${port}`, SUPABASE_URL: `http://127.0.0.1:${server.addr.port}`,
+      SUPABASE_URL: `http://127.0.0.1:${server.addr.port}`,
       SUPABASE_SERVICE_ROLE_KEY: 'k', SUPABASE_ANON_KEY: 'k', ANTHROPIC_API_KEY: 'k', MFA_ENFORCE: 'on',
       PROBATIVE_CRON_SECRET: CRON_SECRET, PROBATIVE_TSA_URL: 'off', CONNECTOR_CRON_SECRET: CRON_SECRET, REVIEW_CRON_SECRET: CRON_SECRET,
       FEASIBILITY_CALLBACK_SECRET: CRON_SECRET, AI_CLEANUP_CRON_SECRET: CRON_SECRET, FAKE_AI: persona.docs ? 'on' : 'off',
       EVIDENCE_CRON_SECRET: CRON_SECRET, FAKE_MAIL: persona.mail ? 'on' : 'off', ...(persona.mail ? { RESEND_API_KEY: 'k' } : {}),
     },
   }).spawn()
+  let stopped = false
+  const ended = child.status.then(() => { stopped = true })
+  const timeout = setTimeout(() => ready.resolve(0), 30_000)
   try {
+    const port = await Promise.race([ready.promise, ended.then(() => 0)])
+    if (port === 0) return calls.map(() => ({ status: 0, text: 'non démarrée', writes: [], stored: [], sent: [] }))
     const out: Outcome[] = []
     for (const c of calls) {
       writes.length = 0
@@ -203,8 +206,9 @@ export async function run(root: string, fn: string, persona: Persona, calls: Cal
     }
     return out
   } finally {
-    child.kill()
-    await child.status
+    clearTimeout(timeout)
+    if (!stopped) child.kill()
+    await ended
     await server.shutdown()
   }
 }
@@ -212,16 +216,12 @@ export async function run(root: string, fn: string, persona: Persona, calls: Cal
 async function send(port: number, p: Persona, c: Call): Promise<{ status: number; text: string }> {
   const headers: Record<string, string> = { ...(c.form ? {} : { 'content-type': 'application/json' }), ...c.headers }
   if (!c.anonymous) headers.authorization = `Bearer ${token(p)}`
-  for (let i = 0; i < 120; i++) {
-    try {
-      const r = await fetch(`http://127.0.0.1:${port}/`, { method: 'POST', headers, body: c.form ?? JSON.stringify(c.body ?? {}), signal: AbortSignal.timeout(15_000) })
-      return { status: r.status, text: (await r.text()).slice(0, 2000) }
-    } catch (e) {
-      if (e instanceof DOMException) return { status: 0, text: 'sans réponse' }
-      await new Promise((ok) => setTimeout(ok, 150))
-    }
+  try {
+    const r = await fetch(`http://127.0.0.1:${port}/`, { method: 'POST', headers, body: c.form ?? JSON.stringify(c.body ?? {}), signal: AbortSignal.timeout(15_000) })
+    return { status: r.status, text: (await r.text()).slice(0, 2000) }
+  } catch {
+    return { status: 0, text: 'sans réponse' }
   }
-  return { status: 0, text: 'non démarrée' }
 }
 
 /** Exécute les tâches par lots de `size` en parallèle, en gardant l'ordre des résultats. */
