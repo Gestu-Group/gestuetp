@@ -45,6 +45,10 @@ jobs:
       - name: Entités HTML (garde-fou i18n)
         run: bash scripts/check-html-entities.sh
 
+      # Gate dur #4 : tests unitaires (calculs, droits d'affichage).
+      - name: Tests unitaires
+        run: npm test
+
       # Informatif (non bloquant) : 243 erreurs pre-existantes, surtout dans
       # supabase/functions (Deno). A resorber progressivement avant d'en faire un gate.
       - name: Lint (informatif)
@@ -57,3 +61,25 @@ jobs:
       - name: Audit dépendances (informatif)
         run: npm audit --audit-level=high
         continue-on-error: true
+
+  # Gate dur #5 : droits, étapes et envois des Edge Functions, face à un faux serveur local.
+  # Aucun secret ni appel extérieur. Les tests des règles de la base (scripts/test-access.sh) exigent
+  # la base de test : ils restent lancés à la main.
+  edge-functions:
+    name: Edge Functions
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: Droits et étapes
+        run: bash scripts/test-edge-functions.sh
+
+      - name: Autotest (les failles volontaires sont détectées)
+        run: bash scripts/test-edge-functions.sh --selftest

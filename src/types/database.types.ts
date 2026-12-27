@@ -2437,6 +2437,10 @@ export interface Database {
         Args: Record<PropertyKey, never>
         Returns: { sealed_at: string; intact: boolean }[]
       }
+      mission_assessment_stats: {
+        Args: { p_mission_ids: string[] }
+        Returns: { mission_id: string; status: string; conformity_level: string | null; n: number }[]
+      }
       get_subsidiary_ids: {
         Args: { parent_id: string }
         Returns: string[]

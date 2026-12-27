@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
+import { fetchAssessmentCounts, statsByMission } from '../../lib/missionStats'
 import { useAuth } from '../../hooks/useAuth'
 import { useDemoLens, demoLensFilter } from '../demo/DemoLensContext'
 
@@ -148,27 +149,21 @@ export function useDashboardStats(): UseDashboardStatsResult {
       const controlsByMission = new Map<string, { total: number; evaluated: number }>()
 
       if (missionIds.length > 0) {
-        const { data: assessments } = await supabase
-          .from('control_assessments')
-          .select('status, mission_id')
-          .in('mission_id', missionIds)
-          .abortSignal(abortController.signal)
+        const { data: counts, error: countsError } = await fetchAssessmentCounts(missionIds, abortController.signal)
 
         if (abortController.signal.aborted) return
-
-        if (assessments) {
-          pendingReviews = assessments.filter((a) => a.status === 'submitted').length
-          approvedCount = assessments.filter((a) => a.status === 'approved').length
-          clientRejections = assessments.filter((a) => a.status === 'rejected').length
-          for (const a of assessments.filter((a) => a.status === 'rejected')) {
-            rejectionsByMission[a.mission_id] = (rejectionsByMission[a.mission_id] ?? 0) + 1
-          }
-          for (const a of assessments) {
-            const agg = controlsByMission.get(a.mission_id) ?? { total: 0, evaluated: 0 }
-            agg.total += 1
-            if (a.status !== 'draft') agg.evaluated += 1
-            controlsByMission.set(a.mission_id, agg)
-          }
+        if (countsError) {
+          console.error('useDashboardStats assessments:', countsError.message)
+          setError('Impossible de charger le tableau de bord.')
+          setLoading(false)
+          return
+        }
+        for (const [missionId, s] of statsByMission(counts)) {
+          pendingReviews += s.submitted
+          approvedCount += s.approved
+          clientRejections += s.rejected
+          rejectionsByMission[missionId] = s.rejected
+          controlsByMission.set(missionId, s)
         }
       }
 

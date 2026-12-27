@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
+import { fetchAllRows } from '../../lib/fetchAllRows'
 
 export interface FindingRow {
   id: string
@@ -42,23 +43,14 @@ export function useAssujettiRemediation(missionIds: string[], entityId: string |
       // --- Constats ---
       let findingRows: FindingRow[] = []
       if (ids.length > 0) {
-        const { data: assess, error: aErr } = await supabase.from('control_assessments').select('id, control_id').in('mission_id', ids).abortSignal(ac.signal)
-        if (aErr) console.error('[useAssujettiRemediation] assessments:', aErr.message)
-        const assessList = (assess ?? []) as Array<{ id: string; control_id: string }>
-        const ctrlOf = new Map(assessList.map((a) => [a.id, a.control_id]))
-        const assessIds = assessList.map((a) => a.id)
-        if (assessIds.length > 0) {
-          const { data: fnds, error: fErr } = await supabase.from('assessment_findings').select('id, assessment_id, classification, description, priority').in('assessment_id', assessIds).abortSignal(ac.signal)
-          if (fErr) console.error('[useAssujettiRemediation] findings:', fErr.message)
-          const fList = (fnds ?? []) as Array<{ id: string; assessment_id: string; classification: string; description: string; priority: string | null }>
-          const ctrlIds = Array.from(new Set(fList.map((f) => ctrlOf.get(f.assessment_id)).filter(Boolean) as string[]))
-          const codeOf = new Map<string, string>()
-          if (ctrlIds.length > 0) {
-            const { data: ctrls } = await supabase.from('controls').select('id, code').in('id', ctrlIds).abortSignal(ac.signal)
-            for (const c of (ctrls ?? []) as Array<{ id: string; code: string }>) codeOf.set(c.id, c.code)
-          }
-          findingRows = fList.map((f) => ({ id: f.id, classification: f.classification, description: f.description, priority: f.priority, controlCode: codeOf.get(ctrlOf.get(f.assessment_id) ?? '') ?? null }))
-        }
+        const { data: found, error: fErr } = await fetchAllRows((from, to) => supabase
+          .from('assessment_findings')
+          .select('id, classification, description, priority, control_assessments!inner(mission_id, control:controls(code))', { count: 'exact' })
+          .in('control_assessments.mission_id', ids).order('id').range(from, to).abortSignal(ac.signal))
+        if (fErr) console.error('[useAssujettiRemediation] findings:', fErr.message)
+        // Relations absentes des types : forme fixée par le select ci-dessus.
+        const list = found as unknown as Array<Omit<FindingRow, 'controlCode'> & { control_assessments: { control: { code: string } | null } }>
+        findingRows = list.map(({ control_assessments: a, ...f }) => ({ ...f, controlCode: a.control?.code ?? null }))
       }
       if (ac.signal.aborted) return
 

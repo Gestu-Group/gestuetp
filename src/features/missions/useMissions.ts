@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback } from 'react'
 import { supabase } from '../../lib/supabase'
+import { EMPTY_STATS, fetchAssessmentCounts, statsByMission } from '../../lib/missionStats'
 import { useAuth } from '../../hooks/useAuth'
 import type { Mission, Framework, Organization } from '../../types/database.types'
 
@@ -68,11 +69,7 @@ export function useMissions(): UseMissionsResult {
         // Charger les stats par mission
         const missionIds = missionsList.map((m) => m.id)
         if (missionIds.length > 0) {
-          const { data: assessments, error: assessmentsError } = await supabase
-            .from('control_assessments')
-            .select('mission_id, status')
-            .in('mission_id', missionIds)
-            .abortSignal(abortController.signal)
+          const { data: counts, error: assessmentsError } = await fetchAssessmentCounts(missionIds, abortController.signal)
 
           if (abortController.signal.aborted) return
 
@@ -82,17 +79,10 @@ export function useMissions(): UseMissionsResult {
           if (assessmentsError) {
             console.error('[useMissions] assessments:', assessmentsError.message)
           } else {
-            const statsMap = new Map<string, { total: number; evaluated: number; approved: number }>()
-            for (const a of assessments ?? []) {
-              const s = statsMap.get(a.mission_id) ?? { total: 0, evaluated: 0, approved: 0 }
-              s.total++
-              if (a.status !== 'draft') s.evaluated++
-              if (a.status === 'approved') s.approved++
-              statsMap.set(a.mission_id, s)
-            }
+            const statsMap = statsByMission(counts)
 
             for (const m of missionsList) {
-              const s = statsMap.get(m.id) ?? { total: 0, evaluated: 0, approved: 0 }
+              const s = statsMap.get(m.id) ?? EMPTY_STATS
               m.totalControls = s.total
               m.evaluatedControls = s.evaluated
               m.approvedControls = s.approved

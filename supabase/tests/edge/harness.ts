@@ -25,6 +25,10 @@ export interface Persona {
   broken?: string[]
   /** Documents de la mission. Leur présence active la fausse IA, qui note tout ce qu'elle reçoit. */
   docs?: Record<string, unknown>[]
+  /** Active la fausse messagerie : elle accepte les messages ou tombe en panne, et note ce qu'elle reçoit. */
+  mail?: 'ok' | 'panne'
+  /** Tables où toute insertion est refusée comme doublon. */
+  duplicates?: string[]
   /** Contenu du fichier stocké. */
   stored?: string
   /** Réponse de ai-documents quand une autre fonction lui demande un contrôle. */
@@ -45,7 +49,7 @@ export interface Outcome {
   writes: string[]
   /** Contenu de ces écritures. */
   stored: string[]
-  /** Envois reçus par la fausse IA : méthode, chemin et contenu. */
+  /** Envois reçus par la fausse IA ou la fausse messagerie : méthode, chemin et contenu. */
   sent: string[]
 }
 
@@ -138,6 +142,10 @@ function fakeSupabase(p: Persona, writes: string[], stored: string[], sent: stri
       sent.push(`${req.method} ${path.slice('/fausse-ia'.length)} ${body}`)
       return Response.json({ id: 'copie-neuve', content: [{ type: 'text', text: '{"findings":[]}' }], usage: {} })
     }
+    if (path.startsWith('/faux-courrier/')) {
+      sent.push(`${req.method} ${path} ${body}`)
+      return p.mail === 'panne' ? new Response('panne', { status: 500 }) : Response.json({ id: 'message' })
+    }
     if (p.docs && path.startsWith('/storage/')) return new Response(p.stored ?? '')
     if (p.scan && path === '/functions/v1/ai-documents') return Response.json(p.scan)
     const isWrite = !['GET', 'HEAD'].includes(req.method)
@@ -147,6 +155,7 @@ function fakeSupabase(p: Persona, writes: string[], stored: string[], sent: stri
     }
     if (path.startsWith('/auth/v1/admin/')) writes.push(`${req.method} ${path}`)
     if (p.broken?.includes(path.split('/').pop() ?? '')) return Response.json({ message: 'panne' }, { status: 500 })
+    if (req.method === 'POST' && p.duplicates?.includes(path.split('/').pop() ?? '')) return Response.json({ code: '23505', message: 'doublon' }, { status: 409 })
     const single = (req.headers.get('accept') ?? '').includes('pgrst.object')
     const data = answer(p, url, body)
     const wantsRow = single && path.startsWith('/rest/') && !path.includes('/rpc/') && Array.isArray(data)
@@ -178,6 +187,7 @@ export async function run(root: string, fn: string, persona: Persona, calls: Cal
       SUPABASE_SERVICE_ROLE_KEY: 'k', SUPABASE_ANON_KEY: 'k', ANTHROPIC_API_KEY: 'k', MFA_ENFORCE: 'on',
       PROBATIVE_CRON_SECRET: CRON_SECRET, PROBATIVE_TSA_URL: 'off', CONNECTOR_CRON_SECRET: CRON_SECRET, REVIEW_CRON_SECRET: CRON_SECRET,
       FEASIBILITY_CALLBACK_SECRET: CRON_SECRET, AI_CLEANUP_CRON_SECRET: CRON_SECRET, FAKE_AI: persona.docs ? 'on' : 'off',
+      EVIDENCE_CRON_SECRET: CRON_SECRET, FAKE_MAIL: persona.mail ? 'on' : 'off', ...(persona.mail ? { RESEND_API_KEY: 'k' } : {}),
     },
   }).spawn()
   try {

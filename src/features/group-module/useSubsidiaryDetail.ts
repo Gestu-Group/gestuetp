@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
+import { fetchAssessmentCounts } from '../../lib/missionStats'
 import type { SupervisionCycle } from '../../types/database.types'
 
 export interface SubsidiaryMissionRow {
@@ -129,13 +130,7 @@ export function useSubsidiaryDetail(subsidiaryId: string | undefined): UseSubsid
       }
 
       // 5. Assessments
-      const { data: assessments, error: assessmentsErr } = (missionIds.length > 0
-        ? await supabase
-            .from('control_assessments')
-            .select('mission_id, conformity_level, status')
-            .in('mission_id', missionIds)
-            .abortSignal(ac.signal)
-        : { data: [], error: null }) as { data: Array<{ mission_id: string; conformity_level: string | null; status: string }>; error: { message: string } | null }
+      const { data: assessmentList, error: assessmentsErr } = await fetchAssessmentCounts(missionIds, ac.signal)
       if (ac.signal.aborted) return
       if (assessmentsErr) console.error('[useSubsidiaryDetail] control_assessments:', assessmentsErr.message)
 
@@ -165,7 +160,6 @@ export function useSubsidiaryDetail(subsidiaryId: string | undefined): UseSubsid
       if (ac.signal.aborted) return
       if (cycleRowsErr) console.error('[useSubsidiaryDetail] supervision_cycles:', cycleRowsErr.message)
       const cycleRows = cycleRowsRaw ?? []
-      const assessmentList = assessments ?? []
       const carList = cars ?? []
 
       // 8. Total controls (par framework). On compte directement sur `controls`
@@ -203,11 +197,11 @@ export function useSubsidiaryDetail(subsidiaryId: string | undefined): UseSubsid
         let scoreCount = 0
         for (const a of ma) {
           const w = weightOf(a.conformity_level)
-          if (w !== null) { scoreSum += w; scoreCount += 1 }
+          if (w !== null) { scoreSum += w * a.n; scoreCount += a.n }
         }
         const conformityScore = scoreCount > 0 ? Math.round(scoreSum / scoreCount) : null
 
-        const evaluatedControls = ma.filter((a) => a.status === 'submitted' || a.status === 'in_review' || a.status === 'approved').length
+        const evaluatedControls = ma.reduce((sum, a) => (['submitted', 'in_review', 'approved'].includes(a.status) ? sum + a.n : sum), 0)
         const totalControls = m.framework_id ? (fwControlCount.get(m.framework_id) ?? 0) : 0
 
         const missionCars = carList.filter((c) => c.mission_id === m.id)
@@ -241,7 +235,7 @@ export function useSubsidiaryDetail(subsidiaryId: string | undefined): UseSubsid
       let globalCount = 0
       for (const a of assessmentList) {
         const w = weightOf(a.conformity_level)
-        if (w !== null) { globalSum += w; globalCount += 1 }
+        if (w !== null) { globalSum += w * a.n; globalCount += a.n }
       }
       const globalScore = globalCount > 0 ? Math.round(globalSum / globalCount) : null
 

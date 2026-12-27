@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
+import { fetchAllRows } from '../../lib/fetchAllRows'
 import { useAuth } from '../../hooks/useAuth'
 
 export interface BarrierControl {
@@ -45,11 +46,12 @@ export function useScenarioControls(scenarioId: string): {
       const ids = [...new Set(linkRows.map((r) => r.control_id))]
       const eff = new Map<string, number>()
       if (ids.length > 0) {
-        const { data: asmts } = await supabase.from('control_assessments')
-          .select('control_id, status').in('control_id', ids).abortSignal(ac.signal)
+        const { data: asmts, error: aErr } = await fetchAllRows((from, to) => supabase.from('control_assessments')
+          .select('control_id, status', { count: 'exact' }).in('control_id', ids).order('id').range(from, to).abortSignal(ac.signal))
         if (ac.signal.aborted) return
+        if (aErr) console.error('[useScenarioControls] évaluations:', aErr.message)
         const per = new Map<string, { a: number; t: number }>()
-        for (const a of (asmts ?? []) as Array<{ control_id: string; status: string }>) {
+        for (const a of asmts) {
           const c = per.get(a.control_id) ?? { a: 0, t: 0 }
           c.t += 1; if (a.status === 'approved') c.a += 1
           per.set(a.control_id, c)

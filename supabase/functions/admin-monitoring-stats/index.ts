@@ -194,7 +194,12 @@ Deno.serve(async (req) => {
       .gte('sent_at', since30)
     const emailRows = (emails ?? []) as Array<{ type: string }>
     const emailMap = new Map<string, number>()
-    for (const r of emailRows) emailMap.set(r.type, (emailMap.get(r.type) ?? 0) + 1)
+    for (const r of emailRows) {
+      // Les notifications sont suivies dans la même table ; l'échéance en fin de type ne doit pas créer un groupe par jour.
+      if (r.type.startsWith('inapp_')) continue
+      const type = r.type.replace(/_\d{4}-\d{2}-\d{2}$/, '')
+      emailMap.set(type, (emailMap.get(type) ?? 0) + 1)
+    }
     const emails_30d_by_type = Array.from(emailMap.entries()).map(([type, count]) => ({ type, count })).sort((a, b) => b.count - a.count)
 
     // 6. Storage per cabinet

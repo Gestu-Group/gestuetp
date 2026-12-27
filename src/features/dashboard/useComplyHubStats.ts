@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
+import { addCount, approvedPct, EMPTY_STATS, fetchAssessmentCounts } from '../../lib/missionStats'
 import { useAuth } from '../../hooks/useAuth'
 import { useDemoLens, demoLensFilter } from '../demo/DemoLensContext'
 
@@ -69,11 +70,7 @@ export function useComplyHubStats(): UseComplyHubStatsResult {
         return
       }
 
-      const { data: assessments, error: aErr } = await supabase
-        .from('control_assessments')
-        .select('status')
-        .in('mission_id', missionIds)
-        .abortSignal(ctrl.signal)
+      const { data: assessments, error: aErr } = await fetchAssessmentCounts(missionIds, ctrl.signal)
 
       if (ctrl.signal.aborted) return
       if (aErr) {
@@ -83,10 +80,9 @@ export function useComplyHubStats(): UseComplyHubStatsResult {
         return
       }
 
-      const all = assessments ?? []
-      const totalControls = all.length
-      const approved = all.filter((a) => a.status === 'approved').length
-      const conformityScore = totalControls > 0 ? Math.round((approved / totalControls) * 100) : null
+      const stats = assessments.reduce(addCount, EMPTY_STATS)
+      const totalControls = stats.total
+      const conformityScore = totalControls > 0 ? approvedPct(stats) : null
 
       setStats({ activeMissions, totalControls, conformityScore })
       setLoading(false)
