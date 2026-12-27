@@ -44,11 +44,13 @@ async function detected(m: Mutation): Promise<boolean> {
       if (!source.includes(m.from)) { console.log(`Code introuvable pour « ${m.label} » : mettre à jour selftest.ts`); return false }
       await Deno.writeTextFile(`${dir}/${m.file}`, source.replace(m.from, m.to))
     } else await Deno.mkdir(`${dir}/${m.file.split('/')[0]}`)
-    const { stdout } = await new Deno.Command('deno', {
+    const { stdout, stderr } = await new Deno.Command('deno', {
       args: ['run', '--no-lock', '--node-modules-dir=none', '--allow-all', `${here}run.ts`, dir, config, m.fns],
-      stderr: 'null',
     }).output()
-    return new TextDecoder().decode(stdout).split('\n').some((l) => l.startsWith('ÉCART') && l.includes(m.expect))
+    const found = new TextDecoder().decode(stdout).split('\n').some((l) => l.startsWith('ÉCART') && l.includes(m.expect))
+    // Un essai qui plante n'est pas une faille non détectée : en montrer la cause.
+    if (!found) console.log(new TextDecoder().decode(stderr).slice(0, 2000))
+    return found
   } finally {
     await Deno.remove(dir, { recursive: true })
   }
