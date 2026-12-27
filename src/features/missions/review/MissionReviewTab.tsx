@@ -32,8 +32,8 @@ export function MissionReviewTab({ mission }: MissionReviewTabProps){
 
   const groups = useMemo(() => groupByDomain(assessments), [assessments])
   const actionableItems = useMemo(
-    () => (stage ? assessments.filter((a) => isActionable(a, stage)) : []),
-    [assessments, stage],
+    () => (stage ? assessments.filter((a) => isActionable(a, stage, mission)) : []),
+    [assessments, stage, mission],
   )
   const actionableCount = actionableItems.length
   const validatedCount = useMemo(() => assessments.filter((a) => a.status === 'approved').length, [assessments])
@@ -48,14 +48,14 @@ export function MissionReviewTab({ mission }: MissionReviewTabProps){
 
   const toggleDomain = useCallback((group: DomainGroup) => {
     if (!stage) return
-    const ids = group.items.filter((a) => isActionable(a, stage)).map((a) => a.id)
+    const ids = group.items.filter((a) => isActionable(a, stage, mission)).map((a) => a.id)
     setSelected((prev) => {
       const next = new Set(prev)
       const allIn = ids.every((id) => next.has(id))
       for (const id of ids) { if (allIn) next.delete(id); else next.add(id) }
       return next
     })
-  }, [stage])
+  }, [stage, mission])
 
   const approveSelected = useCallback(async () => {
     const ids = [...selected]
@@ -111,6 +111,7 @@ export function MissionReviewTab({ mission }: MissionReviewTabProps){
       <ValidationQueue
         groups={groups}
         stage={stage}
+        mission={mission}
         selected={selected}
         busy={busy}
         onToggle={toggle}
@@ -133,6 +134,7 @@ export function MissionReviewTab({ mission }: MissionReviewTabProps){
       {detail && (
         <ValidationDetailPanel
           assessment={detail}
+          mission={mission}
           reviewStage={stage}
           onClose={() => setDetail(null)}
           onReviewed={refetch}

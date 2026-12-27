@@ -5,6 +5,7 @@
 
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { corsHeaders } from '../_shared/cors.ts'
+import { CHECK_FAILED, refuse } from '../_shared/mission-steps.ts'
 import { mfaRefusal } from '../_shared/mfa.ts'
 
 interface ClosePayload {
@@ -134,10 +135,14 @@ Deno.serve(async (req) => {
     }
 
     // Calcul du score du cycle (sur les assessments rattachés)
-    const { data: assessments } = await admin
+    const { data: assessments, error: assessmentsError } = await admin
       .from('control_assessments')
       .select('id, conformity_level')
       .eq('cycle_id', cycle_id)
+    if (assessmentsError) {
+      console.error('close-cycle assessments:', assessmentsError.message)
+      return refuse(CHECK_FAILED, 500)
+    }
 
     const list = assessments ?? []
     let scoreSum = 0
@@ -159,10 +164,14 @@ Deno.serve(async (req) => {
     let majorNc = 0, minorNc = 0, observations = 0
     const assessmentIds = list.map((a) => (a as { id: string }).id)
     if (assessmentIds.length > 0) {
-      const { data: findingsRows } = await admin
+      const { data: findingsRows, error: findingsError } = await admin
         .from('assessment_findings')
         .select('classification')
         .in('assessment_id', assessmentIds)
+      if (findingsError) {
+        console.error('close-cycle findings:', findingsError.message)
+        return refuse(CHECK_FAILED, 500)
+      }
       for (const f of (findingsRows ?? []) as Array<{ classification: string }>) {
         switch (f.classification) {
           case 'major_nc': majorNc += 1; break

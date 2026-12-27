@@ -19,6 +19,10 @@ export interface Persona {
   aiGate?: string
   /** Colonnes à forcer sur les lignes lues, par exemple le statut de la mission. */
   row?: Record<string, unknown>
+  /** Colonnes à forcer sur une seule table ; « null » la rend vide. */
+  tables?: Record<string, Record<string, unknown> | null>
+  /** Tables en panne : toute lecture ou écriture y échoue. */
+  broken?: string[]
   /** Documents de la mission. Leur présence active la fausse IA, qui note tout ce qu'elle reçoit. */
   docs?: Record<string, unknown>[]
   /** Contenu du fichier stocké. */
@@ -39,6 +43,8 @@ export interface Outcome {
   text: string
   /** Écritures reçues par le faux serveur : « POST missions ». */
   writes: string[]
+  /** Contenu de ces écritures. */
+  stored: string[]
   /** Envois reçus par la fausse IA : méthode, chemin et contenu. */
   sent: string[]
 }
@@ -50,6 +56,8 @@ export const INSIDER: Persona = {
 export const CRON_SECRET = 'secret-de-test'
 /** Tables vides pour une personne qui n'est pas rattachée à la mission. */
 const LINK_TABLES = ['mission_members', 'client_portal_contacts', 'client_mission_access']
+/** Tables dont le filtre sur le statut est respecté, pour essayer les étapes d'une mission. */
+const STEP_TABLES = ['missions', 'control_assessments']
 const EMPTY_TABLES = ['questionnaire_instances']
 
 const b64 = (v: unknown): string => btoa(JSON.stringify(v)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
@@ -70,6 +78,7 @@ function row(p: Persona, table: string, isCaller: boolean): Record<string, unkno
     mission, missions: mission, permissions: { can_manage_subsidiaries: false }, platform_roles: { permissions: { can_manage_subsidiaries: false } }, evidence_catalog: { id: 'c', name: 'n', control_id: 'k' },
     ...(table === 'incidents' ? { status: 'declared' } : {}),
     ...p.row,
+    ...p.tables?.[table],
   }
 }
 
@@ -90,6 +99,7 @@ function answer(p: Persona, url: URL, body: string): unknown[] | Record<string, 
   if (path.includes('/rpc/')) return null
   const table = path.split('/').pop() ?? ''
   if (table === 'documents' && p.docs) return matching(p.docs, url.searchParams)
+  if (p.tables?.[table] === null) return []
   const r = row(p, table, table === 'users' && url.searchParams.has('auth_id'))
   if (isHidden(p, table, r, url.searchParams)) return []
   // « id=in.(a,b) » : une ligne par identifiant demandé.
@@ -109,6 +119,8 @@ function matching(docs: Record<string, unknown>[], filters: URLSearchParams): Re
 /** La ligne n'est pas servie si la personne n'est pas rattachée, ou si un filtre d'organisation l'exclut. */
 function isHidden(p: Persona, table: string, r: Record<string, unknown>, filters: URLSearchParams): boolean {
   if (EMPTY_TABLES.includes(table) || (LINK_TABLES.includes(table) && !p.team)) return true
+  const status = STEP_TABLES.includes(table) ? filters.get('status') : null
+  if (status === `neq.${r.status}` || (status?.startsWith('eq.') && status !== `eq.${r.status}`)) return true
   const contactOrg = filters.get('client_portal_contacts.client_org_id')
   if (contactOrg && contactOrg !== `eq.${r.client_org_id}`) return true
   return ['organization_id', 'cabinet_id'].some((c) => {
@@ -117,7 +129,7 @@ function isHidden(p: Persona, table: string, r: Record<string, unknown>, filters
   })
 }
 
-function fakeSupabase(p: Persona, writes: string[], sent: string[]): Deno.HttpServer<Deno.NetAddr> {
+function fakeSupabase(p: Persona, writes: string[], stored: string[], sent: string[]): Deno.HttpServer<Deno.NetAddr> {
   return Deno.serve({ hostname: '127.0.0.1', port: 0, onListen: () => {} }, async (req) => {
     const url = new URL(req.url)
     const path = url.pathname
@@ -129,8 +141,12 @@ function fakeSupabase(p: Persona, writes: string[], sent: string[]): Deno.HttpSe
     if (p.docs && path.startsWith('/storage/')) return new Response(p.stored ?? '')
     if (p.scan && path === '/functions/v1/ai-documents') return Response.json(p.scan)
     const isWrite = !['GET', 'HEAD'].includes(req.method)
-    if (isWrite && !path.includes('/rpc/') && !path.includes('/auth/v1/user')) writes.push(`${req.method} ${path.split('/').pop()}`)
+    if (isWrite && !path.includes('/rpc/') && !path.includes('/auth/v1/user')) {
+      writes.push(`${req.method} ${path.split('/').pop()}`)
+      stored.push(body)
+    }
     if (path.startsWith('/auth/v1/admin/')) writes.push(`${req.method} ${path}`)
+    if (p.broken?.includes(path.split('/').pop() ?? '')) return Response.json({ message: 'panne' }, { status: 500 })
     const single = (req.headers.get('accept') ?? '').includes('pgrst.object')
     const data = answer(p, url, body)
     const wantsRow = single && path.startsWith('/rest/') && !path.includes('/rpc/') && Array.isArray(data)
@@ -149,8 +165,9 @@ function freePort(): number {
 /** Démarre la fonction une seule fois pour ce profil et joue les appels dans l'ordre. */
 export async function run(root: string, fn: string, persona: Persona, calls: Call[]): Promise<Outcome[]> {
   const writes: string[] = []
+  const stored: string[] = []
   const sent: string[] = []
-  const server = fakeSupabase(persona, writes, sent)
+  const server = fakeSupabase(persona, writes, stored, sent)
   const port = freePort()
   const child = new Deno.Command('deno', {
     args: ['run', '--no-check', '--no-lock', '--allow-env', '--allow-read', '--allow-sys', '--allow-net=127.0.0.1', '--node-modules-dir=none', new URL('./entry.ts', import.meta.url).pathname, `${root}/${fn}/index.ts`],
@@ -167,11 +184,12 @@ export async function run(root: string, fn: string, persona: Persona, calls: Cal
     const out: Outcome[] = []
     for (const c of calls) {
       writes.length = 0
+      stored.length = 0
       sent.length = 0
       const { status, text } = await send(port, persona, c)
       // Les envois en tâche de fond finissent juste après la réponse.
       if (persona.docs) await new Promise((ok) => setTimeout(ok, 300))
-      out.push({ status, text, writes: [...writes], sent: [...sent] })
+      out.push({ status, text, writes: [...writes], stored: [...stored], sent: [...sent] })
     }
     return out
   } finally {

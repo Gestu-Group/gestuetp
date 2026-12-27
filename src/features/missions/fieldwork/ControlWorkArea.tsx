@@ -33,6 +33,7 @@ interface ControlWorkAreaProps {
   isReviewer: boolean
   reviewerRole: 'lead' | 'associate' | 'none'
   leadApproved: boolean
+  withClient: boolean
   onToggleAutoAdvance: () => void
   actionsRef: RefObject<ControlFormActions | null>
   onSave: SaveControlForm
@@ -53,7 +54,7 @@ export function ControlWorkArea(props: ControlWorkAreaProps) {
   return <ControlWorkForm key={props.assessment.id} {...props} />
 }
 
-function ControlWorkForm({ assessment, actionsRef, autoAdvance, saving, saveError, isReviewer, reviewerRole, leadApproved, onToggleAutoAdvance, onSave, onSubmit, onApprove, onReject }: ControlWorkAreaProps){
+function ControlWorkForm({ assessment, actionsRef, autoAdvance, saving, saveError, isReviewer, reviewerRole, leadApproved, withClient, onToggleAutoAdvance, onSave, onSubmit, onApprove, onReject }: ControlWorkAreaProps){
   const toast = useToast()
   const findingsHook = useAssessmentFindings(assessment.id)
 
@@ -229,6 +230,7 @@ function ControlWorkForm({ assessment, actionsRef, autoAdvance, saving, saveErro
           controlCode={assessment.control.code}
           reviewerRole={reviewerRole}
           leadApproved={leadApproved}
+          withClient={withClient}
           onApprove={onApprove}
           onReject={onReject}
         />

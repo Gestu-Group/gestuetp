@@ -2,11 +2,13 @@ import { Badge } from '../../../components/ui/Badge'
 import { ASSESSMENT_STATUS_CONFIG } from '../mission-constants'
 import { CLASSIFICATION_OPTIONS } from '../fieldwork/findings/FindingPickers'
 import { isActionable, type DomainGroup, type ReviewStage } from './reviewQueue'
+import type { MissionDetail } from '../useMissionDetail'
 import type { ReviewAssessment } from '../useReviewAssessments'
 
 interface ValidationQueueProps {
   groups: DomainGroup[]
   stage: ReviewStage
+  mission: MissionDetail
   selected: Set<string>
   busy: boolean
   onToggle: (id: string) => void
@@ -21,11 +23,11 @@ function classificationPill(a: ReviewAssessment): JSX.Element | null {
   return <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded ${cfg.pillBg}`}>{cfg.label}</span>
 }
 
-export function ValidationQueue({ groups, stage, selected, busy, onToggle, onToggleDomain, onOpen }: ValidationQueueProps): JSX.Element {
+export function ValidationQueue({ groups, stage, mission, selected, busy, onToggle, onToggleDomain, onOpen }: ValidationQueueProps): JSX.Element {
   return (
     <div className="space-y-5">
       {groups.map((group) => {
-        const actionable = group.items.filter((a) => isActionable(a, stage))
+        const actionable = group.items.filter((a) => isActionable(a, stage, mission))
         const allSelected = actionable.length > 0 && actionable.every((a) => selected.has(a.id))
         return (
           <div key={group.code} className="border border-gray-200 rounded-xl overflow-hidden">
@@ -53,7 +55,7 @@ export function ValidationQueue({ groups, stage, selected, busy, onToggle, onTog
             </div>
             <ul>
               {group.items.map((a) => {
-                const canAct = isActionable(a, stage)
+                const canAct = isActionable(a, stage, mission)
                 const status = ASSESSMENT_STATUS_CONFIG[a.status]
                 return (
                   <li key={a.id} className="flex items-center gap-3 px-4 py-2.5 border-b border-gray-50 last:border-b-0 hover:bg-gray-50/60">

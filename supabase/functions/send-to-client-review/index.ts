@@ -1,5 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { corsHeaders } from '../_shared/cors.ts'
+import { CHECK_FAILED, refuse } from '../_shared/mission-steps.ts'
 import { mfaRefusal } from '../_shared/mfa.ts'
 import { notifyMany } from '../_shared/notify.ts'
 
@@ -63,7 +64,7 @@ Deno.serve(async (req) => {
     // Verifier que l'appelant est chef de mission ou associé
     const { data: mission } = await supabaseAdmin
       .from('missions')
-      .select('id, cabinet_id, lead_auditor_id, associate_id, workflow_version, kind, workflow_disabled_steps')
+      .select('id, cabinet_id, lead_auditor_id, associate_id, status, workflow_version, kind, workflow_disabled_steps')
       .eq('id', mission_id)
       .single()
 
@@ -96,52 +97,61 @@ Deno.serve(async (req) => {
       )
     }
 
-    // Selectionner les assessments approuvés en interne (ou ceux spécifiés)
-    let query = supabaseAdmin
+    if (mission.status !== 'internal_review') {
+      return refuse('La mission doit être en revue interne pour être envoyée au client.', 409)
+    }
+    const { data: pending, error: pendingError } = await supabaseAdmin
       .from('control_assessments')
       .select('id')
       .eq('mission_id', mission_id)
-      .eq('status', 'approved')
-
-    if (assessment_ids && assessment_ids.length > 0) {
-      query = query.in('id', assessment_ids)
+      .neq('status', 'approved')
+      .limit(1)
+    if (pendingError) {
+      console.error('send-to-client pending:', pendingError.message)
+      return refuse(CHECK_FAILED, 500)
+    }
+    if (pending.length > 0) {
+      return refuse('Tous les contrôles doivent être approuvés avant l\'envoi au client.', 409)
     }
 
-    const { data: assessments, error: aErr } = await query
-
-    if (aErr || !assessments || assessments.length === 0) {
-      return new Response(
-        JSON.stringify({ error: 'Aucun contrôle approuvé à envoyer au client' }),
-        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      )
-    }
-
-    // Passer les assessments en client_review (on reutilise in_review avec un stage different)
-    // On crée une validation client_review pending
-    const ids = assessments.map((a) => a.id)
-
-    // Mettre le statut en in_review (le client va le revoir)
-    const { error: updateError } = await supabaseAdmin
-      .from('control_assessments')
-      .update({ status: 'in_review' })
-      .in('id', ids)
-
-    if (updateError) {
-      console.error('send-to-client update:', updateError.message)
-      return new Response(
-        JSON.stringify({ error: 'Erreur lors de l\'envoi au client' }),
-        { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      )
-    }
-
-    // Mettre à jour le statut de la mission
-    await supabaseAdmin
+    // La mission d'abord : dès cet instant, l'équipe ne peut plus se prononcer à la place du client.
+    const { data: moved, error: moveError } = await supabaseAdmin
       .from('missions')
       .update({ status: 'client_review' })
       .eq('id', mission_id)
+      .eq('status', 'internal_review')
+      .select('id')
+    if (moveError) {
+      console.error('send-to-client mission:', moveError.message)
+      return refuse('Erreur lors de l\'envoi au client', 500)
+    }
+    if (!moved || moved.length === 0) return refuse('La mission vient de changer d\'étape. Rechargez la page.', 409)
+
+    // Mettre le statut en in_review (le client va le revoir)
+    let sending = supabaseAdmin
+      .from('control_assessments')
+      .update({ status: 'in_review' })
+      .eq('mission_id', mission_id)
+      .eq('status', 'approved')
+    if (assessment_ids && assessment_ids.length > 0) sending = sending.in('id', assessment_ids)
+    const { data: sent, error: updateError } = await sending.select('id')
+
+    if (updateError || !sent || sent.length === 0) {
+      if (updateError) console.error('send-to-client update:', updateError.message)
+      const { error: undoError } = await supabaseAdmin
+        .from('missions')
+        .update({ status: 'internal_review' })
+        .eq('id', mission_id)
+        .eq('status', 'client_review')
+      if (undoError) console.error('send-to-client undo:', undoError.message)
+      return updateError
+        ? refuse('Erreur lors de l\'envoi au client', 500)
+        : refuse('Aucun contrôle approuvé à envoyer au client', 400)
+    }
+    const ids = (sent as Array<{ id: string }>).map((a) => a.id)
 
     // Événement de mission : envoi au client (persiste enfin le commentaire).
-    await supabaseAdmin
+    const { error: eventError } = await supabaseAdmin
       .from('mission_status_events')
       .insert({
         mission_id,
@@ -154,6 +164,7 @@ Deno.serve(async (req) => {
         to_status: 'client_review',
         metadata: { count: ids.length },
       })
+    if (eventError) console.error('send-to-client event:', eventError.message)
 
     // Notifier les approbateurs client (in-app, fail-soft)
     // deno-lint-ignore no-explicit-any
