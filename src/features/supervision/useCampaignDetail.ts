@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '../../lib/supabase'
+import { approvedPct, EMPTY_STATS, fetchAssessmentCounts, statsByMission } from '../../lib/missionStats'
 import type { AuditCampaign } from '../../types/database.types'
 
 export interface CampaignEntityStatus {
@@ -95,22 +96,10 @@ export function useCampaignDetail(campaignId: string | undefined): CampaignDetai
 
       // 5. Assessments
       const missionIds = missions.map((m) => m.id)
-      type AssessRow = { mission_id: string; status: string }
-      const assessmentsQuery = supabase
-        .from('control_assessments')
-        .select('mission_id, status')
-        .in('mission_id', missionIds)
-      const { data: assessmentsRaw } = await (signal ? assessmentsQuery.abortSignal(signal) : assessmentsQuery)
+      const { data: counts, error: countsError } = await fetchAssessmentCounts(missionIds, signal)
       if (signal?.aborted) return
-      const assessments = (assessmentsRaw ?? []) as unknown as AssessRow[]
-
-      const missionScores = new Map<string, { total: number; approved: number }>()
-      for (const a of assessments) {
-        const entry = missionScores.get(a.mission_id) ?? { total: 0, approved: 0 }
-        entry.total++
-        if (a.status === 'approved') entry.approved++
-        missionScores.set(a.mission_id, entry)
-      }
+      if (countsError) console.error('[useCampaignDetail] scores:', countsError.message)
+      const missionScores = statsByMission(counts)
 
       // 6. CARs
       type CarRow = { mission_id: string }
@@ -132,8 +121,8 @@ export function useCampaignDetail(campaignId: string | undefined): CampaignDetai
       // 7. Build entity statuses
       const result: CampaignEntityStatus[] = missions.map((m) => {
         const org = orgMap.get(m.client_id)
-        const scores = missionScores.get(m.id) ?? { total: 0, approved: 0 }
-        const score = scores.total > 0 ? Math.round((scores.approved / scores.total) * 100) : 0
+        const scores = missionScores.get(m.id) ?? EMPTY_STATS
+        const score = approvedPct(scores)
 
         return {
           entityId: m.client_id,

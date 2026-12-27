@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
+import { fetchAssessmentCounts } from '../../lib/missionStats'
 import { useAuth } from '../../hooks/useAuth'
 import { fetchParentMap } from './hierarchyGraph'
 import type { RegulatoryProfile } from './useManageEntity'
@@ -170,16 +171,9 @@ export function useSubsidiaries(): UseSubsidiariesResult {
       // 4. Assessments pour conformity_level : UNIQUEMENT les missions clôturées.
       //    le score de conformité reflète les audits terminés (pas le travail en cours).
       const closedMissionIds = missionList.filter((m) => m.status === 'closure').map((m) => m.id)
-      const { data: assessmentsRaw, error: assessmentsErr } = (closedMissionIds.length > 0
-        ? await supabase
-            .from('control_assessments')
-            .select('mission_id, conformity_level')
-            .in('mission_id', closedMissionIds)
-            .abortSignal(ac.signal)
-        : { data: [] as Array<{ mission_id: string; conformity_level: string | null }>, error: null }) as { data: Array<{ mission_id: string; conformity_level: string | null }>; error: { message: string } | null }
+      const { data: assessments, error: assessmentsErr } = await fetchAssessmentCounts(closedMissionIds, ac.signal)
       if (ac.signal.aborted) return
       if (assessmentsErr) console.error('[useSubsidiaries] control_assessments:', assessmentsErr.message)
-      const assessments = assessmentsRaw ?? []
 
       // 5. CAR ouvertes en retard
       const today = new Date().toISOString().slice(0, 10)
@@ -220,7 +214,7 @@ export function useSubsidiaries(): UseSubsidiariesResult {
         for (const a of assessments) {
           if (!subClosedMissionIds.has(a.mission_id)) continue
           const w = weightOf(a.conformity_level)
-          if (w !== null) { scoreSum += w; scoreCount += 1 }
+          if (w !== null) { scoreSum += w * a.n; scoreCount += a.n }
         }
         const conformityScore = scoreCount > 0 ? Math.round(scoreSum / scoreCount) : null
 
