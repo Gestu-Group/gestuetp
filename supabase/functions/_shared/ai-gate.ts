@@ -38,6 +38,8 @@ export interface AiGateInput {
   actorUserId: string
   /** Ce que l'appel consomme : décide du contrôle de budget et de fréquence. */
   usage: AiUsage
+  /** Un fichier joint n'a pas pu être lu par le contrôle : exige l'accord du client. */
+  uninspected?: boolean
   targetType?: string | null
   targetId?: string | null
 }
@@ -131,7 +133,7 @@ export async function guardAiExposure(input: AiGateInput): Promise<AiGateResult>
 
   // [3] Politique. L'anonymisation ne contourne ni le blocage d'un secret ni le consentement
   // (posture sûre) : elle ne transforme que ce qui serait envoyé.
-  const action = resolvePolicy({ level: exposure.level, hasSecret, hasConsent })
+  const action = resolvePolicy({ level: exposure.level, hasSecret, hasConsent, uninspected: input.uninspected })
 
   // [4] Caviardage si requis.
   const willSend = action === 'allow' || action === 'redact'
@@ -169,6 +171,7 @@ export async function guardAiExposure(input: AiGateInput): Promise<AiGateResult>
         destination: input.destination,
         sent: willSend,
         consent: hasConsent,
+        uninspected: input.uninspected === true,
         input_sha256: inputSha,
         payload_sha256: payloadSha,
       },

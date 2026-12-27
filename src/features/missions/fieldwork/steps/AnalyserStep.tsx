@@ -7,6 +7,7 @@ import { AiPreflightPanel } from '../../../../components/ui/AiPreflightPanel'
 import { isAiSkip } from '../../aiSkip'
 import { CONFORMITY_LEVELS } from '../../mission-constants'
 import { FindingsEditor } from '../findings/FindingsEditor'
+import { ExcludedDocumentsNotice } from './ExcludedDocumentsNotice'
 import { AiAnalysisPanel, type AiAnalysis, type AiFinding } from './AiAnalysisPanel'
 import { deriveSuggestedConformity, getIncoherenceMessage, getConformityShort } from '../findings/conformityRules'
 import type { ConformityLevel } from '../../mission-constants'
@@ -96,6 +97,7 @@ export function AnalyserStep({ assessment, observations, evidenceNotes, findings
         findings: rawFindings,
         suggested_conformity_level: data.suggested_conformity_level,
         docs_analyzed: data.docs_analyzed ?? 0,
+        excluded_documents: Array.isArray(data.excluded_documents) ? data.excluded_documents : [],
       })
     }
     setAiLoading(false)
@@ -141,6 +143,8 @@ export function AnalyserStep({ assessment, observations, evidenceNotes, findings
       </div>
 
       <AiPreflightPanel reason={aiSkip} onDismiss={() => setAiSkip(null)} />
+
+      {aiAnalysis && <ExcludedDocumentsNotice documents={aiAnalysis.excluded_documents ?? []} />}
 
       {aiAnalysis && (
         <AiAnalysisPanel
