@@ -4,6 +4,7 @@ import { CLASSIF_META, ControlClassificationCard } from './ControlClassification
 import { ControlObservationsSection } from './ControlObservationsSection'
 import { useControlObservations } from './useControlObservations'
 import { useClientControlReview } from './useClientControlReview'
+import { controlResult, levelLabel } from './controlResult'
 import type { ControlWithAssessment } from './useMissionControls'
 
 interface ControlDetailDrawerProps {
@@ -24,8 +25,8 @@ export function ControlDetailDrawer({
   const obs = useControlObservations(control.assessmentId, onObservationSubmitted)
   const review = useClientControlReview(control.assessmentId, () => { onObservationSubmitted(); onClose() })
 
-  const classifKey = (control.classification ?? 'conforme') as keyof typeof CLASSIF_META
-  const classifMeta = CLASSIF_META[classifKey]
+  const resultMeta = CLASSIF_META[controlResult(control)]
+  const classifMeta = { ...resultMeta, label: levelLabel(control) ?? resultMeta.label }
 
   return (
     <>

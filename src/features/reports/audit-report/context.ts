@@ -3,7 +3,7 @@ import type { MissionDetail, MissionMemberRow } from '../../missions/useMissionD
 import type { DomainWithControls } from '../../frameworks/useFrameworkDetail'
 import type { AssessmentFinding, CabinetClient, ControlAssessment } from '../../../types/database.types'
 import { type RGB, FOREST_900, GOLD_500 } from './colors'
-import { conformityWeight } from './utils'
+import { conformityWeight } from '../../../lib/conformity'
 
 // ── Types externes ─────────────────────────────────────────────────────────
 

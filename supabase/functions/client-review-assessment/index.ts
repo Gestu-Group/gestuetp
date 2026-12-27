@@ -34,7 +34,7 @@ Deno.serve(async (req) => {
 
     const { data: callerProfile } = await supabaseAdmin
       .from('users')
-      .select('id, organization_id, is_active')
+      .select('id, organization_id, is_active, role')
       .eq('auth_id', caller.id)
       .single()
 
@@ -96,7 +96,9 @@ Deno.serve(async (req) => {
       .eq('id', assessment.mission_id)
       .single()
 
-    if (!mission || mission.client_id !== callerProfile.organization_id) {
+    // Un contact invité par le cabinet y est rattaché : son lien avec le client passe par sa fiche contact.
+    const isInvitedContact = callerProfile.role === 'client'
+    if (!mission || (!isInvitedContact && mission.client_id !== callerProfile.organization_id)) {
       return new Response(
         JSON.stringify({ error: 'Accès interdit — réservé au client de la mission' }),
         { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
@@ -118,9 +120,10 @@ Deno.serve(async (req) => {
     // deno-lint-ignore no-explicit-any
     const { data: accessRows } = await (supabaseAdmin
       .from('client_mission_access') as any)
-      .select('permission, client_portal_contacts!inner(user_id)')
+      .select('permission, client_portal_contacts!inner(user_id, client_org_id)')
       .eq('mission_id', assessment.mission_id)
       .eq('client_portal_contacts.user_id', callerProfile.id)
+      .eq('client_portal_contacts.client_org_id', mission.client_id)
       .eq('permission', 'approver')
       .limit(1)
 

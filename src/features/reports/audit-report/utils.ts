@@ -1,12 +1,5 @@
 import type { MissionMemberRow } from '../../missions/useMissionDetail'
 
-const CONFORMITY_WEIGHTS: Record<string, number> = { c: 100, lc: 75, pc: 50, nc: 0 }
-
-export const conformityWeight = (level: string | null | undefined): number | null => {
-  if (level && level in CONFORMITY_WEIGHTS) return CONFORMITY_WEIGHTS[level]
-  return null
-}
-
 export function memberName(m: MissionMemberRow): string {
   const u = (m as unknown as { user?: { first_name?: string; last_name?: string } }).user
   return u ? `${u.first_name ?? ''} ${u.last_name ?? ''}`.trim() || '—' : '—'

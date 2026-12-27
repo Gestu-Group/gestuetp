@@ -114,7 +114,7 @@ export function SmartInterviewContainer({
           </div>
           {analysisStatus.docsSkipped.length > 0 && (
             <p className="text-[11px] text-gold-700 mb-1">
-              <b>{`${analysisStatus.docsSkipped.length} document(s) ignor\u00e9(s)`}</b> {' (limite de 24 documents par analyse) : '}{analysisStatus.docsSkipped.slice(0, 3).join(', ')}{analysisStatus.docsSkipped.length > 3 ? `, +${analysisStatus.docsSkipped.length - 3}` : ''}
+              <b>{`${analysisStatus.docsSkipped.length} document(s) ignor\u00e9(s)`}</b> {' (non transmis à l’IA) : '}{analysisStatus.docsSkipped.slice(0, 3).join(', ')}{analysisStatus.docsSkipped.length > 3 ? `, +${analysisStatus.docsSkipped.length - 3}` : ''}
             </p>
           )}
           {analysisStatus.docsFailed.length > 0 && (
