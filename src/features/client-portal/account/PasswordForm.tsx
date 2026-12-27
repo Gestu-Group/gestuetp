@@ -34,7 +34,7 @@ export function PasswordForm({ onCancel, onChanged }: { onCancel: () => void; on
   }
 
   return (
-    <form onSubmit={(e) => void submit(e)} className="max-w-md space-y-4">
+    <form onSubmit={(e) => void submit(e)} className="space-y-4">
       {error && <AccountNotice tone="error" title="Votre mot de passe n'est pas changé">{error}</AccountNotice>}
       <input type="hidden" name="username" autoComplete="username" value={profile?.email ?? ''} readOnly />
       <div>

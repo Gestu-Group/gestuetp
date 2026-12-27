@@ -45,6 +45,10 @@ jobs:
       - name: Entités HTML (garde-fou i18n)
         run: bash scripts/check-html-entities.sh
 
+      # Gate dur : une page occupe toute la largeur disponible (pas de conteneur plafonné).
+      - name: Largeur des pages
+        run: bash scripts/check-page-width.sh
+
       # Gate dur #4 : tests unitaires (calculs, droits d'affichage).
       - name: Tests unitaires
         run: npm test

@@ -68,12 +68,12 @@ export function RegulMissionCreatePage(): JSX.Element {
   }
 
   return (
-    <div className="max-w-2xl">
+    <div>
       <Link to="/controles" className="text-[13px] text-forest-700 hover:text-forest-900">&larr; Retour aux missions de contrôle</Link>
       <h1 className="mt-4 text-xl font-semibold text-gray-900">Nouvelle mission de contrôle</h1>
       <p className="mt-1 text-[13px] text-gray-500">Planifiez un audit sur un assujetti du parc régulé.</p>
 
-      <form onSubmit={submit} className="mt-6 space-y-4 bg-white border border-gray-200 rounded-xl p-6">
+      <form onSubmit={submit} className="mt-6 grid gap-4 xl:grid-cols-2 bg-white border border-gray-200 rounded-xl p-6">
         <div>
           <label className="block text-[12px] font-medium text-gray-600 mb-1">Assujetti *</label>
           <div className="flex items-center gap-2">
@@ -128,7 +128,7 @@ export function RegulMissionCreatePage(): JSX.Element {
           <label className="block text-[12px] font-medium text-gray-600 mb-1">Parcours de mission</label>
           <WorkflowTemplatePicker value={workflowTemplateId} onChange={setWorkflowTemplateId} />
         </div>
-        <div className="flex justify-end gap-2 pt-2">
+        <div className="flex justify-end gap-2 pt-2 xl:col-span-2">
           <button type="button" onClick={() => navigate('/controles')} className="px-4 py-2 text-sm font-medium text-gray-600 hover:bg-gray-100 rounded-lg">Annuler</button>
           <button type="submit" disabled={creating} className="px-4 py-2 text-sm font-semibold text-white bg-forest-700 rounded-lg hover:bg-forest-900 disabled:opacity-50">
             {creating ? 'Création...' : 'Créer la mission'}

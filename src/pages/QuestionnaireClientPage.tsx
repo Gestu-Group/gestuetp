@@ -40,7 +40,7 @@ export function QuestionnaireClientPage() {
 
   return (
     <div className="min-h-screen bg-[#FAFAF8] py-8 px-4">
-      <div className="max-w-[640px] mx-auto">
+      <div>
         <div className="text-center mb-6">
           <h1 className="text-lg font-bold text-gray-900">{templateName}</h1>
           <p className="text-[13px] text-gray-400 mt-1">Remplissez le questionnaire &eacute;tape par &eacute;tape. Vos r&eacute;ponses sont enregistr&eacute;es automatiquement.</p>

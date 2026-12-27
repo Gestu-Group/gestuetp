@@ -63,7 +63,7 @@ export function SectorsSettingsPage(): JSX.Element {
   }
 
   return (
-    <div className="max-w-3xl space-y-6">
+    <div className="space-y-6">
       <div>
         <h3 className="text-lg font-semibold text-gray-900 flex items-center gap-2">
           <Boxes size={18} className="text-[#E07A5F]" /> Secteurs

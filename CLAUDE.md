@@ -37,6 +37,7 @@ Stack : React 18 + Vite + TypeScript strict + Tailwind CSS v4 + Supabase (Auth, 
 - **Pas de duplication** : si une logique est utilisee 2+ fois, extraire dans un hook ou un utilitaire
 - **Pas d'abstraction prematuree** : ne pas creer de helper pour un usage unique
 - **Colocation** : garder les fichiers proches de leur usage (types locaux dans le meme dossier)
+- **Largeur des pages** : une page occupe toute la largeur disponible a droite du menu. Pas de `max-w-*` ni de centrage sur un conteneur de page ; repartir le contenu en colonnes (`xl:grid-cols-2`) pour garder des lignes lisibles. Garde-fou CI : `npm run check:width`
 - **Formulaires** : privilegier les listes deroulantes (select) plutot que les champs texte libre chaque fois que les valeurs sont previsibles. Les options doivent etre centralisees dans `src/lib/constants.ts` pour garantir la coherence sur toute la plateforme (ex: effectifs, secteurs, pays, impacts). Un meme champ doit proposer les memes options partout.
 
 ## 3. Securite

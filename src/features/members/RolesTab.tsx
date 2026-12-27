@@ -61,7 +61,7 @@ export function RolesTab(): JSX.Element {
   }
 
   return (
-    <div className="max-w-2xl space-y-4">
+    <div className="space-y-4">
       {error && <ErrorAlert message={error} />}
 
       {view === 'list' ? (
@@ -75,7 +75,7 @@ export function RolesTab(): JSX.Element {
           ) : roles.length === 0 ? (
             <p className="py-4 text-center text-sm text-gray-400">Aucun rôle défini.</p>
           ) : (
-            <div className="space-y-2">
+            <div className="grid items-start gap-2 xl:grid-cols-2">
               {roles.map((role) => (
                 <div key={role.id} className="rounded-lg border border-gray-200 p-3">
                   <div className="flex items-start justify-between">
