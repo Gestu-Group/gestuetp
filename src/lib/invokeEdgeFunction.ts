@@ -28,8 +28,10 @@ export async function invokeEdgeFunction<T = Record<string, unknown>>(
       const ctx = (error as FunctionsErrorWithContext).context
       if (ctx && typeof ctx.json === 'function') {
         try {
-          const responseBody = await ctx.json() as { error?: string } | null
+          const responseBody = await ctx.json() as { error?: string; rules?: string[] } | null
           if (responseBody?.error) msg = String(responseBody.error)
+          // Règles de mot de passe non respectées : les nommer, sinon le refus est incompréhensible.
+          if (responseBody?.rules?.length) msg += ` : ${responseBody.rules.join(', ')}`
         } catch {
           // body non-JSON ou déjà consommé — on garde le message générique
         }

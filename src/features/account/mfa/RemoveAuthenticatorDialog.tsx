@@ -10,13 +10,14 @@ interface Props {
   onClose: () => void
   factor: TotpFactor | null
   onRemoved: () => void
+  title?: string
 }
 
 /**
  * Retrait d'un authentificateur, protégé par un step-up : l'utilisateur doit
  * saisir un code frais depuis un AUTRE facteur conservé (vérifié côté hook).
  */
-export function RemoveAuthenticatorDialog({ open, onClose, factor, onRemoved }: Props): JSX.Element | null {
+export function RemoveAuthenticatorDialog({ open, onClose, factor, onRemoved, title = 'Retirer un authentificateur' }: Props): JSX.Element | null {
   const { busy, error, removeFactor } = useMfa()
   const [code, setCode] = useState('')
   const [attempt, setAttempt] = useState(0)
@@ -38,11 +39,11 @@ export function RemoveAuthenticatorDialog({ open, onClose, factor, onRemoved }: 
   const submit = (e: FormEvent) => { e.preventDefault(); void doRemove(code) }
 
   return (
-    <Modal open={open} onClose={onClose} title="Retirer un authentificateur">
+    <Modal open={open} onClose={onClose} title={title}>
       <form onSubmit={submit} className="space-y-4">
         <p className="text-[13px] text-gray-600">
           Vous êtes sur le point de retirer <strong>{factor.friendlyName}</strong>. Pour confirmer,
-          saisissez un code depuis <strong>un autre</strong> de vos authentificateurs.
+          saisissez un code depuis <strong>un autre</strong> de vos appareils.
         </p>
         <OtpInput key={attempt} value={code} onChange={setCode} onComplete={doRemove} disabled={busy} autoFocus invalid={!!error} />
         {error && <p className="text-center text-[13px]" style={{ color: 'var(--color-error)' }}>{error}</p>}

@@ -42,6 +42,7 @@ import { ClientDocumentsPage } from './features/client-portal/ClientDocumentsPag
 import { ClientSupportCenterPage } from './features/client-portal/ClientSupportCenterPage'
 import { RecorderProvider } from './features/support/recorder/RecorderContext'
 import { ClientNotificationsPage } from './features/client-portal/ClientNotificationsPage'
+import { ClientAccountPage } from './features/client-portal/account/ClientAccountPage'
 import { SetPasswordPage } from './pages/SetPasswordPage'
 import { UnsubscribePage } from './pages/UnsubscribePage'
 import { AccountPage } from './pages/AccountPage'
@@ -191,6 +192,7 @@ function AppRoutes(): JSX.Element {
         <Route path="documents" element={<ClientDocumentsPage />} />
         <Route path="notifications" element={<ClientNotificationsPage />} />
         <Route path="aide" element={<ClientSupportCenterPage />} />
+        <Route path="compte" element={<ClientAccountPage />} />
       </Route>
 
       {/* Tant que les capacités chargent, ne pas rediriger (sinon saut vers l'accueil au

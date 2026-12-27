@@ -25,7 +25,7 @@ export function PasswordCriteria({ password, policy, tone = 'light', className =
       {criteria.map((c) => {
         const textColor = c.met
           ? dark ? 'text-[#E2C26B]' : 'text-forest-700'
-          : dark ? 'text-white/35' : 'text-gray-400'
+          : dark ? 'text-white/35' : 'text-gray-600'
         const badgeClass = c.met
           ? dark ? 'border-[#E2C26B] bg-[#E2C26B]/15' : 'border-forest-500 bg-forest-50'
           : dark ? 'border-white/20' : 'border-gray-300'
