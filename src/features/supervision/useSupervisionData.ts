@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback } from 'react'
 import { supabase } from '../../lib/supabase'
+import { fetchAllRows } from '../../lib/fetchAllRows'
 import { useAuth } from '../../hooks/useAuth'
 import type { Framework } from '../../types/database.types'
 
@@ -183,12 +184,22 @@ export function useSupervisionData(frameworkId: string, mode: SupervisionMode = 
 
       // 5. Fetch all assessments for these missions
       const missionIds = missionData.map((m) => m.id)
-      const assessmentQuery = supabase
-        .from('control_assessments')
-        .select('id, mission_id, control_id, status')
-        .in('mission_id', missionIds)
-      const { data: assessmentData } = await (signal ? assessmentQuery.abortSignal(signal) : assessmentQuery)
+      const { data: assessmentData, error: assessmentErr } = await fetchAllRows((from, to) => {
+        const query = supabase
+          .from('control_assessments')
+          .select('id, mission_id, control_id, status', { count: 'exact' })
+          .in('mission_id', missionIds)
+          .order('id')
+          .range(from, to)
+        return signal ? query.abortSignal(signal) : query
+      })
       if (signal?.aborted) return
+      if (assessmentErr) {
+        console.error('supervision assessments:', assessmentErr.message)
+        setError('Impossible de charger les évaluations.')
+        setLoading(false)
+        return
+      }
 
       // 6. Fetch CARs for major NC count
       type CarRow = { id: string; mission_id: string; finding_classification: string; status: string }
@@ -220,7 +231,7 @@ export function useSupervisionData(frameworkId: string, mode: SupervisionMode = 
 
       for (const [clientId, mission] of latestMissionByClient) {
         const client = clientMap.get(clientId)
-        const missionAssessments = (assessmentData ?? []).filter((a) => a.mission_id === mission.id)
+        const missionAssessments = assessmentData.filter((a) => a.mission_id === mission.id)
 
         // Count per domain
         const domainTotal = new Map<string, number>()

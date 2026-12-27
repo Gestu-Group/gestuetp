@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
+import { EMPTY_STATS, fetchAssessmentCounts, statsByMission, type MissionStats } from '../../lib/missionStats'
 import { useAuth } from '../../hooks/useAuth'
 import { useDemoLens, demoLensFilter } from '../demo/DemoLensContext'
 
@@ -143,23 +144,24 @@ export function useDashboardStats(): UseDashboardStatsResult {
       let approvedCount = 0
       let clientRejections = 0
       const rejectionsByMission: Record<string, number> = {}
+      let statsMap = new Map<string, MissionStats>()
 
       if (missionIds.length > 0) {
-        const { data: assessments } = await supabase
-          .from('control_assessments')
-          .select('status, mission_id')
-          .in('mission_id', missionIds)
-          .abortSignal(abortController.signal)
+        const { data: counts, error: countsError } = await fetchAssessmentCounts(missionIds, abortController.signal)
 
         if (abortController.signal.aborted) return
-
-        if (assessments) {
-          pendingReviews = assessments.filter((a) => a.status === 'submitted').length
-          approvedCount = assessments.filter((a) => a.status === 'approved').length
-          clientRejections = assessments.filter((a) => a.status === 'rejected').length
-          for (const a of assessments.filter((a) => a.status === 'rejected')) {
-            rejectionsByMission[a.mission_id] = (rejectionsByMission[a.mission_id] ?? 0) + 1
-          }
+        if (countsError) {
+          console.error('useDashboardStats assessments:', countsError.message)
+          setError('Impossible de charger le tableau de bord.')
+          setLoading(false)
+          return
+        }
+        statsMap = statsByMission(counts)
+        for (const [missionId, s] of statsMap) {
+          pendingReviews += s.submitted
+          approvedCount += s.approved
+          clientRejections += s.rejected
+          rejectionsByMission[missionId] = s.rejected
         }
       }
 
@@ -179,16 +181,7 @@ export function useDashboardStats(): UseDashboardStatsResult {
       // 5. Resume des missions actives
       const activeMissionsList: MissionSummary[] = []
       for (const m of missionsList.filter((m) => m.status !== 'closure').slice(0, 8)) {
-        const { data: controls } = await supabase
-          .from('control_assessments')
-          .select('status')
-          .eq('mission_id', m.id)
-          .abortSignal(abortController.signal)
-
-        if (abortController.signal.aborted) return
-
-        const total = controls?.length ?? 0
-        const evaluated = controls?.filter((c) => c.status !== 'draft').length ?? 0
+        const { total, evaluated } = statsMap.get(m.id) ?? EMPTY_STATS
         const clientObj = m.client as unknown as { name: string; sector: string | null } | null
 
         activeMissionsList.push({

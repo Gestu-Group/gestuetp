@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
+import { fetchAssessmentCounts } from '../../lib/missionStats'
 import { useAuth } from '../../hooks/useAuth'
 import { fetchParentMap } from './hierarchyGraph'
 import type { RegulatoryProfile } from './useManageEntity'
@@ -151,16 +152,9 @@ export function useSubsidiaries(): UseSubsidiariesResult {
 
       // 4. Assessments pour conformity_level (calcul du score moyen pondéré par filiale)
       const missionIds = missionList.map((m) => m.id)
-      const { data: assessmentsRaw, error: assessmentsErr } = (missionIds.length > 0
-        ? await supabase
-            .from('control_assessments')
-            .select('mission_id, conformity_level')
-            .in('mission_id', missionIds)
-            .abortSignal(ac.signal)
-        : { data: [] as Array<{ mission_id: string; conformity_level: string | null }>, error: null }) as { data: Array<{ mission_id: string; conformity_level: string | null }>; error: { message: string } | null }
+      const { data: assessments, error: assessmentsErr } = await fetchAssessmentCounts(missionIds, ac.signal)
       if (ac.signal.aborted) return
       if (assessmentsErr) console.error('[useSubsidiaries] control_assessments:', assessmentsErr.message)
-      const assessments = assessmentsRaw ?? []
 
       // 5. CAR ouvertes en retard
       const today = new Date().toISOString().slice(0, 10)
@@ -200,7 +194,7 @@ export function useSubsidiaries(): UseSubsidiariesResult {
         for (const a of assessments) {
           if (!subMissionIds.has(a.mission_id)) continue
           const w = weightOf(a.conformity_level)
-          if (w !== null) { scoreSum += w; scoreCount += 1 }
+          if (w !== null) { scoreSum += w * a.n; scoreCount += a.n }
         }
         const conformityScore = scoreCount > 0 ? Math.round(scoreSum / scoreCount) : null
 

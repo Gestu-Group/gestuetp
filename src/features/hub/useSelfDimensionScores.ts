@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
+import { fetchAllRows } from '../../lib/fetchAllRows'
 import { useAuth } from '../../hooks/useAuth'
 import { useFeatureFlag } from '../../hooks/useFeatureFlag'
 import { useDemoLens, demoLensFilter } from '../demo/DemoLensContext'
@@ -368,30 +369,20 @@ export function useSelfDimensionScores(): SelfDimensionData {
       }
       if (missionIds.length === 0) { await finalize(emptyMeasured.axes, emptyMeasured.factors, null, new Map()); return }
 
-      const { data: assessments, error: aErr } = await supabase
+      const { data: assessments, error: aErr } = await fetchAllRows((from, to) => supabase
         .from('control_assessments')
-        .select('id, status, control_id, updated_at, evidence_notes')
-        .in('mission_id', missionIds).abortSignal(ctrl.signal)
+        .select('id, status, control_id, updated_at, evidence_notes, control:controls(dimension)', { count: 'exact' })
+        .in('mission_id', missionIds).order('id').range(from, to).abortSignal(ctrl.signal))
       if (ctrl.signal.aborted) return
       if (aErr) { console.error('dimension scores assessments:', aErr.message); setData(EMPTY); return }
 
-      const rows = (assessments ?? []) as AssessmentRow[]
-      const controlIds = [...new Set(rows.map((r) => r.control_id))]
-      if (controlIds.length === 0) { await finalize(emptyMeasured.axes, emptyMeasured.factors, null, new Map()); return }
-
-      const { data: controls, error: cErr } = await supabase
-        .from('controls').select('id, dimension').in('id', controlIds).abortSignal(ctrl.signal)
-      if (ctrl.signal.aborted) return
-      if (cErr) { console.error('dimension scores controls:', cErr.message); setData(EMPTY); return }
-
-      const dimByControl = new Map<string, ScoreDimensionKey | null>()
-      for (const c of (controls ?? []) as Array<{ id: string; dimension: ScoreDimensionKey | null }>) {
-        dimByControl.set(c.id, c.dimension)
-      }
+      // La relation vers `controls` n'est pas décrite dans les types : forme fixée par le select ci-dessus.
+      const rows = assessments as unknown as Array<AssessmentRow & { control: { dimension: ScoreDimensionKey | null } | null }>
+      if (rows.length === 0) { await finalize(emptyMeasured.axes, emptyMeasured.factors, null, new Map()); return }
 
       const agg = new Map<ScoreDimensionKey, { total: number; approved: number }>()
       for (const r of rows) {
-        const dim = dimByControl.get(r.control_id)
+        const dim = r.control?.dimension
         if (!dim) continue
         const cur = agg.get(dim) ?? { total: 0, approved: 0 }
         cur.total += 1
@@ -406,24 +397,25 @@ export function useSelfDimensionScores(): SelfDimensionData {
         : null
 
       // Scellement : validations independantes approuvees sur mes assessments
-      // approuves. Perimetre deja restreint (assessment_id in mes controles).
-      const approvedIds = rows.filter((r) => r.status === 'approved').map((r) => r.id)
+      // approuves. Filtre par mission : une liste d'identifiants serait trop longue pour l'adresse.
       let sealedDepth: Map<string, number> | null = new Map()
-      if (approvedIds.length > 0) {
-        const { data: validations, error: vErr } = await supabase
+      if (rows.some((r) => r.status === 'approved')) {
+        const { data: validations, error: vErr } = await fetchAllRows((from, to) => supabase
           .from('assessment_validations')
-          .select('assessment_id, stage')
-          .in('assessment_id', approvedIds)
+          .select('assessment_id, stage, control_assessments!inner(mission_id, status)', { count: 'exact' })
+          .in('control_assessments.mission_id', missionIds)
+          .eq('control_assessments.status', 'approved')
           .eq('decision', 'approved')
           .in('stage', ['lead_review', 'associate_review', 'client_review'])
-          .abortSignal(ctrl.signal)
+          .order('id').range(from, to)
+          .abortSignal(ctrl.signal))
         if (ctrl.signal.aborted) return
         if (vErr) {
           console.error('dimension scores validations:', vErr.message)
           sealedDepth = null // degradation gracieuse -> modele 2 signaux
         } else {
           const depth = new Map<string, number>()
-          for (const v of (validations ?? []) as Array<{ assessment_id: string; stage: string }>) {
+          for (const v of validations as unknown as Array<{ assessment_id: string; stage: string }>) {
             const tier = SEAL_STAGE_WEIGHTS[v.stage as keyof typeof SEAL_STAGE_WEIGHTS] ?? 0
             depth.set(v.assessment_id, Math.max(depth.get(v.assessment_id) ?? 0, tier))
           }

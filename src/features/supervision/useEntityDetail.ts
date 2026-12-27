@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '../../lib/supabase'
+import { fetchAllRows } from '../../lib/fetchAllRows'
 import { useAuth } from '../../hooks/useAuth'
 
 export interface EntityMission {
@@ -119,12 +120,22 @@ export function useEntityDetail(entityId: string | undefined): EntityDetailData 
 
       // 5. Fetch assessments for all missions
       const missionIds = missions.map((m) => m.id)
-      const assessmentsQuery = supabase
-        .from('control_assessments')
-        .select('id, mission_id, control_id, status')
-        .in('mission_id', missionIds)
-      const { data: assessments } = await (signal ? assessmentsQuery.abortSignal(signal) : assessmentsQuery)
+      const { data: assessments, error: assessmentsErr } = await fetchAllRows((from, to) => {
+        const query = supabase
+          .from('control_assessments')
+          .select('id, mission_id, control_id, status', { count: 'exact' })
+          .in('mission_id', missionIds)
+          .order('id')
+          .range(from, to)
+        return signal ? query.abortSignal(signal) : query
+      })
       if (signal?.aborted) return
+      if (assessmentsErr) {
+        console.error('useEntityDetail assessments:', assessmentsErr.message)
+        setError('Impossible de charger les évaluations.')
+        setLoading(false)
+        return
+      }
 
       // 6. Fetch CARs
       type CarRow = { id: string; mission_id: string }
@@ -146,7 +157,7 @@ export function useEntityDetail(entityId: string | undefined): EntityDetailData 
       // 7. Build mission list with scores
       const myOrgId = profile.organization_id
       const entityMissions: EntityMission[] = missions.map((m) => {
-        const mAssessments = (assessments ?? []).filter((a) => a.mission_id === m.id)
+        const mAssessments = assessments.filter((a) => a.mission_id === m.id)
         const total = mAssessments.length
         const approved = mAssessments.filter((a) => a.status === 'approved').length
         const score = total > 0 ? Math.round((approved / total) * 100) : 0
@@ -170,7 +181,7 @@ export function useEntityDetail(entityId: string | undefined): EntityDetailData 
 
       // 8. Aggregate domain scores from the latest mission (for the bar chart)
       const latestMission = missions[0]
-      const latestAssessments = (assessments ?? []).filter((a) => a.mission_id === latestMission.id)
+      const latestAssessments = assessments.filter((a) => a.mission_id === latestMission.id)
 
       // Get controls → domains for this framework
       const domainQuery = supabase

@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '../../lib/supabase'
+import { approvedPct, fetchAssessmentCounts, statsByMission } from '../../lib/missionStats'
 import { invokeEdgeFunction } from '../../lib/invokeEdgeFunction'
 import { useAuth } from '../../hooks/useAuth'
 import { useToast } from '../../hooks/useToast'
@@ -89,27 +90,14 @@ export function useAuditCampaigns(): UseAuditCampaignsReturn {
         .filter((m) => m.status === 'closure' || m.status === 'client_review' || m.status === 'internal_review')
         .map((m) => m.id)
 
-      let scoresByMission = new Map<string, number>()
+      const scoresByMission = new Map<string, number>()
       if (completedMissionIds.length > 0) {
-        const { data: assessments } = await supabase
-          .from('control_assessments')
-          .select('mission_id, status')
-          .in('mission_id', completedMissionIds)
-          .abortSignal(controller.signal)
+        const { data: counts, error: countsError } = await fetchAssessmentCounts(completedMissionIds, controller.signal)
 
         if (controller.signal.aborted) return
+        if (countsError) console.error('[useAuditCampaigns] scores:', countsError.message)
 
-        // Group by mission, compute score
-        const missionTotals = new Map<string, { total: number; approved: number }>()
-        for (const a of assessments ?? []) {
-          const entry = missionTotals.get(a.mission_id) ?? { total: 0, approved: 0 }
-          entry.total++
-          if (a.status === 'approved') entry.approved++
-          missionTotals.set(a.mission_id, entry)
-        }
-        for (const [mid, { total, approved }] of missionTotals) {
-          scoresByMission.set(mid, total > 0 ? Math.round((approved / total) * 100) : 0)
-        }
+        for (const [mid, stats] of statsByMission(counts)) scoresByMission.set(mid, approvedPct(stats))
       }
 
       // 5. Build summaries
