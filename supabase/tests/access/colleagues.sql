@@ -97,6 +97,9 @@ begin
       values (m.cabinet_id, 'Test ' || v_who, 2, 2) returning id into v_id;
     insert into ids values (v_who, v_id);
   end loop;
+  insert into public.risk_scenarios (organization_id, title, inherent_likelihood, inherent_impact)
+    values (m.cabinet_id, 'Test critique', 4, 4) returning id into v_id;
+  insert into ids values ('risque_critique', v_id);
   insert into public.risk_reviews (organization_id, risk_scenario_id, decision) values (m.cabinet_id, pg_temp.id('risque_revu'), 'maintain');
   insert into public.risk_acceptances (organization_id, risk_scenario_id, residual_level) values (m.cabinet_id, pg_temp.id('risque_accepte'), 10);
 
@@ -278,6 +281,14 @@ insert into essais (qui, quoi, attendu, sql) values
   -- Risque d'une autre organisation : jamais atteint depuis la sienne
   ('risques', 'enregistrer une revue sur le risque d''autrui', 'refus', $q$insert into public.risk_reviews (organization_id, risk_scenario_id, decision) values (pg_temp.id('cabinet'), pg_temp.id('risque_autrui'), 'close')$q$),
   ('risques', 'accepter un risque', 'permis', $q$insert into public.risk_acceptances (organization_id, risk_scenario_id, residual_level) values (pg_temp.id('cabinet'), pg_temp.id('risque'), 10)$q$),
+  ('risques', 'signer pour un collègue : la base remet le vrai signataire, la date et le niveau', 'permis', $q$insert into public.risk_acceptances (organization_id, risk_scenario_id, residual_level, accepted_by, created_by, accepted_at, status) values (pg_temp.id('cabinet'), pg_temp.id('risque'), 1, pg_temp.id('chef'), pg_temp.id('chef'), '2020-01-01', 'expired'); select 1 from public.risk_acceptances where risk_scenario_id = pg_temp.id('risque') and accepted_by = pg_temp.id('risques') and created_by = accepted_by and accepted_at = now() and status = 'active' and residual_level = 25$q$),
+  ('risques', 'minorer un risque critique pour éviter la dérogation', 'refus', $q$insert into public.risk_acceptances (organization_id, risk_scenario_id, residual_level) values (pg_temp.id('cabinet'), pg_temp.id('risque_critique'), 1)$q$),
+  ('risques', 'accepter un risque critique par dérogation motivée', 'permis', $q$insert into public.risk_acceptances (organization_id, risk_scenario_id, residual_level, is_derogation, justification) values (pg_temp.id('cabinet'), pg_temp.id('risque_critique'), 1, true, 'motif')$q$),
+  ('risques', 'réécrire une acceptation', 'refus', $q$update public.risk_acceptances set justification = 'y' where risk_scenario_id = pg_temp.id('risque_accepte')$q$),
+  ('risques', 'révoquer en changeant le signataire', 'refus', $q$update public.risk_acceptances set status = 'revoked', accepted_by = pg_temp.id('chef') where risk_scenario_id = pg_temp.id('risque_accepte')$q$),
+  ('risques', 'révoquer une acceptation', 'permis', $q$update public.risk_acceptances set status = 'revoked' where risk_scenario_id = pg_temp.id('risque_accepte')$q$),
+  ('risques', 'effacer une acceptation', 'refus', $q$delete from public.risk_acceptances where risk_scenario_id = pg_temp.id('risque_accepte')$q$),
+  ('risques', 'revue : la base remet le vrai niveau', 'permis', $q$insert into public.risk_reviews (organization_id, risk_scenario_id, decision, residual_level) values (pg_temp.id('cabinet'), pg_temp.id('risque_critique'), 'maintain', 1); select 1 from public.risk_reviews where risk_scenario_id = pg_temp.id('risque_critique') and residual_level = 100$q$),
   ('risques', 'accepter le risque d''autrui', 'refus', $q$insert into public.risk_acceptances (organization_id, risk_scenario_id, residual_level) values (pg_temp.id('cabinet'), pg_temp.id('risque_autrui'), 10)$q$),
   ('risques', 'ajouter une action au risque d''autrui', 'refus', $q$insert into public.risk_treatment_actions (organization_id, risk_scenario_id, description) values (pg_temp.id('cabinet'), pg_temp.id('risque_autrui'), 'x')$q$),
   ('risques', 'déplacer une action vers le risque d''autrui', 'refus', $q$update public.risk_treatment_actions set risk_scenario_id = pg_temp.id('risque_autrui') where id = pg_temp.id('action')$q$),

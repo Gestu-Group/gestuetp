@@ -1,5 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { corsHeaders } from '../_shared/cors.ts'
+import { CHANGED_MEANWHILE, MISSION_CLOSED, refuse, WITH_CLIENT } from '../_shared/mission-steps.ts'
 import { mfaRefusal } from '../_shared/mfa.ts'
 import { logActivity } from '../_shared/audit-log.ts'
 import { notify } from '../_shared/notify.ts'
@@ -72,7 +73,7 @@ Deno.serve(async (req) => {
     // 3. Charger l'assessment et la mission
     const { data: assessment, error: aErr } = await supabaseAdmin
       .from('control_assessments')
-      .select('id, mission_id, status')
+      .select('id, mission_id, status, auditor_id')
       .eq('id', assessment_id)
       .single()
 
@@ -85,7 +86,7 @@ Deno.serve(async (req) => {
 
     const { data: mission } = await supabaseAdmin
       .from('missions')
-      .select('id, lead_auditor_id, associate_id')
+      .select('id, lead_auditor_id, associate_id, status')
       .eq('id', assessment.mission_id)
       .single()
 
@@ -108,20 +109,18 @@ Deno.serve(async (req) => {
     }
 
     // 4b. Check if the reviewer is the one who submitted - prevent self-review
-    const { data: assessmentFull } = await supabaseAdmin
-      .from('control_assessments')
-      .select('auditor_id')
-      .eq('id', assessment_id)
-      .single()
-
-    if (assessmentFull?.auditor_id === callerProfile.id) {
+    if (assessment.auditor_id === callerProfile.id) {
       return new Response(
         JSON.stringify({ error: 'Vous ne pouvez pas valider une \u00e9valuation que vous avez vous-m\u00eame r\u00e9alis\u00e9e.' }),
         { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       )
     }
 
-    // 5. Verifier la coherence du statut
+    // 5. Verifier l'étape de la mission et la coherence du statut
+    if (mission.status === 'closure') return refuse(MISSION_CLOSED, 409)
+    // Pendant la validation client, « in_review » veut dire « attend le client ».
+    const withClient = mission.status === 'client_review'
+    if (withClient && assessment.status === 'in_review') return refuse(WITH_CLIENT, 409)
     let stage: 'lead_review' | 'associate_review'
     let newStatus: string
 
@@ -129,7 +128,7 @@ Deno.serve(async (req) => {
       // Lead reviews auditor's work (not his own - checked above)
       stage = 'lead_review'
       if (decision === 'approved') {
-        newStatus = mission.associate_id ? 'in_review' : 'approved'
+        newStatus = mission.associate_id || withClient ? 'in_review' : 'approved'
       } else {
         newStatus = 'rejected'
       }
@@ -141,6 +140,10 @@ Deno.serve(async (req) => {
       // Edge case: associate is also lead (should be avoided but handle gracefully)
       stage = 'associate_review'
       newStatus = decision === 'approved' ? 'approved' : 'rejected'
+    } else if (withClient && isAssociate && assessment.status === 'submitted' && assessment.auditor_id === mission.lead_auditor_id) {
+      // Contrôle rejeté par le client et corrigé par le chef de mission : l'associé le relit avant son renvoi.
+      stage = 'associate_review'
+      newStatus = decision === 'approved' ? 'in_review' : 'rejected'
     } else {
       return new Response(
         JSON.stringify({ error: 'Ce contr\u00f4le n\'est pas en attente de votre validation' }),
@@ -149,10 +152,12 @@ Deno.serve(async (req) => {
     }
 
     // 6. Mettre a jour le statut
-    const { error: updateError } = await supabaseAdmin
+    const { data: updated, error: updateError } = await supabaseAdmin
       .from('control_assessments')
       .update({ status: newStatus })
       .eq('id', assessment_id)
+      .eq('status', assessment.status)
+      .select('id')
 
     if (updateError) {
       console.error('review-assessment update:', updateError.message)
@@ -161,6 +166,8 @@ Deno.serve(async (req) => {
         { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       )
     }
+
+    if (!updated || updated.length === 0) return refuse(CHANGED_MEANWHILE, 409)
 
     // 7. Creer l'entree de validation
     const { error: valError } = await supabaseAdmin
@@ -175,29 +182,42 @@ Deno.serve(async (req) => {
 
     if (valError) {
       console.error('review-assessment validation:', valError.message)
+      // Pas de décision sans trace : on revient au statut précédent.
+      const { error: undoError } = await supabaseAdmin
+        .from('control_assessments')
+        .update({ status: assessment.status })
+        .eq('id', assessment_id)
+        .eq('status', newStatus)
+      if (undoError) console.error('review-assessment undo:', undoError.message)
+      return refuse('Erreur lors de la validation', 500)
     }
 
     // 8. Verifier si tous les assessments sont approuves → passer la mission en internal_review
     if (decision === 'approved') {
-      const { data: allAssessments } = await supabaseAdmin
+      // S'assurer que la mission est au moins en fieldwork
+      const { error: phaseError } = await supabaseAdmin
+        .from('missions')
+        .update({ status: 'fieldwork' })
+        .eq('id', assessment.mission_id)
+        .in('status', ['initialization', 'scoping', 'planning'])
+      if (phaseError) console.error('review-assessment phase:', phaseError.message)
+
+      const { data: remaining, error: remainingError } = await supabaseAdmin
         .from('control_assessments')
-        .select('status')
+        .select('id')
         .eq('mission_id', assessment.mission_id)
+        .neq('status', 'approved')
+        .limit(1)
+      if (remainingError) console.error('review-assessment remaining:', remainingError.message)
 
-      const allApproved = allAssessments?.every((a) => a.status === 'approved')
-
-      if (allApproved) {
-        await supabaseAdmin
+      // Seulement depuis les travaux : une mission chez le client ne revient pas en arrière.
+      if (remaining && remaining.length === 0) {
+        const { error: reviewError } = await supabaseAdmin
           .from('missions')
           .update({ status: 'internal_review' })
           .eq('id', assessment.mission_id)
-      } else {
-        // S'assurer que la mission est au moins en fieldwork
-        await supabaseAdmin
-          .from('missions')
-          .update({ status: 'fieldwork' })
-          .eq('id', assessment.mission_id)
-          .in('status', ['initialization', 'scoping', 'planning'])
+          .eq('status', 'fieldwork')
+        if (reviewError) console.error('review-assessment internal review:', reviewError.message)
       }
     }
 
@@ -209,7 +229,7 @@ Deno.serve(async (req) => {
 
     // 9. Notifier l'auditeur de la décision (in-app, fail-soft)
     await notify(supabaseAdmin, {
-      userId: assessmentFull?.auditor_id ?? '',
+      userId: assessment.auditor_id ?? '',
       type: decision === 'approved' ? 'approval' : 'rejection',
       title: decision === 'approved' ? 'Évaluation validée' : 'Évaluation à revoir',
       body: decision === 'approved'

@@ -54,7 +54,7 @@ export function MissionInternalReviewTab({ mission, onStatusChange }: MissionInt
     if (error) {
       const detail = await readInvokeError(error, null, "Erreur lors de l'envoi au client.")
       console.error('send-to-client-review:', detail)
-      setSendError("Erreur lors de l'envoi au client.")
+      setSendError(detail)
       setSending(false)
       setConfirmAction(null)
       return

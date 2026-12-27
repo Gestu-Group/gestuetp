@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState, useCallback } from 'react'
+import { isWithClient } from '../review/reviewQueue'
 import { ArrowLeft, Keyboard, RotateCcw } from 'lucide-react'
 import { useAuth } from '../../../hooks/useAuth'
 import { useAuditorAssessments } from '../useAuditorAssessments'
@@ -329,6 +330,7 @@ export function MissionFieldworkTab({ mission, domains, members, assignments, on
             isReviewer={isReviewerForSelected}
             reviewerRole={reviewerRole}
             leadApproved={leadHasApprovedSelected}
+            withClient={isWithClient(selectedAssessment.status, mission.status)}
             onToggleAutoAdvance={state.toggleAutoAdvance}
             onSave={state.saveAssessment}
             onSubmit={state.submitAssessment}

@@ -98,7 +98,7 @@ export function RightRail({ mission, assessment, collapsed, onToggle }: RightRai
               <DiscussionTab hook={commentsHook} />
             </RailSection>
             <RailSection id="validation" title="Validation" open={!!open.validation} onToggle={() => toggle('validation')}>
-              <ValidationTab assessment={assessment} missionEndDate={mission.end_date ?? null} />
+              <ValidationTab assessment={assessment} missionStatus={mission.status} missionEndDate={mission.end_date ?? null} />
               <PolicyEvidencePanel controlId={assessment.control_id} />
             </RailSection>
           </>

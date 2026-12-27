@@ -1,5 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { corsHeaders } from '../_shared/cors.ts'
+import { CHECK_FAILED, refuse } from '../_shared/mission-steps.ts'
 import { mfaRefusal } from '../_shared/mfa.ts'
 import { logActivity } from '../_shared/audit-log.ts'
 import { notifyMany } from '../_shared/notify.ts'
@@ -117,7 +118,7 @@ Deno.serve(async (req) => {
 
     // Charger tous les assessments pour le scoring (status pour suivi
     // workflow + conformity_level pour le vrai score de conformité audit).
-    const { data: assessments } = await supabaseAdmin
+    const { data: assessments, error: assessmentsError } = await supabaseAdmin
       .from('control_assessments')
       .select('id, status, control_id, conformity_level')
       .eq('mission_id', mission_id)
@@ -129,10 +130,16 @@ Deno.serve(async (req) => {
     const pending = total - approved - rejected
 
     // Domaines + contrôles (lecture seule) pour le scoring par domaine.
-    const { data: domains } = await supabaseAdmin
+    const { data: domains, error: domainsError } = await supabaseAdmin
       .from('domains').select('id, code, name').eq('framework_id', mission.framework_id).order('sort_order')
-    const { data: controls } = await supabaseAdmin
+    const { data: controls, error: controlsError } = await supabaseAdmin
       .from('controls').select('id, domain_id').in('domain_id', (domains ?? []).map((d) => d.id))
+    // Un score calculé sur des lectures incomplètes serait faux : on ne clôture pas.
+    const readError = assessmentsError ?? domainsError ?? controlsError
+    if (readError) {
+      console.error('close-mission read:', readError.message)
+      return refuse(CHECK_FAILED, 500)
+    }
 
     // Mission déjà clôturée : IDEMPOTENT - on recalcule et renvoie le scoring sans
     // rien modifier (permet à l'onglet Clôture de recharger la carte de score, et
@@ -191,6 +198,10 @@ Deno.serve(async (req) => {
 
     if (closeError) {
       console.error('close-mission update:', closeError.message)
+      if (report) {
+        const { error: undoError } = await supabaseAdmin.from('reports').delete().eq('id', report.id)
+        if (undoError) console.error('close-mission undo report:', undoError.message)
+      }
       return new Response(
         JSON.stringify({ error: 'Erreur lors de la clôture' }),
         { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }

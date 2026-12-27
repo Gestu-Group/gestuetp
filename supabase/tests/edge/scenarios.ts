@@ -1,6 +1,7 @@
 /** Cas particuliers : une permission précise, une donnée d'une autre entité, un secret. */
 import { EXPOSURE } from './exposure.ts'
 import { type Call, CRON_SECRET, type Persona } from './harness.ts'
+import { STEPS } from './steps.ts'
 
 export interface Scenario {
   fn: string
@@ -8,8 +9,11 @@ export interface Scenario {
   persona: Partial<Persona>
   call: Call
   /** 'invalide' : l'appel est rejeté (400) sans aucune écriture. 'retenu' : rien n'est envoyé à l'IA, avec le motif `text`. */
-  want: 'refusé' | 'accepté' | 'invalide' | 'retenu'
+  /** 'fait' : réussi (200). 'conflit' : mauvaise étape (409), 'panne' : lecture impossible (500), sans aucune écriture. */
+  want: 'refusé' | 'accepté' | 'invalide' | 'retenu' | 'fait' | 'conflit' | 'panne'
   text?: string
+  /** Texte qui doit figurer dans une écriture. */
+  stores?: string
   /** Textes qui doivent, ou ne doivent pas, figurer dans ce qui part vers l'IA. */
   leaves?: string[]
   stays?: string[]
@@ -76,6 +80,7 @@ const clientReview = body({ assessment_id: 'a', decision: 'approved' })
 const invited: Partial<Persona> = { role: 'client', team: true, row: { status: 'client_review' } }
 
 export const SCENARIOS: Scenario[] = [
+  ...STEPS,
   { fn: 'client-review-assessment', label: 'approbateur invité par le cabinet', persona: invited, call: clientReview, want: 'accepté' },
   { fn: 'client-review-assessment', label: 'invité sans droit sur la mission', persona: { ...invited, team: false }, call: clientReview, want: 'refusé' },
   { fn: 'client-review-assessment', label: 'invité pour un autre client', persona: { ...invited, row: { status: 'client_review', client_org_id: 'autre' } }, call: clientReview, want: 'refusé' },

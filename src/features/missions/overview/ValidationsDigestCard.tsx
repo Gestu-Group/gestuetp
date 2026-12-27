@@ -16,7 +16,7 @@ export function ValidationsDigestCard({ mission, onOpen }: ValidationsDigestCard
   const { assessments, loading } = useReviewAssessments(stage ? mission.id : undefined)
 
   if (!stage || loading) return null
-  const count = assessments.filter((a) => isActionable(a, stage)).length
+  const count = assessments.filter((a) => isActionable(a, stage, mission)).length
   if (count === 0) return null
 
   return (
