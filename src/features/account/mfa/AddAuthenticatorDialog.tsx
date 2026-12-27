@@ -10,6 +10,7 @@ interface Props {
   open: boolean
   onClose: () => void
   onAdded: () => void
+  title?: string
 }
 
 /**
@@ -17,7 +18,7 @@ interface Props {
  * scan du QR et vérification du code. Le secret n'est affiché qu'ici, jamais
  * stocké côté client.
  */
-export function AddAuthenticatorDialog({ open, onClose, onAdded }: Props): JSX.Element {
+export function AddAuthenticatorDialog({ open, onClose, onAdded, title = 'Ajouter un authentificateur' }: Props): JSX.Element {
   const { busy, error, enrollTotp, verifyCode } = useMfa()
   const [name, setName] = useState('')
   const [enroll, setEnroll] = useState<TotpEnrollment | null>(null)
@@ -56,26 +57,36 @@ export function AddAuthenticatorDialog({ open, onClose, onAdded }: Props): JSX.E
   const onConfirmSubmit = (e: FormEvent) => { e.preventDefault(); void confirm(code) }
 
   return (
-    <Modal open={open} onClose={onClose} title="Ajouter un authentificateur">
+    <Modal open={open} onClose={onClose} title={title}>
       {!enroll ? (
         <form onSubmit={startEnroll} className="space-y-4">
           <p className="text-[13px] text-gray-500">Donnez un nom à cet appareil pour le reconnaître plus tard.</p>
           <input
             value={name} onChange={(e) => setName(e.target.value)} autoFocus
-            placeholder="Ex : iPhone perso, Poste bureau…" maxLength={40}
+            aria-label="Nom de l'appareil"
+            placeholder="Ex : iPhone perso, Poste bureau..." maxLength={40}
             className="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-[14px] focus:outline-none focus:ring-2 focus:ring-forest-500 focus:border-forest-500"
           />
           {error && <p className="text-[13px]" style={{ color: 'var(--color-error)' }}>{error}</p>}
           <div className="flex justify-end gap-3 pt-2">
             <button type="button" onClick={onClose} className="rounded-lg border border-gray-200 px-5 py-2.5 text-[13px] font-medium text-gray-600 hover:bg-forest-50">Annuler</button>
             <button type="submit" disabled={busy || name.trim().length < 2} className="rounded-lg bg-forest-700 px-5 py-2.5 text-[13px] font-semibold text-white hover:bg-forest-900 disabled:opacity-50">
-              {busy ? 'Préparation…' : 'Continuer'}
+              {busy ? 'Préparation...' : 'Continuer'}
             </button>
           </div>
         </form>
       ) : (
         <form onSubmit={onConfirmSubmit} className="space-y-4">
-          <ol className="text-[13px] text-gray-600 space-y-1 list-decimal list-inside">
+          {/* Sur téléphone, on ne peut pas scanner son propre écran. */}
+          <div className="space-y-2 md:hidden">
+            <a href={enroll.uri} className="flex min-h-11 items-center justify-center rounded-lg border border-forest-700 px-5 text-[13px] font-semibold text-forest-700">
+              Ouvrir mon application
+            </a>
+            <p className="text-[13px] text-gray-600">
+              L&apos;appareil à ajouter est un autre téléphone&nbsp;? Scannez ce QR code avec lui.
+            </p>
+          </div>
+          <ol className="hidden md:block text-[13px] text-gray-600 space-y-1 list-decimal list-inside">
             <li>Scannez ce QR code dans votre application d&apos;authentification.</li>
             <li>Saisissez le code à 6 chiffres généré.</li>
           </ol>
@@ -83,11 +94,11 @@ export function AddAuthenticatorDialog({ open, onClose, onAdded }: Props): JSX.E
             {qrPng ? (
               <img src={qrPng} alt="QR code de configuration TOTP" className="w-44 h-44 rounded-lg border border-gray-200 bg-white p-2" />
             ) : (
-              <div className="w-44 h-44 rounded-lg border border-gray-200 bg-gray-50 flex items-center justify-center text-xs text-gray-400">Génération du QR…</div>
+              <div className="w-44 h-44 rounded-lg border border-gray-200 bg-gray-50 flex items-center justify-center text-xs text-gray-400">Génération du QR...</div>
             )}
           </div>
           <details>
-            <summary className="text-xs text-gray-500 cursor-pointer">Impossible de scanner&nbsp;? Saisie manuelle</summary>
+            <summary className="text-xs text-gray-600 cursor-pointer py-1">Impossible de scanner&nbsp;? Saisie manuelle</summary>
             <code className="block mt-2 text-xs bg-gray-50 border border-gray-200 rounded p-2 break-all">{enroll.secret}</code>
           </details>
           <OtpInput key={attempt} value={code} onChange={setCode} onComplete={confirm} disabled={busy} autoFocus invalid={!!error} />
@@ -95,7 +106,7 @@ export function AddAuthenticatorDialog({ open, onClose, onAdded }: Props): JSX.E
           <div className="flex justify-end gap-3">
             <button type="button" onClick={onClose} className="rounded-lg border border-gray-200 px-5 py-2.5 text-[13px] font-medium text-gray-600 hover:bg-forest-50">Annuler</button>
             <button type="submit" disabled={busy || code.length < 6} className="rounded-lg bg-forest-700 px-5 py-2.5 text-[13px] font-semibold text-white hover:bg-forest-900 disabled:opacity-50">
-              {busy ? 'Vérification…' : 'Activer'}
+              {busy ? 'Vérification...' : 'Activer'}
             </button>
           </div>
         </form>
