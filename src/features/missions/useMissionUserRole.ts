@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../hooks/useAuth'
 import type { MissionDetail } from './useMissionDetail'
@@ -38,6 +38,8 @@ export function useMissionUserRole(
   const [assignedControlIds, setAssignedControlIds] = useState<Set<string>>(new Set())
   const [loading, setLoading] = useState(true)
 
+  const loadedFor = useRef<string | null>(null)
+
   const isLead = !!profile && profile.id === mission?.lead_auditor_id
   const isAssociate = !!profile && profile.id === mission?.associate_id
   const isPrivileged = isLead || isAssociate
@@ -55,7 +57,9 @@ export function useMissionUserRole(
       return
     }
     const ac = new AbortController()
-    setLoading(true)
+    // Actualisation de la même mission : on garde l'affichage pendant la relecture.
+    const key = `${mission.id}:${profile.id}`
+    if (loadedFor.current !== key) setLoading(true)
     supabase
       .from('mission_control_assignments')
       .select('control_id')
@@ -70,6 +74,7 @@ export function useMissionUserRole(
         } else {
           setAssignedControlIds(new Set((data ?? []).map((r) => (r as { control_id: string }).control_id)))
         }
+        loadedFor.current = key
         setLoading(false)
       })
     return () => ac.abort()

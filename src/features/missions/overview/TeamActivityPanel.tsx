@@ -17,7 +17,7 @@ export function TeamActivityPanel({ missionId, members, onRefetch }: TeamActivit
   const [showManage, setShowManage] = useState(false)
   const { lead, associate } = useReviewLabels()
   const { canAssignTeam } = useCabinetPermissions()
-  const { rows: activity, loading: activityLoading } = useMissionActivity(missionId)
+  const { rows: activity, loading: activityLoading } = useMissionActivity(missionId, members)
   const roleLabel = (role: string) => role === 'lead_auditor' ? lead : role === 'associate' ? associate : (ROLE_LABELS[role] ?? role)
 
   return (

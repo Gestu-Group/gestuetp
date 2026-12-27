@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useMemo, useState, useCallback } from 'react'
 import { supabase } from '../../lib/supabase'
 import { readInvokeError } from '../../lib/edgeError'
 import type { MissionEvidenceRequest } from '../../types/database.types'
@@ -104,7 +104,8 @@ export function useMissionEvidenceRequests(missionId: string | undefined): UseMi
     return { ok: true, assessment_id: data?.assessment_id as string | undefined }
   }, [refetch])
 
-  const requestedIds = new Set(requests.map((r) => r.evidence_catalog_id))
+  // Même référence tant que les demandes ne changent pas : des effets en dépendent.
+  const requestedIds = useMemo(() => new Set(requests.map((r) => r.evidence_catalog_id)), [requests])
 
   return { requests, requestedIds, loading, error, requestEvidence, requesting, respondToDecline, responding, refetch }
 }
