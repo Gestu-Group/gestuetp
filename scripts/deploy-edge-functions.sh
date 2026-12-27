@@ -36,12 +36,14 @@ retry() {
 }
 
 echo ">> [$REF] Deploiement de TOUTES les fonctions (jeton requis par defaut)..."
-retry supabase functions deploy --project-ref "$REF"
+# --yes : la CLI demande une confirmation en production et l'automate ne peut pas y répondre.
+# La confirmation humaine est l'approbation de l'environnement « production » dans GitHub.
+retry supabase functions deploy --yes --project-ref "$REF"
 
 echo ">> [$REF] Re-deploiement des fonctions publiques (--no-verify-jwt)..."
 for fn in "${PUBLIC_FNS[@]}"; do
   echo "   - $fn"
-  retry supabase functions deploy "$fn" --no-verify-jwt --project-ref "$REF"
+  retry supabase functions deploy "$fn" --yes --no-verify-jwt --project-ref "$REF"
 done
 
 echo ">> [$REF] Termine."
