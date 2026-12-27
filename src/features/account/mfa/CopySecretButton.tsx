@@ -23,7 +23,7 @@ export function CopySecretButton({ secret }: { secret: string }): JSX.Element {
         {state === 'copied' ? <Check size={16} aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />}
         {state === 'copied' ? 'Clé copiée' : 'Copier la clé'}
       </button>
-      <p role="status" className="text-[13px] text-gray-700">
+      <p role="status" className={`text-[13px] text-gray-700 ${state === 'idle' ? '' : 'mt-1.5'}`}>
         {state === 'copied' && 'Collez-la dans votre application, puis revenez saisir le code.'}
         {state === 'failed' && <>La copie n&apos;a pas fonctionné. Recopiez cette clé&nbsp;: <code className="break-all">{secret}</code></>}
       </p>
