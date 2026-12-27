@@ -4,6 +4,7 @@ import { sendEmail } from '../_shared/resend.ts'
 import { loadCabinetEmailBranding, buildEmailFrom, type CabinetEmailBranding } from '../_shared/email-branding.ts'
 import { reviewReminderHtml, reviewSubject, reviewInAppLabel, type ReviewPalier } from '../_shared/email-templates/review-reminder.ts'
 import { notify } from '../_shared/notify.ts'
+import { claimReminder, isCronCall, recordResendId, releaseReminder } from '../_shared/reminders.ts'
 
 /**
  * Edge review-reminders (n°18 Lot 2). Tirée par pg_cron (quotidien 07:00 UTC).
@@ -11,13 +12,6 @@ import { notify } from '../_shared/notify.ts'
  * et prévient le superviseur assigné (in-app + email). Idempotent via email_log.
  * Auth : secret d'ordonnancement uniquement (x-cron-secret), pas d'utilisateur.
  */
-function timingSafeEqual(a: string, b: string): boolean {
-  if (a.length !== b.length) return false
-  let out = 0
-  for (let i = 0; i < a.length; i++) out |= a.charCodeAt(i) ^ b.charCodeAt(i)
-  return out === 0
-}
-
 const NATURES = ['group_ownership', 'regulatory_supervision']
 
 function pickPalier(daysUntil: number): ReviewPalier | null {
@@ -37,9 +31,7 @@ Deno.serve(async (req) => {
     new Response(JSON.stringify(body), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
 
   try {
-    const cronSecret = req.headers.get('x-cron-secret')
-    const expected = Deno.env.get('REVIEW_CRON_SECRET')
-    if (!cronSecret || !expected || !timingSafeEqual(cronSecret, expected)) return json({ error: 'Non autorisé' }, 401)
+    if (!isCronCall(req, 'REVIEW_CRON_SECRET')) return json({ error: 'Non autorisé' }, 401)
 
     const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
     const appBaseUrl = Deno.env.get('APP_BASE_URL') ?? 'https://app.gestugroup.com'
@@ -62,14 +54,14 @@ Deno.serve(async (req) => {
     const orgIds = [...new Set(due.map((x) => x.c.organization_id))]
     const fwIds = [...new Set(due.map((x) => x.c.framework_id))]
     const orgMap = new Map<string, { name: string; sector: string | null }>()
-    const { data: orgs } = await admin.from('organizations').select('id, name, sector').in('id', orgIds)
+    const { data: orgs, error: orgsErr } = await admin.from('organizations').select('id, name, sector').in('id', orgIds)
     for (const o of (orgs ?? []) as Array<{ id: string; name: string; sector: string | null }>) orgMap.set(o.id, { name: o.name, sector: o.sector })
     const fwMap = new Map<string, string>()
-    const { data: fws } = await admin.from('frameworks').select('id, name').in('id', fwIds)
+    const { data: fws, error: fwsErr } = await admin.from('frameworks').select('id, name').in('id', fwIds)
     for (const f of (fws ?? []) as Array<{ id: string; name: string }>) fwMap.set(f.id, f.name)
 
     // 3. Affectations de supervision + carte parent (graphe hiérarchie).
-    const { data: asgRaw } = await admin.from('supervision_assignments').select('assignee_user_id, scope_type, scope_org_id, scope_sector, regulator_org_id')
+    const { data: asgRaw, error: asgErr } = await admin.from('supervision_assignments').select('assignee_user_id, scope_type, scope_org_id, scope_sector, regulator_org_id')
     const assignments = (asgRaw ?? []) as Assignment[]
     const byOrg = new Map<string, Set<string>>()
     const bySector: Assignment[] = []
@@ -77,7 +69,10 @@ Deno.serve(async (req) => {
       if (a.scope_type === 'org' && a.scope_org_id) (byOrg.get(a.scope_org_id) ?? byOrg.set(a.scope_org_id, new Set()).get(a.scope_org_id)!).add(a.assignee_user_id)
       else if (a.scope_type === 'sector' && a.scope_sector) bySector.push(a)
     }
-    const { data: edges } = await admin.from('organization_relationships').select('actor_org_id, target_org_id').eq('status', 'active').in('nature', NATURES)
+    const { data: edges, error: edgesErr } = await admin.from('organization_relationships').select('actor_org_id, target_org_id').eq('status', 'active').in('nature', NATURES)
+    // Lecture incomplète : ne prévenir personne plutôt que les mauvaises personnes.
+    const readErr = orgsErr ?? fwsErr ?? asgErr ?? edgesErr
+    if (readErr) throw new Error(`lecture: ${readErr.message}`)
     const parentOf = new Map<string, string>()
     for (const e of (edges ?? []) as Array<{ actor_org_id: string; target_org_id: string }>) parentOf.set(e.target_org_id, e.actor_org_id)
     const rootRegulator = (org: string): string => { let cur = org; const seen = new Set<string>(); while (parentOf.has(cur) && !seen.has(cur)) { seen.add(cur); cur = parentOf.get(cur)! } return cur }
@@ -119,7 +114,8 @@ Deno.serve(async (req) => {
     const allUserIds = [...new Set([...recipientsByCycle.values()].flatMap((s) => [...s]))]
     const userMap = new Map<string, UserRow>()
     if (allUserIds.length > 0) {
-      const { data: users } = await admin.from('users').select('id, first_name, email, is_active, email_preferences:email_preferences(reminders_enabled, unsubscribe_token)').in('id', allUserIds)
+      const { data: users, error: usersErr } = await admin.from('users').select('id, first_name, email, is_active, email_preferences:email_preferences(reminders_enabled, unsubscribe_token)').in('id', allUserIds)
+      if (usersErr) throw new Error(`users: ${usersErr.message}`)
       for (const u of (users ?? []) as unknown as UserRow[]) userMap.set(u.id, u)
     }
     const brandingCache = new Map<string, CabinetEmailBranding | null>()
@@ -135,35 +131,44 @@ Deno.serve(async (req) => {
       for (const uid of recipientsByCycle.get(c.id) ?? []) {
         const user = userMap.get(uid)
         if (!user || !user.is_active || !user.email) { skipped++; continue }
-        const logType = `review_${palier}`
-        const { data: existing } = await admin.from('email_log').select('id').eq('user_id', uid).eq('type', logType).eq('related_id', c.id).maybeSingle()
-        if (existing) { skipped++; continue }
-
+        // L'échéance fait partie du type : une nouvelle échéance relance un nouveau cycle de rappels.
+        const logType = `review_${palier}_${c.next_review_at!.slice(0, 10)}`
+        const inAppType = `inapp_${logType}`
         const ctx = {
-          recipientFirstName: user.first_name || 'bonjour',
+          recipientFirstName: user.first_name || 'à vous',
           assujettiName: org?.name ?? 'Assujetti',
           frameworkName: fwMap.get(c.framework_id) ?? 'Référentiel',
           dueDate: c.next_review_at!, daysUntil,
           reviewUrl: `${appBaseUrl}/assujettis/${c.organization_id}`,
           unsubscribeUrl: `${appBaseUrl}/unsubscribe?token=${encodeURIComponent(user.email_preferences?.unsubscribe_token ?? '')}`,
         }
-        // In-app (respecte notification_preferences).
-        await notify(admin, {
-          userId: uid, type: 'review_due', title: reviewInAppLabel(palier),
-          body: `${ctx.assujettiName} · ${ctx.frameworkName}`,
-          link: `/assujettis/${c.organization_id}`,
-          metadata: { organization_id: c.organization_id, framework_id: c.framework_id, cycle_id: c.id, palier },
-        })
-        // Email (si relances activées).
-        let resendId: string | null = null
-        if (user.email_preferences?.reminders_enabled !== false) {
+        // Notification et email sont suivis séparément : un email en échec repart sans répéter la notification.
+        const notifyNow = await claimReminder(admin, uid, inAppType, c.id)
+        if (notifyNow) {
+          await notify(admin, {
+            userId: uid, type: 'review_due', title: reviewInAppLabel(palier),
+            body: `${ctx.assujettiName} · ${ctx.frameworkName}`,
+            link: `/assujettis/${c.organization_id}`,
+            metadata: { organization_id: c.organization_id, framework_id: c.framework_id, cycle_id: c.id, palier },
+          })
+        }
+        const wantsEmail = user.email_preferences?.reminders_enabled !== false
+        if (!wantsEmail || !(await claimReminder(admin, uid, logType, c.id))) {
+          if (notifyNow) sent++
+          else skipped++
+          continue
+        }
+        try {
           const branding = await getBranding(reg)
           const r = await sendEmail({ to: user.email, subject: reviewSubject(palier, ctx), html: reviewReminderHtml(palier, ctx, branding), from: buildEmailFrom(branding) })
-          if (r.error) { console.error('[review-reminders] resend:', r.error); failed++ }
-          else resendId = r.id ?? null
+          if (r.error) throw new Error(r.error)
+          await recordResendId(admin, uid, logType, c.id, r.id)
+          sent++
+        } catch (err) {
+          console.error('[review-reminders] envoi:', err instanceof Error ? err.message : String(err))
+          await releaseReminder(admin, uid, logType, c.id)
+          failed++
         }
-        await admin.from('email_log').insert({ user_id: uid, type: logType, related_id: c.id, resend_id: resendId })
-        sent++
       }
     }
     console.log(`[review-reminders] sent=${sent} skipped=${skipped} failed=${failed}`)

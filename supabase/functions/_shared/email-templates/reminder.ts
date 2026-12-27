@@ -7,71 +7,61 @@ import { leElision } from '../vocab.ts'
 
 export type Palier = 'j3' | 'j7' | 'j14'
 
+export interface ReminderDocument {
+  name: string
+  controlCode: string | null
+  requestedAt: string // ISO date
+  /** Jours écoulés depuis l'échéance si elle est dépassée, sinon depuis la demande. */
+  ageDays: number
+  overdue: boolean
+}
+
 export interface ReminderContext {
   recipientFirstName: string
-  evidenceName: string
+  /** Au moins un document. */
+  documents: ReminderDocument[]
   missionName: string
   clientName: string
-  controlCode: string | null
-  requestedAt: string  // ISO date
-  daysOverdue: number
-  ageDays: number
   uploadUrl: string
-  contactAuditorUrl: string
   unsubscribeUrl: string
   /** Vocab résolu selon la persona de l'org émettrice. */
   auditorTerm: string
   missionTerm: string
 }
 
-/** « l'auditeur » / « le contrôleur », avec majuscule optionnelle en début de phrase. */
-function auditorLe(ctx: ReminderContext, capital = false): string {
-  const s = `${leElision(ctx.auditorTerm)}${ctx.auditorTerm}`
-  return capital ? s.charAt(0).toUpperCase() + s.slice(1) : s
-}
+const plural = (n: number, one: string, many: string): string => (n > 1 ? many : one)
 
 const PALIER_CONFIG: Record<Palier, {
   subjectPrefix: string
-  intro: (firstName: string, name: string, ctx: ReminderContext) => string
+  intro: (ctx: ReminderContext) => string
   stripeLabel: string
   stripeText: (ctx: ReminderContext) => string
   stripeColor: { bg: string; text: string; border: string }
-  ctaLabel: string
-  showContactCta: boolean
   /** Si true, le CTA utilise accent_color du branding au lieu de primary_color */
   useAccentForCta: boolean
 }> = {
   j3: {
     subjectPrefix: 'Rappel',
-    intro: (firstName, _name, ctx) =>
-      `Bonjour ${firstName}, nous nous permettons de revenir vers vous concernant un document attendu pour votre ${ctx.missionTerm}.`,
+    intro: ({ documents: d, missionTerm }) => `nous revenons vers vous au sujet ${plural(d.length, "d'un document attendu", `de ${d.length} documents attendus`)} pour votre ${missionTerm}.`,
     stripeLabel: 'Information',
-    stripeText: () => 'Ce rappel est automatique. Si le document est déjà en cours de préparation, vous pouvez ignorer cet email.',
+    stripeText: () => 'Ce rappel est automatique. Si le dépôt est déjà prévu, vous pouvez ignorer cet email.',
     stripeColor: { bg: '#EFF6FF', text: '#1D4ED8', border: '#1D4ED8' },
-    ctaLabel: 'Déposer le document',
-    showContactCta: false,
     useAccentForCta: false,
   },
   j7: {
     subjectPrefix: 'Action requise',
-    intro: (firstName, name, ctx) =>
-      `Bonjour ${firstName}, le document « ${name} » est attendu depuis 7 jours et bloque l'avancement de votre ${ctx.missionTerm}.`,
+    intro: ({ documents: d, missionTerm }) => `${plural(d.length, 'un document est toujours attendu', `${d.length} documents sont toujours attendus`)} et ${plural(d.length, 'son', 'leur')} absence retarde votre ${missionTerm}.`,
     stripeLabel: 'Action requise',
-    stripeText: (ctx) => `Sans dépôt sous 7 jours, ${auditorLe(ctx)} devra clôturer le contrôle concerné en non-conformité par défaut de preuve.`,
+    stripeText: () => "Si un document n'existe pas ou ne peut pas être transmis, indiquez-le depuis votre espace client.",
     stripeColor: { bg: '#FFFBEB', text: '#B45309', border: '#B45309' },
-    ctaLabel: 'Déposer le document',
-    showContactCta: true,
     useAccentForCta: false,
   },
   j14: {
     subjectPrefix: 'Dernier rappel',
-    intro: (firstName, name) =>
-      `Bonjour ${firstName}, le document « ${name} » n'a toujours pas été reçu, malgré deux relances précédentes.`,
-    stripeLabel: 'Dernier rappel avant escalade',
-    stripeText: () => 'Sans dépôt sous 48 h, le contrôle sera clos en non-conformité majeure et la direction de l\'organisation sera informée.',
+    intro: ({ documents: d, missionTerm }) => `${plural(d.length, "un document n'a toujours pas été reçu", `${d.length} documents n'ont toujours pas été reçus`)} pour votre ${missionTerm}.`,
+    stripeLabel: 'Dernier rappel automatique',
+    stripeText: (ctx) => `Sans réponse de votre part, ${leElision(ctx.auditorTerm)}${ctx.auditorTerm} pourra conclure que la preuve n'est pas disponible. Si un document n'existe pas ou ne peut pas être transmis, indiquez-le depuis votre espace client.`,
     stripeColor: { bg: '#FEF2F2', text: '#C0392B', border: '#C0392B' },
-    ctaLabel: 'Déposer en urgence',
-    showContactCta: true,
     useAccentForCta: true,
   },
 }
@@ -90,7 +80,8 @@ export function escapeHtml(value: string): string {
 
 export function reminderSubject(palier: Palier, ctx: ReminderContext): string {
   const cfg = PALIER_CONFIG[palier]
-  return `${cfg.subjectPrefix} : ${ctx.evidenceName}`
+  const [first, ...others] = ctx.documents
+  return `${cfg.subjectPrefix} : ${others.length > 0 ? `${ctx.documents.length} documents attendus` : first.name}`
 }
 
 export interface ReminderRenderOptions {
@@ -110,35 +101,20 @@ export function reminderHtml(palier: Palier, ctx: ReminderContext, options: Remi
 
   const cfg = PALIER_CONFIG[palier]
   const safe = {
-    firstName: escapeHtml(ctx.recipientFirstName),
-    evidenceName: escapeHtml(ctx.evidenceName),
     missionName: escapeHtml(ctx.missionName),
+    missionLabel: escapeHtml(ctx.missionTerm.charAt(0).toUpperCase() + ctx.missionTerm.slice(1)),
     clientName: escapeHtml(ctx.clientName),
-    controlCode: ctx.controlCode ? escapeHtml(ctx.controlCode) : null,
     uploadUrl: escapeHtml(ctx.uploadUrl),
-    contactAuditorUrl: escapeHtml(ctx.contactAuditorUrl),
     unsubscribeUrl: escapeHtml(ctx.unsubscribeUrl),
-    requestedAtFr: new Date(ctx.requestedAt).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }),
     cabinetName: escapeHtml(cabinetName),
     primaryColor: escapeHtml(primaryColor),
     accentColor: escapeHtml(accentColor),
   }
 
-  const intro = escapeHtml(cfg.intro(safe.firstName, ctx.evidenceName, ctx))
+  const firstName = ctx.recipientFirstName.trim()
+  const intro = escapeHtml(`Bonjour${firstName ? ` ${firstName}` : ''}, ${cfg.intro(ctx)}`)
   const stripeText = escapeHtml(cfg.stripeText(ctx))
   const stripeLabel = escapeHtml(cfg.stripeLabel)
-
-  const overdueLine = ctx.daysOverdue > 0
-    ? `<span>Échéance dépassée de <b>${ctx.daysOverdue} j</b></span>`
-    : `<span>Demandé il y a <b>${ctx.ageDays} j</b></span>`
-
-  const controlLine = safe.controlCode
-    ? `<span>Contrôle <b>${safe.controlCode}</b></span>`
-    : ''
-
-  const contactCta = cfg.showContactCta
-    ? `<a href="${safe.contactAuditorUrl}" style="margin-left:10px; font-size:13px; color:${safe.primaryColor}; text-decoration:underline">Contacter ${auditorLe(ctx)}</a>`
-    : ''
 
   // Header - branded ou défaut Gëstu
   const header = branding ? renderHeaderForBranding(branding) : renderHeaderGestu()
@@ -179,13 +155,8 @@ export function reminderHtml(palier: Palier, ctx: ReminderContext, options: Remi
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#FAFAF8; border:1px solid #E5E7EB; border-radius:10px; margin-bottom:16px;">
                 <tr>
                   <td style="padding:14px 16px;">
-                    <div style="font-weight:700; font-size:14px; color:#1A1A1A; margin-bottom:6px;">${safe.evidenceName}</div>
-                    <div style="font-size:12px; color:#6B7280; line-height:1.7;">
-                      <span>Demandé le <b style="color:#1A1A1A">${safe.requestedAtFr}</b></span>&nbsp;·&nbsp;
-                      ${overdueLine}&nbsp;·&nbsp;
-                      <span>Mission <b style="color:#1A1A1A">${safe.missionName}</b></span>
-                      ${controlLine ? `&nbsp;·&nbsp;${controlLine}` : ''}
-                    </div>
+                    <div style="font-size:12px; color:#6B7280; margin-bottom:8px;">${safe.missionLabel} <b style="color:#1A1A1A">${safe.missionName}</b></div>
+                    ${ctx.documents.map(renderDocument).join('')}
                   </td>
                 </tr>
               </table>
@@ -199,23 +170,22 @@ export function reminderHtml(palier: Palier, ctx: ReminderContext, options: Remi
                 </tr>
               </table>
 
-              <p style="margin:0 0 18px; font-size:13.5px; color:#374151;">Vous pouvez déposer le document directement depuis votre espace client :</p>
+              <p style="margin:0 0 18px; font-size:13.5px; color:#374151;">Le dépôt se fait directement depuis votre espace client :</p>
 
               <table role="presentation" cellpadding="0" cellspacing="0" border="0">
                 <tr>
                   <td style="background:${ctaBg}; border-radius:8px;">
-                    <a href="${safe.uploadUrl}" style="display:inline-block; padding:11px 18px; color:${ctaText}; font-weight:700; font-size:13px; text-decoration:none;">${escapeHtml(cfg.ctaLabel)}</a>
+                    <a href="${safe.uploadUrl}" style="display:inline-block; padding:11px 18px; color:${ctaText}; font-weight:700; font-size:13px; text-decoration:none;">${plural(ctx.documents.length, 'Déposer le document', 'Déposer les documents')}</a>
                   </td>
                 </tr>
               </table>
-              ${contactCta ? `<div style="margin-top:14px;">${contactCta}</div>` : ''}
             </td>
           </tr>
 
           <!-- Footer -->
           <tr>
             <td style="background:#FAFAF8; border-top:1px solid #E5E7EB; padding:18px 28px; font-size:11.5px; color:#6B7280; line-height:1.55;">
-              <p style="margin:0 0 6px;">Cet email vous est adressé car vous êtes référent métier sur la mission « ${safe.missionName} »${safe.clientName ? ` (${safe.clientName})` : ''}.</p>
+              <p style="margin:0 0 6px;">Cet email vous est adressé car vous avez accès à « ${safe.missionName} »${safe.clientName ? ` (${safe.clientName})` : ''}.</p>
               ${supportLine}
               <p style="margin:0 0 6px;">Vous pouvez <a href="${safe.unsubscribeUrl}" style="color:${safe.primaryColor}; text-decoration:underline;">désactiver les relances</a> à tout moment.</p>
               ${customFooter}
@@ -228,6 +198,16 @@ export function reminderHtml(palier: Palier, ctx: ReminderContext, options: Remi
   </table>
 </body>
 </html>`
+}
+
+function renderDocument(doc: ReminderDocument): string {
+  const requestedAt = new Date(doc.requestedAt).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })
+  const age = `${doc.overdue ? 'Échéance dépassée de' : 'En attente depuis'} <b>${doc.ageDays} jours</b>`
+  const control = doc.controlCode ? `&nbsp;·&nbsp;Contrôle <b>${escapeHtml(doc.controlCode)}</b>` : ''
+  return `<div style="padding:8px 0; border-top:1px solid #E5E7EB;">
+                      <div style="font-weight:700; font-size:14px; color:#1A1A1A;">${escapeHtml(doc.name)}</div>
+                      <div style="font-size:12px; color:#6B7280; line-height:1.7;">Demandé le ${requestedAt}&nbsp;·&nbsp;${age}${control}</div>
+                    </div>`
 }
 
 function renderHeaderGestu(): string {

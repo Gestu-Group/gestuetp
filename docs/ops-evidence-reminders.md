@@ -10,8 +10,8 @@ Ce document décrit les étapes à effectuer après le déploiement du chantier 
 | Variable | Valeur | Note |
 |----------|--------|------|
 | `RESEND_API_KEY` | clé API Resend | Déjà présente (utilisée par `_shared/resend.ts`) |
-| `RESEND_FROM_EMAIL` | `Gëstu Comply <noreply@gestucomply.com>` | Optionnel, fallback prévu |
-| `APP_BASE_URL` | `https://app.gestucomply.com` | URL publique de l'application - utilisée pour les liens dans les emails |
+| `RESEND_FROM_EMAIL` | `Gëstu Comply <noreply@gestugroup.com>` | Optionnel, fallback prévu |
+| `APP_BASE_URL` | `https://app.gestugroup.com` | URL publique de l'application - utilisée pour les liens dans les emails |
 
 ## 2. Migrations à appliquer
 
@@ -38,11 +38,9 @@ supabase functions deploy email-preferences
 
 ## 4. Planification
 
-**Relances désactivées.** La tâche `evidence-reminders-daily` est retirée par la migration 00392 : elle avait
-été créée à la main avec les valeurs d'exemple, et le contenu des relances reste à corriger.
-
-Pour les réactiver après correction : écrire une migration sur le modèle de 00363, qui lit l'adresse et les
-clés dans Vault. Ne jamais copier la clé `service_role` dans une tâche planifiée.
+**Relances désactivées** depuis la migration 00392. Leur contenu a été corrigé ; elles seront replanifiées après
+un essai réussi sur l'environnement de test, par une migration sur le modèle de 00363 qui lit
+`evidence_cron_secret` dans Vault.
 
 Les clés des tâches planifiées se posent une fois par environnement, sans être affichées :
 
@@ -61,44 +59,29 @@ SELECT status_code, error_msg, created FROM net._http_response ORDER BY created 
 ## 5. Configuration DNS du domaine d'envoi
 
 Sans SPF / DKIM / DMARC, les emails partent en spam. À configurer une seule fois sur
-`gestucomply.com` (ou le domaine d'envoi choisi) :
+`gestugroup.com` (ou le domaine d'envoi choisi) :
 
 - **SPF** : `v=spf1 include:_spf.resend.com ~all`
 - **DKIM** : suivre les instructions Resend Dashboard → Domains → Add domain
-- **DMARC** : `v=DMARC1; p=quarantine; rua=mailto:postmaster@gestucomply.com`
+- **DMARC** : `v=DMARC1; p=quarantine; rua=mailto:postmaster@gestugroup.com`
 
 Vérifier la délivrabilité avec [mail-tester.com](https://www.mail-tester.com/) avant la mise en prod.
 
 ## 6. Tests manuels
 
-### Forcer une relance immédiate (sans attendre la cron)
+La fonction n'accepte que le secret `EVIDENCE_CRON_SECRET`, dans l'en-tête `x-cron-secret`. Corps facultatif :
 
-Insérer une demande à `created_at = now() - 4 days` pour simuler J+3 :
+- `{"dry_run": true}` : compte les messages, sans rien envoyer ni enregistrer. **Toujours commencer par là.**
+- `{"mission_id": "..."}` : se limite à une mission, par exemple une mission dont tous les contacts sont à toi.
 
-```sql
-UPDATE public.mission_evidence_requests
-SET created_at = now() - interval '4 days'
-WHERE id = 'UUID_TEST';
-```
-
-Puis invoquer manuellement la fonction :
-
-```bash
-curl -X POST \
-  -H "Authorization: Bearer SERVICE_ROLE_KEY" \
-  https://SUPABASE_PROJECT_REF.functions.supabase.co/evidence-reminders
-```
-
-Vérifier le retour `{ sent, skipped, failed }` et la trace dans `email_log` :
-
-```sql
-SELECT * FROM public.email_log ORDER BY sent_at DESC LIMIT 5;
-```
+Règles : J+3, J+7 et J+14 après l'échéance (à défaut, après la demande). Un seul message par personne et par
+mission. Une nouvelle échéance ou une demande renvoyée relance un nouveau cycle. Les missions de démonstration,
+inactives ou clôturées sont ignorées. Un envoi en échec est réessayé au passage suivant.
 
 ### Tester le désabonnement
 
 1. Récupérer un token : `SELECT unsubscribe_token FROM email_preferences WHERE user_id = '...';`
-2. Ouvrir `https://app.gestucomply.com/unsubscribe?token=<token>` dans un navigateur privé
+2. Ouvrir `https://app.gestugroup.com/unsubscribe?token=<token>` dans un navigateur privé
 3. Désactiver un toggle → vérifier en SQL : `SELECT reminders_enabled FROM email_preferences WHERE user_id = '...';`
 
 ## 7. Surveillance
