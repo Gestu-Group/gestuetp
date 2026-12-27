@@ -9,6 +9,7 @@
     "typecheck": "tsc -b",
     "lint": "eslint .",
     "check:entities": "bash scripts/check-html-entities.sh",
+    "check:width": "bash scripts/check-page-width.sh",
     "preview": "vite preview"
   },
   "dependencies": {

@@ -62,7 +62,7 @@ export function AdminFrameworkCreatePage() {
   }
 
   return (
-    <div className="px-7 py-6 max-w-3xl">
+    <div className="px-7 py-6">
       <Link to="/admin/frameworks" className="text-[12px] text-forest-700 font-semibold hover:text-forest-900 inline-flex items-center gap-1 mb-3">
         <ChevronLeft size={14} /> Retour aux référentiels
       </Link>
