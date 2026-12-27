@@ -7,6 +7,7 @@ import { renderEmailHeader, type CabinetEmailBranding } from '../email-branding.
  *  - cabinetOwnerInviteTemplate : 1er owner d'un cabinet créé via /admin
  *  - memberInviteTemplate       : invitation d'un membre par le cabinet
  *  - passwordResetTemplate      : réinitialisation de mot de passe
+ *  - passwordChangedTemplate    : confirmation après un changement
  *
  * Marque blanche : si un branding cabinet est fourni (flag actif), l'email est
  * aux couleurs/logo du cabinet (header via renderEmailHeader, boutons/liens
@@ -32,9 +33,7 @@ export function cabinetOwnerInviteTemplate({ firstName, cabinetName, link, brand
     title: wl ? `Bienvenue chez ${safeCabinet}` : `Bienvenue sur ${escapeHtml(platformBrand())}`,
     intro: `Bonjour ${safeFirst},`,
     body: `Votre compte d'administration pour le cabinet <strong>${safeCabinet}</strong> vient d'être créé${wl ? '' : ` sur ${escapeHtml(platformBrand())}`}. Définissez votre mot de passe pour vous connecter et commencer à configurer votre espace.`,
-    ctaLabel: 'Définir mon mot de passe',
-    ctaLink: link,
-    expiry: 'Ce lien est valable 24 heures.',
+    cta: { label: 'Définir mon mot de passe', link, expiry: 'Ce lien est valable 24 heures.' },
     branding,
   })
 }
@@ -59,9 +58,7 @@ export function memberInviteTemplate({ firstName, cabinetName, link, isResend, b
     title: isResend ? 'Nouvelle invitation à rejoindre le cabinet' : 'Vous êtes invité·e à rejoindre le cabinet',
     intro: `Bonjour ${safeFirst},`,
     body,
-    ctaLabel: 'Définir mon mot de passe',
-    ctaLink: link,
-    expiry: 'Ce lien est valable 24 heures.',
+    cta: { label: 'Définir mon mot de passe', link, expiry: 'Ce lien est valable 24 heures.' },
     branding,
   })
 }
@@ -80,9 +77,23 @@ export function passwordResetTemplate({ firstName, link, branding }: PasswordRes
     title: 'Réinitialisation de votre mot de passe',
     intro: `Bonjour ${safeFirst},`,
     body: `Une demande de réinitialisation de mot de passe a été initiée pour ${account}. Cliquez sur le bouton ci-dessous pour définir un nouveau mot de passe. Si vous n'êtes pas à l'origine de cette demande, ignorez cet email : votre mot de passe actuel reste inchangé.`,
-    ctaLabel: 'Réinitialiser mon mot de passe',
-    ctaLink: link,
-    expiry: 'Ce lien est valable 1 heure.',
+    cta: { label: 'Réinitialiser mon mot de passe', link, expiry: 'Ce lien est valable 1 heure.' },
+    branding,
+  })
+}
+
+interface PasswordChangedParams {
+  firstName: string
+  branding?: CabinetEmailBranding | null
+}
+
+/** Confirmation sans lien : un message de sécurité qui demande de cliquer ressemble à une fraude. */
+export function passwordChangedTemplate({ firstName, branding }: PasswordChangedParams): string {
+  const account = isWhiteLabel(branding) ? 'votre compte' : `votre compte ${escapeHtml(platformBrand())}`
+  return baseTemplate({
+    title: 'Votre mot de passe a été changé',
+    intro: `Bonjour ${escapeHtml(firstName)},`,
+    body: `Le mot de passe de ${account} vient d'être changé et vos autres appareils ont été déconnectés. Si c'est bien vous, vous n'avez rien à faire. Sinon, ouvrez la page de connexion, choisissez « Mot de passe oublié », puis prévenez votre interlocuteur habituel.`,
     branding,
   })
 }
@@ -95,9 +106,7 @@ interface BaseParams {
   title: string
   intro: string
   body: string
-  ctaLabel: string
-  ctaLink: string
-  expiry: string
+  cta?: { label: string; link: string; expiry: string }
   branding?: CabinetEmailBranding | null
 }
 
@@ -114,12 +123,25 @@ function platformHeader(): string {
   </td></tr>`
 }
 
-function baseTemplate({ title, intro, body, ctaLabel, ctaLink, expiry, branding }: BaseParams): string {
+function ctaBlock(cta: NonNullable<BaseParams['cta']>, primary: string, accent: string): string {
+  const safeLink = escapeHtml(cta.link)
+  return `<table width="100%" cellpadding="0" cellspacing="0">
+    <tr><td align="center" style="padding:8px 0 24px;">
+      <a href="${safeLink}" style="display:inline-block;padding:14px 32px;background:${primary};color:#FFFFFF;font-size:14px;font-weight:600;text-decoration:none;border-radius:10px;">
+        ${escapeHtml(cta.label)} &rarr;
+      </a>
+    </td></tr>
+    </table>
+    <p style="margin:0 0 8px;font-size:12px;color:#9CA3AF;">${escapeHtml(cta.expiry)}</p>
+    <p style="margin:0;font-size:12px;color:#9CA3AF;">Si le bouton ne fonctionne pas, copiez ce lien dans votre navigateur :</p>
+    <p style="margin:4px 0 0;font-size:11px;color:${accent};word-break:break-all;">${safeLink}</p>`
+}
+
+function baseTemplate({ title, intro, body, cta, branding }: BaseParams): string {
   const wl = isWhiteLabel(branding)
   const primary = wl ? escapeHtml(branding!.primaryColor) : PLATFORM_PRIMARY
   const accent = wl ? escapeHtml(branding!.accentColor) : PLATFORM_ACCENT
   const header = wl ? renderEmailHeader(branding!) : platformHeader()
-  const safeLink = escapeHtml(ctaLink)
   const footer = wl
     ? `${escapeHtml(branding!.cabinetName)} &middot; Powered by Gëstu`
     : `&copy; ${escapeHtml(platformBrand())} &mdash; ${escapeHtml(platformTagline())}`
@@ -135,16 +157,7 @@ function baseTemplate({ title, intro, body, ctaLabel, ctaLink, expiry, branding 
     <h2 style="margin:0 0 20px;font-size:18px;color:#1A1A1A;">${escapeHtml(title)}</h2>
     <p style="margin:0 0 14px;font-size:15px;font-weight:600;color:#1A1A1A;">${intro}</p>
     <p style="margin:0 0 22px;font-size:14px;line-height:1.7;color:#374151;">${body}</p>
-    <table width="100%" cellpadding="0" cellspacing="0">
-    <tr><td align="center" style="padding:8px 0 24px;">
-      <a href="${safeLink}" style="display:inline-block;padding:14px 32px;background:${primary};color:#FFFFFF;font-size:14px;font-weight:600;text-decoration:none;border-radius:10px;">
-        ${escapeHtml(ctaLabel)} &rarr;
-      </a>
-    </td></tr>
-    </table>
-    <p style="margin:0 0 8px;font-size:12px;color:#9CA3AF;">${escapeHtml(expiry)}</p>
-    <p style="margin:0;font-size:12px;color:#9CA3AF;">Si le bouton ne fonctionne pas, copiez ce lien dans votre navigateur :</p>
-    <p style="margin:4px 0 0;font-size:11px;color:${accent};word-break:break-all;">${safeLink}</p>
+    ${cta ? ctaBlock(cta, primary, accent) : ''}
   </td></tr>
   <tr><td style="background:#FAFAF8;padding:18px 40px;border-top:1px solid #E5E7EB;text-align:center;">
     <p style="margin:0;font-size:11px;color:#9CA3AF;">${footer}</p>

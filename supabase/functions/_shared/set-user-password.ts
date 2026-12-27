@@ -17,6 +17,7 @@ export interface SetPasswordResult {
   rules?: string[]
   status?: number
   policy?: PasswordPolicy
+  sessionKept?: boolean
 }
 
 // deno-lint-ignore no-explicit-any
@@ -52,13 +53,20 @@ export async function validateUserPassword(admin: any, profileId: string | null,
   return { ok: true, policy: pol }
 }
 
-/** Applique le mot de passe (déjà validé). `policy` fournie pour l'historique. */
+/**
+ * Applique le mot de passe (déjà validé). `policy` fournie pour l'historique.
+ * `keepSession` tente d'abord la voie qui garde la session en cours ; à défaut, l'API
+ * d'administration ferme toutes les sessions (`sessionKept` faux).
+ */
 // deno-lint-ignore no-explicit-any
-export async function applyUserPassword(admin: any, authId: string, profileId: string | null, password: string, policy: PasswordPolicy): Promise<SetPasswordResult> {
-  const { error: updateError } = await admin.auth.admin.updateUserById(authId, { password })
-  if (updateError) {
-    console.error('[set-user-password] updateUser:', updateError.message)
-    return { ok: false, error: 'Impossible de définir le mot de passe. Réessayez avec un autre mot de passe.', status: 400 }
+export async function applyUserPassword(admin: any, authId: string, profileId: string | null, password: string, policy: PasswordPolicy, keepSession?: () => Promise<boolean>): Promise<SetPasswordResult> {
+  const sessionKept = keepSession ? await keepSession() : false
+  if (!sessionKept) {
+    const { error: updateError } = await admin.auth.admin.updateUserById(authId, { password })
+    if (updateError) {
+      console.error('[set-user-password] updateUser:', updateError.message)
+      return { ok: false, error: 'Impossible de définir le mot de passe. Réessayez avec un autre mot de passe.', status: 400 }
+    }
   }
 
   await admin.from('users').update({ password_changed_at: new Date().toISOString() }).eq('auth_id', authId)
@@ -72,13 +80,13 @@ export async function applyUserPassword(admin: any, authId: string, profileId: s
     if (ids.length > 0) await admin.from('password_history').delete().in('id', ids)
   }
 
-  return { ok: true }
+  return { ok: true, sessionKept }
 }
 
 /** Valide + applique en une passe (flux session set-password). */
 // deno-lint-ignore no-explicit-any
-export async function setUserPassword(admin: any, authId: string, profileId: string | null, password: string): Promise<SetPasswordResult> {
+export async function setUserPassword(admin: any, authId: string, profileId: string | null, password: string, keepSession?: () => Promise<boolean>): Promise<SetPasswordResult> {
   const v = await validateUserPassword(admin, profileId, password)
   if (!v.ok || !v.policy) return v
-  return applyUserPassword(admin, authId, profileId, password, v.policy)
+  return applyUserPassword(admin, authId, profileId, password, v.policy, keepSession)
 }

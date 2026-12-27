@@ -4,7 +4,7 @@ import { useAuth } from '../../hooks/useAuth'
 import { usePasswordPolicy } from '../../hooks/usePasswordPolicy'
 import { checkPasswordRules, passwordMeetsPolicy } from '../../lib/passwordPolicy'
 import { PasswordCriteria } from '../../components/ui/PasswordCriteria'
-import { invokeEdgeFunction } from '../../lib/invokeEdgeFunction'
+import { useChangePassword } from '../profile/useChangePassword'
 
 // Barrière de rotation : montée sous MfaGate. Si la rotation est active et le mot
 // de passe expiré, l'accès est bloqué jusqu'au changement (contrôle de conformité).
@@ -30,31 +30,27 @@ export function PasswordExpiryGate({ children }: { children: ReactNode }): JSX.E
 
 function ForcedPasswordChange(): JSX.Element {
   const { policy } = usePasswordPolicy()
+  const { changePassword, changing, error: serverError } = useChangePassword()
+  const [current, setCurrent] = useState('')
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
-  const [error, setError] = useState<string | null>(null)
-  const [submitting, setSubmitting] = useState(false)
+  const [formError, setFormError] = useState<string | null>(null)
+  const error = formError ?? serverError
 
   const handleSubmit = async (e: FormEvent): Promise<void> => {
     e.preventDefault()
-    setError(null)
+    setFormError(null)
     const ruleErrors = checkPasswordRules(password, policy)
-    if (ruleErrors.length > 0) { setError(ruleErrors.join(' · ')); return }
-    if (password !== confirm) { setError('Les mots de passe ne correspondent pas.'); return }
+    if (ruleErrors.length > 0) { setFormError(ruleErrors.join(' · ')); return }
+    if (password !== confirm) { setFormError('Les mots de passe ne correspondent pas.'); return }
 
-    setSubmitting(true)
-    const res = await invokeEdgeFunction('set-password', { password })
-    if (!res.ok) {
-      setError(res.error ?? 'Impossible de mettre à jour le mot de passe.')
-      setSubmitting(false)
-      return
-    }
+    if (!await changePassword(current, password)) return
     // Le profil (password_changed_at) est rafraîchi au rechargement → le gate se lève.
     window.location.reload()
   }
 
   const confirmMatches = confirm.length > 0 && password === confirm
-  const canSubmit = passwordMeetsPolicy(password, policy) && confirmMatches && !submitting
+  const canSubmit = passwordMeetsPolicy(password, policy) && confirmMatches && current !== '' && !changing
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-[#1B4332] px-4">
@@ -63,9 +59,12 @@ function ForcedPasswordChange(): JSX.Element {
         <p className="mt-2 text-[13px] leading-relaxed text-gray-500">
           Par mesure de sécurité, votre mot de passe doit être renouvelé pour continuer.
         </p>
+        <input type="password" value={current} onChange={(e) => setCurrent(e.target.value)}
+          placeholder="Mot de passe actuel" aria-label="Mot de passe actuel" autoComplete="current-password" required
+          className="mt-5 w-full rounded-lg border border-gray-200 px-3 py-2 text-[13px]" />
         <input type="password" value={password} onChange={(e) => setPassword(e.target.value)}
           placeholder="Nouveau mot de passe" autoComplete="new-password" required
-          className="mt-5 w-full rounded-lg border border-gray-200 px-3 py-2 text-[13px]" />
+          className="mt-3 w-full rounded-lg border border-gray-200 px-3 py-2 text-[13px]" />
         <input type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)}
           placeholder="Confirmer" autoComplete="new-password" required
           className="mt-3 w-full rounded-lg border border-gray-200 px-3 py-2 text-[13px]" />
@@ -76,7 +75,7 @@ function ForcedPasswordChange(): JSX.Element {
         {error && <p className="mt-3 text-[12px] text-red-500">{error}</p>}
         <button type="submit" disabled={!canSubmit}
           className="mt-5 w-full rounded-lg bg-[#1B4332] py-2.5 text-[13px] font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50">
-          {submitting ? 'Mise à jour...' : 'Définir le nouveau mot de passe'}
+          {changing ? 'Mise à jour...' : 'Définir le nouveau mot de passe'}
         </button>
       </form>
     </div>

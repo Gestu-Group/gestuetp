@@ -1,6 +1,6 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState } from 'react'
 import { Plus, ShieldCheck, Trash2 } from 'lucide-react'
-import { useMfa } from '../../auth/mfa/useMfa'
+import { useTotpFactors } from '../../auth/mfa/useTotpFactors'
 import type { TotpFactor } from '../../auth/mfa/useMfa'
 import { AddAuthenticatorDialog } from './AddAuthenticatorDialog'
 import { RemoveAuthenticatorDialog } from './RemoveAuthenticatorDialog'
@@ -10,19 +10,9 @@ import { RemoveAuthenticatorDialog } from './RemoveAuthenticatorDialog'
  * Le retrait du dernier facteur vérifié est bloqué (MFA obligatoire).
  */
 export function TwoFactorSection(): JSX.Element {
-  const { listTotpFactors } = useMfa()
-  const [factors, setFactors] = useState<TotpFactor[]>([])
-  const [loading, setLoading] = useState(true)
+  const { factors, loading, failed, reload } = useTotpFactors()
   const [addOpen, setAddOpen] = useState(false)
   const [removeTarget, setRemoveTarget] = useState<TotpFactor | null>(null)
-
-  const reload = useCallback(async () => {
-    setLoading(true)
-    setFactors(await listTotpFactors())
-    setLoading(false)
-  }, [listTotpFactors])
-
-  useEffect(() => { void reload() }, [reload])
 
   const isLast = factors.length <= 1
 
@@ -38,6 +28,11 @@ export function TwoFactorSection(): JSX.Element {
         <div className="p-6 space-y-3">
           {loading ? (
             <p className="text-[13px] text-gray-400">Chargement&hellip;</p>
+          ) : failed ? (
+            <p role="alert" className="text-[13px] text-red-700">
+              La liste ne se charge pas. La double authentification reste active.{' '}
+              <button type="button" onClick={reload} className="font-medium underline">Réessayer</button>
+            </p>
           ) : factors.length === 0 ? (
             <p className="text-[13px] text-gray-500">Aucun authentificateur.</p>
           ) : (

@@ -1,6 +1,7 @@
 /** Cas particuliers : une permission précise, une donnée d'une autre entité, un secret. */
 import { EXPOSURE } from './exposure.ts'
 import { type Call, CRON_SECRET, type Persona } from './harness.ts'
+import { PASSWORDS } from './passwords.ts'
 import { REMINDERS } from './reminders.ts'
 import { STEPS } from './steps.ts'
 
@@ -121,4 +122,5 @@ export const SCENARIOS: Scenario[] = [
     { fn: 'ai-documents', label: `hors équipe, ${action}`, persona: { perms: ['*'], row: { anthropic_file_id: 'i' } }, call: body({ action, document_id: 'd', file_ids: ['i'], prompt: 'p' }), want: 'refusé' })),
   ...aiLimits,
   ...EXPOSURE,
+  ...PASSWORDS,
 ]
