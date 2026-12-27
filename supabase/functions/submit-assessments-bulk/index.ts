@@ -1,5 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { corsHeaders } from '../_shared/cors.ts'
+import { CHECK_FAILED, submittedStatus } from '../_shared/mission-steps.ts'
 import { mfaRefusal } from '../_shared/mfa.ts'
 
 // Soumission de masse « Marquer conforme & soumettre » (voie express Conforme, RFC UX Lot 3).
@@ -59,13 +60,13 @@ Deno.serve(async (req) => {
     const ids: string[] = [...new Set(assessment_ids.map((x: unknown) => String(x)))]
 
     // 3. Charger les assessments + comptes de constats + missions (pour le saut lead)
-    const { data: assessments } = await admin
+    const { data: assessments, error: assessmentsError } = await admin
       .from('control_assessments')
-      .select('id, auditor_id, mission_id, status')
+      .select('id, auditor_id, mission_id, status, conformity_level, conformity_override_reason')
       .in('id', ids)
     const byId = new Map((assessments ?? []).map((a) => [a.id as string, a]))
 
-    const { data: findingRows } = await admin
+    const { data: findingRows, error: findingsError } = await admin
       .from('assessment_findings')
       .select('assessment_id')
       .in('assessment_id', ids)
@@ -76,10 +77,16 @@ Deno.serve(async (req) => {
     }
 
     const missionIds = [...new Set((assessments ?? []).map((a) => a.mission_id as string))]
-    const { data: missionRows } = await admin
+    const { data: missionRows, error: missionsError } = await admin
       .from('missions')
-      .select('id, lead_auditor_id, associate_id')
+      .select('id, lead_auditor_id, associate_id, status')
       .in('id', missionIds)
+    // Sans ces lectures, un contrôle porteur d'écarts pourrait partir « conforme ».
+    const readError = assessmentsError ?? findingsError ?? missionsError
+    if (readError) {
+      console.error('submit-assessments-bulk read:', readError.message)
+      return json({ error: CHECK_FAILED }, 500)
+    }
     const missionById = new Map((missionRows ?? []).map((m) => [m.id as string, m]))
 
     const results: BulkResult[] = []
@@ -93,43 +100,64 @@ Deno.serve(async (req) => {
       if (a.status !== 'draft' && a.status !== 'rejected') { results.push({ assessment_id: id, ok: false, reason: 'déjà soumis' }); continue }
       if ((findingCount.get(id) ?? 0) > 0) { results.push({ assessment_id: id, ok: false, reason: 'a déjà des constats' }); continue }
 
+      const mission = missionById.get(a.mission_id)
+      if (!mission) { results.push({ assessment_id: id, ok: false, reason: 'mission introuvable' }); continue }
+      if (mission.status === 'closure') { results.push({ assessment_id: id, ok: false, reason: 'mission clôturée' }); continue }
+
       // Constat auto « Conforme » (cohérent avec le niveau 'c' dans la matrice métier).
-      const { error: fErr } = await admin.from('assessment_findings').insert({
+      const { data: finding, error: fErr } = await admin.from('assessment_findings').insert({
         assessment_id: id,
         ord: 0,
         classification: 'observation',
         description: 'Conforme, aucun écart identifié.',
         ai_generated: false,
-      })
-      if (fErr) { results.push({ assessment_id: id, ok: false, reason: 'erreur constat' }); continue }
+      }).select('id').single()
+      if (fErr || !finding) { results.push({ assessment_id: id, ok: false, reason: 'erreur constat' }); continue }
 
       // Saut de revue lead (identique à submit-assessment).
-      const mission = missionById.get(a.mission_id)
-      const isLead = mission?.lead_auditor_id === callerProfile.id
-      const hasAssociate = !!mission?.associate_id
-      const newStatus = isLead && hasAssociate ? 'in_review' : 'submitted'
+      const isLead = mission.lead_auditor_id === callerProfile.id
+      const hasAssociate = !!mission.associate_id
+      const newStatus = submittedStatus(isLead, hasAssociate, mission.status)
 
-      const { error: uErr } = await admin
+      const removeFinding = async (): Promise<void> => {
+        const { error } = await admin.from('assessment_findings').delete().eq('id', finding.id)
+        if (error) console.error('submit-assessments-bulk undo finding:', error.message)
+      }
+
+      const { data: updated, error: uErr } = await admin
         .from('control_assessments')
         .update({ status: newStatus, conformity_level: 'c', conformity_override_reason: null })
         .eq('id', id)
-      if (uErr) { results.push({ assessment_id: id, ok: false, reason: 'erreur soumission' }); continue }
+        .eq('status', a.status)
+        .select('id')
+      if (uErr || !updated || updated.length === 0) {
+        await removeFinding()
+        results.push({ assessment_id: id, ok: false, reason: 'erreur soumission' }); continue
+      }
 
-      await admin.from('assessment_validations').insert({
-        assessment_id: id,
-        stage: 'auditor_submitted',
-        decision: 'approved',
+      const trace = [{
+        assessment_id: id, stage: 'auditor_submitted', decision: 'approved',
         comment: isLead ? 'Soumis par le chef de mission — revue lead sautée' : null,
         validated_by: callerProfile.id,
-      })
+      }]
       if (isLead && hasAssociate) {
-        await admin.from('assessment_validations').insert({
-          assessment_id: id,
-          stage: 'lead_review',
-          decision: 'approved',
+        trace.push({
+          assessment_id: id, stage: 'lead_review', decision: 'approved',
           comment: 'Validation automatique — constat soumis par le chef de mission lui-même',
           validated_by: callerProfile.id,
         })
+      }
+      const { error: vErr } = await admin.from('assessment_validations').insert(trace)
+      if (vErr) {
+        console.error('submit-assessments-bulk validation:', vErr.message)
+        const { error: undoError } = await admin
+          .from('control_assessments')
+          .update({ status: a.status, conformity_level: a.conformity_level, conformity_override_reason: a.conformity_override_reason })
+          .eq('id', id)
+          .eq('status', newStatus)
+        if (undoError) console.error('submit-assessments-bulk undo:', undoError.message)
+        await removeFinding()
+        results.push({ assessment_id: id, ok: false, reason: 'erreur soumission' }); continue
       }
 
       submitted++

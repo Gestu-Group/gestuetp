@@ -1,5 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { corsHeaders } from '../_shared/cors.ts'
+import { CHECK_FAILED, isEditable, MISSION_CLOSED, noNewControl } from '../_shared/mission-steps.ts'
 import { authenticateCaller, sameCabinet, ACCESS_DENIED } from '../_shared/auth.ts'
 import { hasCabinetPerm } from '../_shared/cabinet-permissions.ts'
 
@@ -44,7 +45,7 @@ Deno.serve(async (req) => {
     // 3. Verifier que la mission existe
     const { data: mission, error: mErr } = await supabaseAdmin
       .from('missions')
-      .select('id, cabinet_id, framework_id, associate_id')
+      .select('id, cabinet_id, framework_id, associate_id, status')
       .eq('id', mission_id)
       .single()
 
@@ -93,50 +94,76 @@ Deno.serve(async (req) => {
       return jsonError('Un contrôle n\'appartient pas au référentiel de la mission', 400)
     }
 
-    // 5. Inserer les affectations (upsert pour eviter les doublons)
-    const entries = assignments.map((a: AssignmentEntry) => ({
+    // 5. Étape de la mission et contrôles déjà soumis : leur travail ne repart jamais de zéro
+    if (mission.status === 'closure') return jsonError(MISSION_CLOSED, 409)
+    const { data: existingRows, error: existingError } = await supabaseAdmin
+      .from('control_assessments')
+      .select('control_id, auditor_id, status')
+      .eq('mission_id', mission_id)
+      .in('control_id', controlIds)
+    if (existingError) {
+      console.error('assign-controls existing:', existingError.message)
+      return jsonError(CHECK_FAILED, 500)
+    }
+    const existing = new Map((existingRows as Array<{ control_id: string; auditor_id: string; status: string }>).map((r) => [r.control_id, r]))
+    if (['internal_review', 'client_review'].includes(mission.status) && controlIds.some((id) => !existing.has(id))) {
+      return jsonError(noNewControl(mission.status), 409)
+    }
+    const isLocked = (a: AssignmentEntry): boolean => {
+      const current = existing.get(a.control_id)
+      return !!current && !isEditable(current.status)
+    }
+    const skipped = assignments.filter((a) => isLocked(a) && existing.get(a.control_id)?.auditor_id !== a.auditor_id).length
+    const entries = assignments.filter((a) => !isLocked(a)).map((a) => ({
       mission_id,
       control_id: a.control_id,
       auditor_id: a.auditor_id,
     }))
-
-    const { error: insertError } = await supabaseAdmin
-      .from('mission_control_assignments')
-      .upsert(entries, { onConflict: 'mission_id,control_id' })
-
-    if (insertError) {
-      console.error('assign-controls insert:', insertError.message)
-      return new Response(
-        JSON.stringify({ error: 'Erreur lors de l\'affectation' }),
-        { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      )
+    if (entries.length === 0 && skipped > 0) {
+      return jsonError('Contrôle déjà soumis ou validé : son auditeur ne peut plus changer.', 409)
     }
 
-    // 6. Creer les control_assessments en brouillon pour chaque affectation
-    const assessmentEntries = entries.map((e: { mission_id: string; control_id: string; auditor_id: string }) => ({
-      mission_id: e.mission_id,
-      control_id: e.control_id,
-      auditor_id: e.auditor_id,
-      status: 'draft',
-    }))
-
-    const { error: assessError } = await supabaseAdmin
-      .from('control_assessments')
-      .upsert(assessmentEntries, { onConflict: 'mission_id,control_id' })
-
-    if (assessError) {
-      console.error('assign-controls assessments:', assessError.message)
+    if (entries.length > 0) {
+      // 6. Affectations, puis brouillons des nouveaux contrôles, sans toucher aux travaux existants
+      const { error: insertError } = await supabaseAdmin
+        .from('mission_control_assignments')
+        .upsert(entries, { onConflict: 'mission_id,control_id' })
+      if (insertError) {
+        console.error('assign-controls insert:', insertError.message)
+        return jsonError('Erreur lors de l\'affectation', 500)
+      }
+      const { error: assessError } = await supabaseAdmin
+        .from('control_assessments')
+        .upsert(entries.map((e) => ({ ...e, status: 'draft' })), { onConflict: 'mission_id,control_id', ignoreDuplicates: true })
+      if (assessError) {
+        console.error('assign-controls assessments:', assessError.message)
+        return jsonError('Erreur lors de l\'affectation', 500)
+      }
+      const moved = entries.filter((e) => existing.has(e.control_id) && existing.get(e.control_id)?.auditor_id !== e.auditor_id)
+      for (const auditorId of new Set(moved.map((e) => e.auditor_id))) {
+        const { error: moveError } = await supabaseAdmin
+          .from('control_assessments')
+          .update({ auditor_id: auditorId })
+          .eq('mission_id', mission_id)
+          .in('control_id', moved.filter((e) => e.auditor_id === auditorId).map((e) => e.control_id))
+          .in('status', ['draft', 'rejected'])
+        if (moveError) {
+          console.error('assign-controls move:', moveError.message)
+          return jsonError('Erreur lors de l\'affectation', 500)
+        }
+      }
     }
 
     // 7. Mettre a jour le statut vers 'planning' si pas encore fait
-    await supabaseAdmin
+    const { error: phaseError } = await supabaseAdmin
       .from('missions')
       .update({ status: 'planning' })
       .eq('id', mission_id)
       .in('status', ['initialization', 'scoping'])
+    if (phaseError) console.error('assign-controls phase:', phaseError.message)
 
     return new Response(
-      JSON.stringify({ success: true, count: entries.length }),
+      JSON.stringify({ success: true, count: entries.length, skipped }),
       { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     )
   } catch (err) {

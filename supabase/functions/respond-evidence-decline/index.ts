@@ -1,5 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { corsHeaders } from '../_shared/cors.ts'
+import { CHANGED_MEANWHILE, CHECK_FAILED, isEditable, MISSION_CLOSED, noNewControl } from '../_shared/mission-steps.ts'
 import { isInMissionTeam, NOT_IN_TEAM } from '../_shared/mission-team.ts'
 import { mfaRefusal } from '../_shared/mfa.ts'
 
@@ -81,7 +82,7 @@ Deno.serve(async (req) => {
       .select(`
         id, mission_id, status, decline_reason, decline_justification,
         evidence_catalog:evidence_catalog!inner(id, name, control_id),
-        mission:missions!inner(id, cabinet_id, lead_auditor_id, associate_id)
+        mission:missions!inner(id, cabinet_id, lead_auditor_id, associate_id, status)
       `)
       .eq('id', evidence_request_id)
       .single()
@@ -93,7 +94,7 @@ Deno.serve(async (req) => {
       decline_reason: string | null
       decline_justification: string | null
       evidence_catalog: { id: string; name: string; control_id: string }
-      mission: { id: string; cabinet_id: string; lead_auditor_id: string | null; associate_id: string | null }
+      mission: { id: string; cabinet_id: string; lead_auditor_id: string | null; associate_id: string | null; status: string }
     }
 
     // Membership cabinet
@@ -108,6 +109,8 @@ Deno.serve(async (req) => {
         error: `Statut actuel '${request.status}' ne permet pas cette décision`,
       }, 409)
     }
+
+    if (request.mission.status === 'closure') return jsonResponse({ error: MISSION_CLOSED }, 409)
 
     const nowIso = new Date().toISOString()
 
@@ -148,12 +151,19 @@ Deno.serve(async (req) => {
 
     // Vérifier qu'un assessment n'existe pas déjà pour ce contrôle/mission
     // deno-lint-ignore no-explicit-any
-    const { data: existing } = await (admin.from('control_assessments') as any)
+    const { data: existing, error: existingError } = await (admin.from('control_assessments') as any)
       .select('id, status')
       .eq('mission_id', request.mission_id)
       .eq('control_id', request.evidence_catalog.control_id)
       .limit(1)
       .maybeSingle()
+    if (existingError) {
+      console.error('[respond-evidence-decline] existing:', existingError.message)
+      return jsonResponse({ error: CHECK_FAILED }, 500)
+    }
+    if (!existing && ['internal_review', 'client_review'].includes(request.mission.status)) {
+      return jsonResponse({ error: noNewControl(request.mission.status) }, 409)
+    }
 
     let assessmentId: string
     const findingDescription = buildFindings(request.evidence_catalog.name, reason, request.decline_justification)
@@ -163,18 +173,22 @@ Deno.serve(async (req) => {
 
     if (existing) {
       const e = existing as { id: string; status: string }
-      if (e.status === 'approved') {
+      if (!isEditable(e.status)) {
         return jsonResponse({
-          error: 'Un assessment validé existe déjà sur ce contrôle. Re-discutez-le manuellement.',
+          error: 'L\'évaluation de ce contrôle est déjà soumise ou validée. Faites-la rejeter avant d\'y ajouter un constat.',
         }, 409)
       }
       // deno-lint-ignore no-explicit-any
-      await (admin.from('control_assessments') as any)
-        .update({
-          status: 'draft',
-          conformity_level: conformityLevel,
-        })
+      const { data: updated, error: updateErr } = await (admin.from('control_assessments') as any)
+        .update({ conformity_level: conformityLevel })
         .eq('id', e.id)
+        .eq('status', e.status)
+        .select('id')
+      if (updateErr) {
+        console.error('[respond-evidence-decline] update assessment:', updateErr.message)
+        return jsonResponse({ error: 'Mise à jour impossible' }, 500)
+      }
+      if (!updated || updated.length === 0) return jsonResponse({ error: CHANGED_MEANWHILE }, 409)
       assessmentId = e.id
     } else {
       // deno-lint-ignore no-explicit-any
@@ -215,7 +229,7 @@ Deno.serve(async (req) => {
       })
     if (findingErr) {
       console.error('[respond-evidence-decline] insert finding:', findingErr.message)
-      // Non bloquant : l'assessment est cree, l'auditeur pourra ajouter manuellement
+      return jsonResponse({ error: 'Création du constat impossible, réessayez.' }, 500)
     }
 
     // Marquer la demande

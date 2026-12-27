@@ -40,6 +40,7 @@ interface ControlWorkAreaProps {
   isReviewer: boolean
   reviewerRole: 'lead' | 'associate' | 'none'
   leadApproved: boolean
+  withClient: boolean
   onModeChange: (mode: 'guided' | 'libre') => void
   onGuidedStepChange: (step: number) => void
   onToggleAutoAdvance: () => void
@@ -62,7 +63,7 @@ export function ControlWorkArea(props: ControlWorkAreaProps) {
   return <ControlWorkForm key={props.assessment.id} {...props} />
 }
 
-function ControlWorkForm({ assessment, actionsRef, clientName, mode, guidedStep, autoAdvance, saving, saveError, isReviewer, reviewerRole, leadApproved, onModeChange, onGuidedStepChange, onToggleAutoAdvance, onSave, onSubmit, onApprove, onReject }: ControlWorkAreaProps){
+function ControlWorkForm({ assessment, actionsRef, clientName, mode, guidedStep, autoAdvance, saving, saveError, isReviewer, reviewerRole, leadApproved, withClient, onModeChange, onGuidedStepChange, onToggleAutoAdvance, onSave, onSubmit, onApprove, onReject }: ControlWorkAreaProps){
   const toast = useToast()
   const findingsHook = useAssessmentFindings(assessment.id)
   const controlContext = useControlContext(assessment.mission_id, assessment.control_id)
@@ -280,6 +281,7 @@ function ControlWorkForm({ assessment, actionsRef, clientName, mode, guidedStep,
           controlCode={assessment.control.code}
           reviewerRole={reviewerRole}
           leadApproved={leadApproved}
+          withClient={withClient}
           onApprove={onApprove}
           onReject={onReject}
         />

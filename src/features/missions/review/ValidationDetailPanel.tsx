@@ -9,11 +9,14 @@ import { FindingsList } from '../fieldwork/findings/FindingsList'
 import { getConformityLabel, deriveSuggestedConformity } from '../fieldwork/findings/conformityRules'
 import { ASSESSMENT_STATUS_CONFIG } from '../mission-constants'
 import type { ConformityLevel } from '../mission-constants'
+import { isActionable, isWithClient } from './reviewQueue'
+import type { MissionDetail } from '../useMissionDetail'
 import type { ReviewAssessment } from '../useReviewAssessments'
 import type { ValidationStage } from '../../../types/database.types'
 
 interface ValidationDetailPanelProps {
   assessment: ReviewAssessment
+  mission: MissionDetail
   reviewStage: 'lead_review' | 'associate_review'
   onClose: () => void
   onReviewed: () => void
@@ -26,15 +29,14 @@ const STAGE_LABELS: Record<ValidationStage, string> = {
   client_review: 'Client',
 }
 
-export function ValidationDetailPanel({ assessment, reviewStage, onClose, onReviewed }: ValidationDetailPanelProps){
+export function ValidationDetailPanel({ assessment, mission, reviewStage, onClose, onReviewed }: ValidationDetailPanelProps){
   const [comment, setComment] = useState('')
   const [reviewing, setReviewing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const status = ASSESSMENT_STATUS_CONFIG[assessment.status]
 
-  const canReview =
-    (reviewStage === 'lead_review' && assessment.status === 'submitted') ||
-    (reviewStage === 'associate_review' && assessment.status === 'in_review')
+  const canReview = isActionable(assessment, reviewStage, mission)
+  const withClient = isWithClient(assessment.status, mission.status)
 
   const handleDecision = useCallback(async (decision: 'approved' | 'rejected') => {
     if (decision === 'rejected' && !comment.trim()) {
@@ -68,7 +70,7 @@ export function ValidationDetailPanel({ assessment, reviewStage, onClose, onRevi
             const isRejected = !!val && val.decision === 'rejected'
             const isCurrent = !val && (
               (stage === 'lead_review' && assessment.status === 'submitted') ||
-              (stage === 'associate_review' && assessment.status === 'in_review') ||
+              (stage === (withClient ? 'client_review' : 'associate_review') && assessment.status === 'in_review') ||
               (stage === 'auditor_submitted' && assessment.status === 'submitted')
             )
             return (

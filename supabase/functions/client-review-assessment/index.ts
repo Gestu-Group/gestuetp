@@ -1,5 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { corsHeaders } from '../_shared/cors.ts'
+import { CHANGED_MEANWHILE, refuse } from '../_shared/mission-steps.ts'
 import { mfaRefusal } from '../_shared/mfa.ts'
 
 Deno.serve(async (req) => {
@@ -143,18 +144,15 @@ Deno.serve(async (req) => {
     }
 
     // Appliquer la decision
-    let newStatus: string
-    if (decision === 'approved') {
-      newStatus = 'approved'
-    } else {
-      // Rejet client → retour en draft pour l'auditeur (Phase 4)
-      newStatus = 'rejected'
-    }
+    // Rejet client : retour en brouillon pour que l'auditeur corrige (Phase 4)
+    const newStatus = decision === 'approved' ? 'approved' : 'draft'
 
-    const { error: updateError } = await supabaseAdmin
+    const { data: updated, error: updateError } = await supabaseAdmin
       .from('control_assessments')
       .update({ status: newStatus })
       .eq('id', assessment_id)
+      .eq('status', 'in_review')
+      .select('id')
 
     if (updateError) {
       console.error('client-review update:', updateError.message)
@@ -164,8 +162,10 @@ Deno.serve(async (req) => {
       )
     }
 
-    // Créer l'entrée de validation
-    await supabaseAdmin
+    if (!updated || updated.length === 0) return refuse(CHANGED_MEANWHILE, 409)
+
+    // Pas de décision du client sans trace : en cas d'échec, le contrôle attend de nouveau sa réponse.
+    const { error: valError } = await supabaseAdmin
       .from('assessment_validations')
       .insert({
         assessment_id,
@@ -174,13 +174,15 @@ Deno.serve(async (req) => {
         comment: comment || null,
         validated_by: callerProfile.id,
       })
-
-    // Si rejet, repasser le statut en draft pour que l'auditeur puisse corriger
-    if (decision === 'rejected') {
-      await supabaseAdmin
+    if (valError) {
+      console.error('client-review validation:', valError.message)
+      const { error: undoError } = await supabaseAdmin
         .from('control_assessments')
-        .update({ status: 'draft' })
+        .update({ status: 'in_review' })
         .eq('id', assessment_id)
+        .eq('status', newStatus)
+      if (undoError) console.error('client-review undo:', undoError.message)
+      return refuse('Erreur lors de la validation', 500)
     }
 
     // Événement de mission (RFC UX Lot 5) : rejet → toujours ; validation → seulement
@@ -196,12 +198,14 @@ Deno.serve(async (req) => {
         metadata: { assessment_id },
       })
     } else {
-      const { data: remaining } = await supabaseAdmin
+      const { data: remaining, error: remainingError } = await supabaseAdmin
         .from('control_assessments')
         .select('id')
         .eq('mission_id', assessment.mission_id)
-        .eq('status', 'in_review')
-      if (!remaining || remaining.length === 0) {
+        .neq('status', 'approved')
+        .limit(1)
+      if (remainingError) console.error('client-review remaining:', remainingError.message)
+      if (remaining && remaining.length === 0) {
         await supabaseAdmin.from('mission_status_events').insert({
           mission_id: assessment.mission_id,
           organization_id: cabinetId,

@@ -104,30 +104,47 @@ async function hierNature(admin: any, parentId: string): Promise<'group_ownershi
   return data ? 'regulatory_supervision' : 'group_ownership'
 }
 
-/** Rattache childId sous parentId dans le graphe : clôt l'arête de hiérarchie active
- *  existante de l'enfant (re-parentage) puis insère la nouvelle. */
-async function setParentEdge(admin: any, parentId: string, childId: string): Promise<void> {
-  if (parentId === childId) return
-  await admin
-    .from('organization_relationships')
-    .update({ status: 'ended', ended_at: new Date().toISOString() })
-    .eq('target_org_id', childId).eq('status', 'active')
-    .in('nature', ['group_ownership', 'regulatory_supervision'])
+/** Rattache childId sous parentId dans le graphe : pose la nouvelle arête, puis clôt l'ancienne.
+ *  Dans cet ordre, une panne ne laisse jamais l'entité sans parent. */
+async function setParentEdge(admin: any, parentId: string, childId: string): Promise<boolean> {
+  if (parentId === childId) return true
   const nature = await hierNature(admin, parentId)
   const { error } = await admin
     .from('organization_relationships')
     .insert({ actor_org_id: parentId, target_org_id: childId, nature, status: 'active' })
-  if (error && error.code !== '23505') console.error('[manage-entity] setParentEdge:', error.message)
+  if (error && error.code !== '23505') {
+    console.error('[manage-entity] setParentEdge:', error.message)
+    return false
+  }
+  const previous = (n: string, sameNature: boolean) => {
+    const q = admin
+      .from('organization_relationships')
+      .update({ status: 'ended', ended_at: new Date().toISOString() })
+      .eq('target_org_id', childId).eq('status', 'active').eq('nature', n)
+    return sameNature ? q.neq('actor_org_id', parentId) : q
+  }
+  for (const n of ['group_ownership', 'regulatory_supervision']) {
+    const { error: endError } = await previous(n, n === nature)
+    if (endError) {
+      console.error('[manage-entity] end previous edge:', endError.message)
+      return false
+    }
+  }
+  return true
 }
 
 /** Réplique la logique de useGroupPermissions : owner OU perm explicite OU
  *  aucune permission groupe configurée (premier setup). Fail-closed sinon. */
 async function canManageEntities(admin: any, userId: string): Promise<boolean> {
   if (await hasCabinetPerm(admin, userId, 'can_manage_subsidiaries')) return true
-  const { data } = await admin
+  const { data, error } = await admin
     .from('user_platform_roles')
     .select('platform_roles(permissions)')
     .eq('user_id', userId)
+  if (error) {
+    console.error('[manage-entity] permissions:', error.message)
+    return false
+  }
   const rows = (data ?? []) as Array<{ platform_roles: { permissions: Record<string, unknown> } | null }>
   const anyGroupPerm = rows.some((r) => {
     const p = r.platform_roles?.permissions
@@ -234,7 +251,12 @@ Deno.serve(async (req) => {
         return json({ error: "Impossible de créer l'entité" }, 500)
       }
       // RFC 0007 P4b : le rattachement est une ARÊTE du graphe (plus de parent_org_id).
-      await setParentEdge(admin, parentId, created.id)
+      if (!(await setParentEdge(admin, parentId, created.id))) {
+        // Une entité sans rattachement serait invisible : on annule sa création.
+        const { error: undoError } = await admin.from('organizations').delete().eq('id', created.id)
+        if (undoError) console.error('[manage-entity] undo create:', undoError.message)
+        return json({ error: "Impossible de créer l'entité" }, 500)
+      }
       // Profil réglementaire (Regul) — best-effort, non bloquant pour la création.
       const prof = profilePatch(body)
       if (prof) {
@@ -298,7 +320,9 @@ Deno.serve(async (req) => {
         }
       }
       if (reparentTo !== null) {
-        await setParentEdge(admin, reparentTo, entityId)
+        if (!(await setParentEdge(admin, reparentTo, entityId))) {
+          return json({ error: 'Impossible de rattacher l\'entité à son nouveau parent' }, 500)
+        }
       }
       if (prof) {
         const { error: perr } = await admin

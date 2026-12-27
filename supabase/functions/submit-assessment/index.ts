@@ -1,5 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { corsHeaders } from '../_shared/cors.ts'
+import { CHANGED_MEANWHILE, CHECK_FAILED, MISSION_CLOSED, refuse, submittedStatus } from '../_shared/mission-steps.ts'
 import { mfaRefusal } from '../_shared/mfa.ts'
 
 Deno.serve(async (req) => {
@@ -88,10 +89,14 @@ Deno.serve(async (req) => {
     // 6. Verifier qu'au moins un constat (assessment_findings) est defini
     //    + completude des NC majeures/mineures (recommandation + priorite obligatoires)
     //    + coherence findings <-> conformity_level (warning : justification requise si ecart)
-    const { data: findings } = await supabaseAdmin
+    const { data: findings, error: findingsError } = await supabaseAdmin
       .from('assessment_findings')
       .select('id, classification, recommendation, priority')
       .eq('assessment_id', assessment_id)
+    if (findingsError) {
+      console.error('submit-assessment findings:', findingsError.message)
+      return refuse(CHECK_FAILED, 500)
+    }
 
     const findingsList = (findings ?? []) as Array<{
       id: string
@@ -158,37 +163,36 @@ Deno.serve(async (req) => {
     const persistedReason = coherent ? null : reason
 
     // 7. Check if submitter is the lead auditor → skip lead_review
-    const { data: mission } = await supabaseAdmin
+    const { data: mission, error: missionError } = await supabaseAdmin
       .from('missions')
-      .select('lead_auditor_id, associate_id')
+      .select('lead_auditor_id, associate_id, status')
       .eq('id', assessment.mission_id)
       .single()
+    if (missionError || !mission) {
+      console.error('submit-assessment mission:', missionError?.message)
+      return refuse(CHECK_FAILED, 500)
+    }
+    if (mission.status === 'closure') return refuse(MISSION_CLOSED, 409)
 
-    const isLead = mission?.lead_auditor_id === callerProfile.id
-    const hasAssociate = !!mission?.associate_id
+    const isLead = mission.lead_auditor_id === callerProfile.id
+    const hasAssociate = !!mission.associate_id
 
     // If lead submits his own work:
     //   - skip lead_review (can't review yourself)
     //   - go directly to in_review (associate review)
     //   - if no associate exists, this is a problem (minimum 2 people required)
-    let newStatus = 'submitted'
-    let stage: string = 'auditor_submitted'
-
-    if (isLead && hasAssociate) {
-      newStatus = 'in_review' // skip lead_review → straight to associate
-      stage = 'auditor_submitted'
-      console.log(`[submit-assessment] Lead auditor submitted → skipping lead_review, going to associate_review`)
-    } else if (isLead && !hasAssociate) {
-      // Lead is alone — no one to review. Flag but allow submission.
-      newStatus = 'submitted'
-      console.warn(`[submit-assessment] Lead auditor submitted but no associate assigned. Review will require self-validation.`)
+    const newStatus = submittedStatus(isLead, hasAssociate, mission.status)
+    if (isLead && !hasAssociate) {
+      console.warn('[submit-assessment] Chef de mission sans associé : personne ne peut relire ce contrôle.')
     }
 
     // 8. Mettre a jour le statut + persister la justification d'ecart si presente
-    const { error: updateError } = await supabaseAdmin
+    const { data: updated, error: updateError } = await supabaseAdmin
       .from('control_assessments')
       .update({ status: newStatus, conformity_override_reason: persistedReason })
       .eq('id', assessment_id)
+      .eq('status', assessment.status)
+      .select('id')
 
     if (updateError) {
       console.error('submit-assessment update:', updateError.message)
@@ -198,32 +202,31 @@ Deno.serve(async (req) => {
       )
     }
 
-    // 9. Creer une entree dans assessment_validations
-    const { error: valError } = await supabaseAdmin
-      .from('assessment_validations')
-      .insert({
-        assessment_id,
-        stage,
-        decision: 'approved',
-        comment: isLead ? 'Soumis par le chef de mission — revue lead saut\u00e9e' : null,
+    if (!updated || updated.length === 0) return refuse(CHANGED_MEANWHILE, 409)
+
+    // 9. Creer une entree dans assessment_validations ; la relecture du chef est automatique sur son propre travail
+    const trace = [{
+      assessment_id, stage: 'auditor_submitted', decision: 'approved',
+      comment: isLead ? 'Soumis par le chef de mission — revue lead saut\u00e9e' : null,
+      validated_by: callerProfile.id,
+    }]
+    if (isLead && hasAssociate) {
+      trace.push({
+        assessment_id, stage: 'lead_review', decision: 'approved',
+        comment: 'Validation automatique — constat soumis par le chef de mission lui-m\u00eame',
         validated_by: callerProfile.id,
       })
-
-    // If lead submitted, also create automatic lead_review entry
-    if (isLead && hasAssociate) {
-      await supabaseAdmin
-        .from('assessment_validations')
-        .insert({
-          assessment_id,
-          stage: 'lead_review',
-          decision: 'approved',
-          comment: 'Validation automatique — constat soumis par le chef de mission lui-m\u00eame',
-          validated_by: callerProfile.id,
-        })
     }
-
+    const { error: valError } = await supabaseAdmin.from('assessment_validations').insert(trace)
     if (valError) {
       console.error('submit-assessment validation:', valError.message)
+      const { error: undoError } = await supabaseAdmin
+        .from('control_assessments')
+        .update({ status: assessment.status })
+        .eq('id', assessment_id)
+        .eq('status', newStatus)
+      if (undoError) console.error('submit-assessment undo:', undoError.message)
+      return refuse('Erreur lors de la soumission', 500)
     }
 
     // 9. Mettre a jour le statut de la mission vers fieldwork si necessaire
