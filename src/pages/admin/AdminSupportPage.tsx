@@ -27,7 +27,7 @@ export function AdminSupportPage(): JSX.Element {
 
   if (selected) {
     return (
-      <div className="max-w-3xl p-6">
+      <div className="p-6">
         <SupportRequestDetail
           request={selected}
           onBack={() => setSelectedId(null)}

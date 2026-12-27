@@ -30,7 +30,7 @@ export function CabinetSupportPage(): JSX.Element {
       )
       : undefined
     return (
-      <div className="max-w-3xl">
+      <div>
         <SupportRequestDetail request={selected} onBack={() => setSelectedId(null)} onStatus={onStatus} fulfillment={note} />
       </div>
     )

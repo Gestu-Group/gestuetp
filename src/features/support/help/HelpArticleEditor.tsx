@@ -77,7 +77,7 @@ export function HelpArticleEditor({ article, saving, error, onSave, onCancel }: 
   }
 
   return (
-    <form onSubmit={submit} className="max-w-3xl space-y-4">
+    <form onSubmit={submit} className="space-y-4">
       {error && <ErrorAlert message={error} />}
       <div>
         <label className={label}>Titre</label>

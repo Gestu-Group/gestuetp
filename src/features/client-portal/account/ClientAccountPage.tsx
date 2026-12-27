@@ -15,7 +15,7 @@ export function ClientAccountPage(): JSX.Element {
   const active = TABS.find((t) => t.key === searchParams.get('tab'))?.key ?? 'profil'
 
   return (
-    <div className="mx-auto max-w-3xl">
+    <div>
       <h1 className="text-xl font-bold text-gray-900">Mon compte</h1>
       <p className="mt-1 text-[13px] text-gray-600">Vos informations, votre sécurité et vos notifications.</p>
 

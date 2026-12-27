@@ -63,7 +63,7 @@ export function TerminologyEditor({ orgId }: TerminologyEditorProps): JSX.Elemen
   if (loading) return <LoadingSpinner />
 
   return (
-    <div className="rounded-xl border border-gray-200 bg-white overflow-hidden max-w-5xl">
+    <div className="rounded-xl border border-gray-200 bg-white overflow-hidden">
       <div className="grid grid-cols-1 lg:grid-cols-[210px_minmax(0,1fr)_290px]">
         {/* Nav familles */}
         <aside className="border-b lg:border-b-0 lg:border-r border-gray-200 bg-page-bg p-3">
