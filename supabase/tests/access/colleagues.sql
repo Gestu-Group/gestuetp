@@ -242,6 +242,9 @@ insert into essais (qui, quoi, attendu, sql) values
   ('approbateur', 'classer une demande de document', 'refus', $q$update public.mission_evidence_requests set status = 'accepted' where id = pg_temp.id('demande')$q$),
   ('serveur', 'enregistrer un refus de document', 'permis', $q$update public.mission_evidence_requests set status = 'declined_by_client' where id = pg_temp.id('demande')$q$),
   ('approbateur', 'lire un commentaire de relecture interne', 'refus', $q$select 1 from public.assessment_validations where assessment_id = pg_temp.id('evaluation_partant') and stage = 'lead_review'$q$),
+  ('approbateur', 'corriger ses coordonnées', 'permis', $q$update public.users set phone = '+221', job_title = 'x' where id = pg_temp.id('approbateur')$q$),
+  ('approbateur', 'devenir auditeur', 'refus', $q$update public.users set role = 'auditor' where id = pg_temp.id('approbateur')$q$),
+  ('approbateur', 'modifier un autre profil', 'refus', $q$update public.users set phone = '+221' where id = pg_temp.id('chef')$q$),
   ('approbateur', 'lire une décision du client', 'permis', $q$select 1 from public.assessment_validations where assessment_id = pg_temp.id('evaluation_partant') and stage = 'client_review'$q$),
   -- Risques : lecture pour tous, écriture avec can_manage_risks
   ('auditeur', 'lire un risque', 'permis', $q$select 1 from public.risk_scenarios where id = pg_temp.id('risque')$q$),

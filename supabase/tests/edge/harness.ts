@@ -33,6 +33,12 @@ export interface Persona {
   stored?: string
   /** Réponse de ai-documents quand une autre fonction lui demande un contrôle. */
   scan?: Record<string, unknown>
+  /** Vérification du mot de passe actuel : juste par défaut, faux, ou service en panne. */
+  password?: 'faux' | 'panne'
+  /** Session ouverte depuis un lien reçu par e-mail. */
+  emailLink?: boolean
+  /** Supabase refuse le changement fait au nom de la personne. */
+  ownUpdate?: 'refusé'
 }
 
 export interface Call {
@@ -57,6 +63,8 @@ export const INSIDER: Persona = {
   role: 'auditor', active: true, owner: false, perms: [], team: false, rowsOrg: 'org', missionEntity: 'ent', aal: 'aal2',
 }
 
+/** La bibliothèque Supabase refuse un identifiant de compte qui n'a pas ce format. */
+const AUTH_ID = '00000000-0000-4000-8000-000000000001'
 export const CRON_SECRET = 'secret-de-test'
 /** Tables vides pour une personne qui n'est pas rattachée à la mission. */
 const LINK_TABLES = ['mission_members', 'client_portal_contacts', 'client_mission_access']
@@ -65,7 +73,7 @@ const STEP_TABLES = ['missions', 'control_assessments']
 const EMPTY_TABLES = ['questionnaire_instances']
 
 const b64 = (v: unknown): string => btoa(JSON.stringify(v)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
-const token = (p: Persona): string => `${b64({ alg: 'none' })}.${b64({ sub: 'auth-u', aal: p.aal, amr: [{ method: 'password' }] })}.sig`
+const token = (p: Persona): string => `${b64({ alg: 'none' })}.${b64({ sub: AUTH_ID, aal: p.aal, amr: [{ method: p.emailLink ? 'otp' : 'password' }] })}.sig`
 
 /** Ligne unique servie pour toutes les tables : elle porte toutes les colonnes de rattachement. */
 function row(p: Persona, table: string, isCaller: boolean): Record<string, unknown> {
@@ -73,7 +81,7 @@ function row(p: Persona, table: string, isCaller: boolean): Record<string, unkno
   const mission = { id: 'm', cabinet_id: p.rowsOrg, client_id: p.missionEntity, lead_auditor_id: mine, associate_id: 'autre', status: 'fieldwork', kind: 'continuous_supervision', ...p.row }
   return {
     ...mission,
-    id: isCaller ? 'u' : table === 'organizations' ? 'ent' : 'x', auth_id: 'auth-u', email: 'test@example.test',
+    id: isCaller ? 'u' : table === 'organizations' ? 'ent' : 'x', auth_id: AUTH_ID, email: 'test@example.test',
     organization_id: isCaller ? 'org' : p.rowsOrg,
     role: p.role, is_active: p.active, is_platform_owner: p.owner, is_globally_enabled: true,
     types: ['group'], mission_id: 'm', entity_id: p.missionEntity, client_org_id: 'ent', framework_id: 'f',
@@ -88,7 +96,7 @@ function row(p: Persona, table: string, isCaller: boolean): Record<string, unkno
 
 function answer(p: Persona, url: URL, body: string): unknown[] | Record<string, unknown> | boolean | null {
   const path = url.pathname
-  if (path.includes('/auth/v1/user')) return { id: 'auth-u', email: 'test@example.test', factors: [{ id: 'f', status: 'verified', factor_type: 'totp' }] }
+  if (path.includes('/auth/v1/user')) return { id: AUTH_ID, email: 'test@example.test', factors: [{ id: 'f', status: 'verified', factor_type: 'totp' }] }
   if (path.includes('/rpc/user_has_cabinet_permission')) {
     const { p_perm } = JSON.parse(body) as { p_perm: string }
     return p.active && (p.perms.includes('*') || p.perms.includes(p_perm))
@@ -152,6 +160,16 @@ function fakeSupabase(p: Persona, writes: string[], stored: string[], sent: stri
     }
     if (p.docs && path.startsWith('/storage/')) return new Response(p.stored ?? '')
     if (p.scan && path === '/functions/v1/ai-documents') return Response.json(p.scan)
+    if (path === '/auth/v1/token') {
+      if (p.password === 'panne') return Response.json({ error_code: 'over_request_rate_limit' }, { status: 429 })
+      return p.password === 'faux' ? Response.json({ error_code: 'invalid_credentials' }, { status: 400 }) : Response.json({ access_token: 'verif' })
+    }
+    if (path === '/auth/v1/logout') return new Response(null, { status: 204 })
+    if (path === '/auth/v1/user' && req.method === 'PUT') {
+      if (p.ownUpdate) return Response.json({ error_code: 'reauthentication_needed' }, { status: 400 })
+      writes.push('PUT /auth/v1/user')
+      stored.push(body)
+    }
     const isWrite = !['GET', 'HEAD'].includes(req.method)
     if (isWrite && !path.includes('/rpc/') && !path.includes('/auth/v1/user')) {
       writes.push(`${req.method} ${path.split('/').pop()}`)

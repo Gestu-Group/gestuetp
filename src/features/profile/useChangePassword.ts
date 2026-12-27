@@ -1,32 +1,43 @@
 import { useState, useCallback } from 'react'
 import { invokeEdgeFunction } from '../../lib/invokeEdgeFunction'
+import { supabase } from '../../lib/supabase'
+import { useToast } from '../../hooks/useToast'
 
 interface UseChangePasswordResult {
-  changePassword: (newPassword: string) => Promise<boolean>
+  changePassword: (currentPassword: string, newPassword: string) => Promise<boolean>
   changing: boolean
   error: string | null
 }
 
+/**
+ * Change le mot de passe du compte connecté. Le serveur vérifie l'actuel et la politique de la
+ * plateforme, puis ferme les autres sessions.
+ */
 export function useChangePassword(): UseChangePasswordResult {
+  const toast = useToast()
   const [changing, setChanging] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const changePassword = useCallback(async (newPassword: string): Promise<boolean> => {
+  const changePassword = useCallback(async (currentPassword: string, newPassword: string): Promise<boolean> => {
     setChanging(true)
     setError(null)
-
-    // L'edge `set-password` valide contre la politique plateforme (longueur,
-    // complexité, interdits, HIBP) puis pose le mot de passe via service_role.
-    const res = await invokeEdgeFunction('set-password', { password: newPassword })
+    const res = await invokeEdgeFunction<{ session_kept?: boolean }>('set-password', {
+      password: newPassword, current_password: currentPassword,
+    })
+    setChanging(false)
     if (!res.ok) {
       setError(res.error ?? 'Impossible de changer le mot de passe.')
-      setChanging(false)
       return false
     }
-
-    setChanging(false)
+    // Supabase a parfois dû fermer aussi cette session : mieux vaut revenir à la connexion que
+    // laisser la page tomber en panne plus tard.
+    if (res.data?.session_kept === false) {
+      toast.success('Mot de passe changé. Reconnectez-vous.')
+      const { error: signOutError } = await supabase.auth.signOut({ scope: 'local' })
+      if (signOutError) console.error('useChangePassword signOut:', signOutError.message)
+    }
     return true
-  }, [])
+  }, [toast])
 
   return { changePassword, changing, error }
 }

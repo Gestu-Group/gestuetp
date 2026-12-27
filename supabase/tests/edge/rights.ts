@@ -138,5 +138,5 @@ export const RULES: Record<string, Rule> = {
   'suggest-custom-questions': right({ mission_id: 'm', framework_id: 'f', prompt: 'p' }),
   'seed-demo-data': own('chaque membre crée sa propre démo'),
   'delete-demo-data': own('chaque membre supprime sa propre démo'),
-  'set-password': { access: 'user', insider: 'allowed', client: 'allowed', self: true, call: { body: { password: 'a' } }, why: 'chacun change son propre mot de passe' },
+  'set-password': { access: 'user', insider: 'allowed', client: 'allowed', self: true, call: { body: { password: 'a', current_password: 'b' } }, why: 'chacun change son propre mot de passe' },
 }
