@@ -2,7 +2,9 @@ import { createClient } from 'npm:@supabase/supabase-js@2'
 import { corsHeaders } from '../_shared/cors.ts'
 import { CHECK_FAILED, refuse } from '../_shared/mission-steps.ts'
 import { mfaRefusal } from '../_shared/mfa.ts'
-import { notifyMany } from '../_shared/notify.ts'
+import { findClientApprovers, informClientApprovers, type ClientApprover } from '../_shared/client-approvers.ts'
+
+const NO_APPROVER = 'Aucun approbateur ne peut valider les résultats côté client. Dans l’étape Cadrage, cliquez sur « Inviter au portail » et donnez le rôle « Approbateur » à un contact, puis réessayez.'
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
@@ -64,7 +66,7 @@ Deno.serve(async (req) => {
     // Verifier que l'appelant est chef de mission ou associé
     const { data: mission } = await supabaseAdmin
       .from('missions')
-      .select('id, cabinet_id, lead_auditor_id, associate_id, status, workflow_version, kind, workflow_disabled_steps')
+      .select('id, name, cabinet_id, client_id, lead_auditor_id, associate_id, status, is_demo, workflow_version, kind, workflow_disabled_steps')
       .eq('id', mission_id)
       .single()
 
@@ -113,6 +115,17 @@ Deno.serve(async (req) => {
     if (pending.length > 0) {
       return refuse('Tous les contrôles doivent être approuvés avant l\'envoi au client.', 409)
     }
+
+    // Sans approbateur, personne ne pourrait répondre et la mission resterait bloquée.
+    let approvers: ClientApprover[]
+    try {
+      approvers = await findClientApprovers(supabaseAdmin, mission)
+    } catch (err) {
+      console.error('send-to-client approvers:', err instanceof Error ? err.message : err)
+      return refuse(CHECK_FAILED, 500)
+    }
+    // Une mission de démonstration n'a pas de vrai client.
+    if (approvers.length === 0 && !mission.is_demo) return refuse(NO_APPROVER, 409)
 
     // La mission d'abord : dès cet instant, l'équipe ne peut plus se prononcer à la place du client.
     const { data: moved, error: moveError } = await supabaseAdmin
@@ -166,20 +179,7 @@ Deno.serve(async (req) => {
       })
     if (eventError) console.error('send-to-client event:', eventError.message)
 
-    // Notifier les approbateurs client (in-app, fail-soft)
-    // deno-lint-ignore no-explicit-any
-    const { data: approverRows } = await (supabaseAdmin.from('client_mission_access') as any)
-      .select('client_portal_contacts!inner(user_id)')
-      .eq('mission_id', mission_id)
-      .eq('permission', 'approver')
-    const approverIds = ((approverRows ?? []) as any[]).map((r) => r.client_portal_contacts?.user_id)
-    await notifyMany(supabaseAdmin, approverIds, {
-      type: 'client_review',
-      title: 'Contrôles à valider',
-      body: `${ids.length} contrôle(s) vous ont été transmis pour validation.`,
-      link: `/client/missions/${mission_id}`,
-      metadata: { mission_id, count: ids.length },
-    })
+    await informClientApprovers(supabaseAdmin, mission, approvers, { kind: 'sent', count: ids.length })
 
     return new Response(
       JSON.stringify({ success: true, count: ids.length }),

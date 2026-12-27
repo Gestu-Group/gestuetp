@@ -34,24 +34,15 @@ export function ClientDashboardPage(): JSX.Element {
       const missionIds = missions.map((m) => m.id)
       const idsFilter = `in.(${missionIds.join(',')})`
 
-      // Pending validations: assessments submitted but not yet validated by client
+      // Résultats qui attendent la décision du client, y compris ceux corrigés après une contestation.
       let pendingValidations = 0
-      const assessRes = await fetch(
-        `${baseUrl}/rest/v1/control_assessments?mission_id=${idsFilter}&status=in.(submitted,in_review,approved)&select=id`,
-        { headers }
-      )
-      if (assessRes.ok) {
-        const assessments = await assessRes.json() as { id: string }[]
-        if (assessments.length > 0) {
-          const aIds = assessments.map((a) => a.id)
-          const valRes = await fetch(
-            `${baseUrl}/rest/v1/assessment_validations?assessment_id=in.(${aIds.join(',')})&stage=eq.client_review&select=assessment_id`,
-            { headers }
-          )
-          const validated = valRes.ok ? await valRes.json() as { assessment_id: string }[] : []
-          const validatedSet = new Set(validated.map((v) => v.assessment_id))
-          pendingValidations = assessments.filter((a) => !validatedSet.has(a.id)).length
-        }
+      const reviewIds = missions.filter((m) => m.status === 'client_review').map((m) => m.id)
+      if (reviewIds.length > 0) {
+        const assessRes = await fetch(
+          `${baseUrl}/rest/v1/control_assessments?mission_id=in.(${reviewIds.join(',')})&status=eq.in_review&select=id`,
+          { headers }
+        )
+        if (assessRes.ok) pendingValidations = (await assessRes.json() as { id: string }[]).length
       }
 
       // Pending actions

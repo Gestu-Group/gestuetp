@@ -152,6 +152,21 @@ begin
     select pg_temp.id('mission_close'), control_id, pg_temp.id('partant'), 'approved' from public.control_assessments where id = a[1]
     returning id into v_id;
   insert into ids values ('evaluation_partant', v_id);
+  -- Mission en validation client : un résultat par statut, chacun avec un constat.
+  insert into public.missions (cabinet_id, client_id, framework_id, name, status, lead_auditor_id)
+    values (m.cabinet_id, m.client_id, m.framework_id, 'Test validation client', 'client_review', pg_temp.id('chef')) returning id into v_ver;
+  insert into public.client_mission_access (contact_id, mission_id, permission, granted_by)
+    values (pg_temp.id('contact'), v_ver, 'approver', pg_temp.id('chef'));
+  foreach v_who in array array['draft', 'rejected', 'submitted', 'in_review', 'approved'] loop
+    insert into public.control_assessments (mission_id, control_id, auditor_id, status)
+      select v_ver, c.id, pg_temp.id('auditeur'), v_who::public.assessment_status
+      from public.controls c join public.domains d on d.id = c.domain_id
+      where d.framework_id = m.framework_id
+        and not exists (select 1 from public.control_assessments x where x.mission_id = v_ver and x.control_id = c.id)
+      order by c.id limit 1 returning id into v_id;
+    insert into ids values ('client_' || v_who, v_id);
+    insert into public.assessment_findings (assessment_id, ord, classification, description) values (v_id, 0, 'observation', 'Test');
+  end loop;
   -- Mission qui démarre, et fiche client du cabinet pour les logos.
   insert into public.missions (cabinet_id, client_id, framework_id, name, status, lead_auditor_id)
     values (m.cabinet_id, m.client_id, m.framework_id, 'Test démarrage', 'initialization', pg_temp.id('chef')) returning id into v_id;
@@ -384,6 +399,19 @@ insert into essais (qui, quoi, attendu, sql) values
   ('chef', 'clôturer sans passer par le serveur', 'refus', $q$update public.missions set status = 'closure' where id = pg_temp.id('mission')$q$),
   ('approbateur', 'lire une évaluation pendant les travaux', 'refus', $q$select 1 from public.control_assessments where id = pg_temp.id('soumis')$q$),
   ('approbateur', 'lire une évaluation après la clôture', 'permis', $q$select 1 from public.control_assessments where id = pg_temp.id('evaluation_partant')$q$),
+  -- Portail pendant la validation : seulement ce que le cabinet a transmis (00402)
+  ('approbateur', 'lire un résultat en correction', 'refus', $q$select 1 from public.control_assessments where id = pg_temp.id('client_draft')$q$),
+  ('approbateur', 'lire le constat d''un résultat en correction', 'refus', $q$select 1 from public.assessment_findings where assessment_id = pg_temp.id('client_draft')$q$),
+  ('approbateur', 'lire un résultat à reprendre', 'refus', $q$select 1 from public.control_assessments where id = pg_temp.id('client_rejected')$q$),
+  ('approbateur', 'lire le constat d''un résultat à reprendre', 'refus', $q$select 1 from public.assessment_findings where assessment_id = pg_temp.id('client_rejected')$q$),
+  ('approbateur', 'lire un résultat en relecture', 'refus', $q$select 1 from public.control_assessments where id = pg_temp.id('client_submitted')$q$),
+  ('approbateur', 'lire le constat d''un résultat en relecture', 'refus', $q$select 1 from public.assessment_findings where assessment_id = pg_temp.id('client_submitted')$q$),
+  ('approbateur', 'lire un résultat à valider', 'permis', $q$select 1 from public.control_assessments where id = pg_temp.id('client_in_review')$q$),
+  ('approbateur', 'lire le constat d''un résultat à valider', 'permis', $q$select 1 from public.assessment_findings where assessment_id = pg_temp.id('client_in_review')$q$),
+  ('approbateur', 'lire un résultat validé', 'permis', $q$select 1 from public.control_assessments where id = pg_temp.id('client_approved')$q$),
+  ('approbateur', 'lire le constat d''un résultat validé', 'permis', $q$select 1 from public.assessment_findings where assessment_id = pg_temp.id('client_approved')$q$),
+  ('auditeur', 'lire son constat en correction', 'permis', $q$select 1 from public.assessment_findings where assessment_id = pg_temp.id('client_draft')$q$),
+  ('chef', 'lire un résultat en relecture', 'permis', $q$select 1 from public.control_assessments where id = pg_temp.id('client_submitted')$q$),
   ('serveur', 'supprimer un auditeur sans perdre ses évaluations', 'permis', $q$delete from public.users where id = pg_temp.id('partant'); select 1 from public.control_assessments where id = pg_temp.id('evaluation_partant') and auditor_id is null$q$),
   ('auditeur', 'déposer le logo d''un client de son cabinet', 'permis', $q$insert into storage.objects (bucket_id, name) values ('client-branding', 'client-logos/' || pg_temp.id('fiche_client') || '/test')$q$),
   ('seul', 'déposer le logo du client d''un autre cabinet', 'refus', $q$insert into storage.objects (bucket_id, name) values ('client-branding', 'client-logos/' || pg_temp.id('fiche_client') || '/test')$q$),
