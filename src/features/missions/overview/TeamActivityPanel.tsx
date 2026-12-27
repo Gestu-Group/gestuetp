@@ -24,7 +24,7 @@ export function TeamActivityPanel({ missionId, members, leadAuditorId, associate
   // Gestion de l'équipe réservée au chef de mission et à l'associé de cette mission.
   const isLeadOrAssociate = !!profile && (profile.id === leadAuditorId || profile.id === associateId)
   const canManageTeam = canAssignTeam && isLeadOrAssociate
-  const { rows: activity, loading: activityLoading } = useMissionActivity(missionId)
+  const { rows: activity, loading: activityLoading } = useMissionActivity(missionId, members)
   const roleLabel = (role: string) => role === 'lead_auditor' ? lead : role === 'associate' ? associate : (ROLE_LABELS[role] ?? role)
 
   return (

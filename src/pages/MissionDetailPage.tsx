@@ -34,10 +34,11 @@ const AUDITOR_FORBIDDEN_TABS: ReadonlySet<TabKey> = new Set(['scoping', 'plannin
 
 export function MissionDetailPage(){
   const { id } = useParams<{ id: string }>()
-  const { mission, members, assignments, domains, loading, error, refetch } = useMissionDetail(id)
+  const { mission, members, assignments, domains, loading, error, refetch: refetchMission } = useMissionDetail(id)
   const userRole = useMissionUserRole(mission)
-  const { assessments } = useAuditorAssessments(id)
-  const { assessments: allAssessments } = useAllAssessments(id)
+  const { assessments, refetch: refetchAssessments } = useAuditorAssessments(id)
+  const { assessments: allAssessments, refetch: refetchAllAssessments } = useAllAssessments(id)
+  const refetch = useCallback(() => { refetchMission(); refetchAssessments(); refetchAllAssessments() }, [refetchMission, refetchAssessments, refetchAllAssessments])
   // Pour les auditeurs, on restreint le calcul de progression aux contrôles
   // qui leur sont affectés. Sinon le stepper afficherait par exemple
   // "5/93" (mission complète) alors que l'auditeur n'a accès qu'à 61
@@ -102,10 +103,11 @@ export function MissionDetailPage(){
   return (
     <div className="-m-7">
       <MissionDetailHeader mission={mission} progress={progress} onCtaClick={handleCtaClick} />
-      <ReviewSummaryStrip missionId={mission.id} />
+      <ReviewSummaryStrip missionId={mission.id} refreshToken={mission} />
       <MissionStepper phases={visiblePhases} activeTab={activeTab} onTabChange={(t) => { setActiveTab(t as TabKey); setScopingSubTab(undefined) }} showAuditedRisks={mission.cabinet_id !== mission.client_id} />
 
-      <div className="p-7">
+      {/* Un changement de phase repart d'un onglet neuf ; une simple actualisation garde filtres et sélection. */}
+      <div key={mission.status} className="p-7">
         {activeTab === 'overview' && (
           <MissionOverviewTab mission={mission} members={members} assessments={assessments} domains={domains} progress={progress} onRefetch={refetch} onGoToTab={(t, sub) => { setActiveTab(t as TabKey); if (t === 'scoping') setScopingSubTab(sub as ScopingTab | undefined) }} />
         )}

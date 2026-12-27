@@ -61,7 +61,7 @@ export function MissionScopingTab({ mission, members, domains, client, onRefetch
   const canValidateScoping = canAssignTeam || (!!profile && (profile.id === mission.lead_auditor_id || profile.id === mission.associate_id))
   const { exclusions, risks, loading, error, refetch: refetchScoping } = useScopingData(mission.id)
   const { addExclusion, removeExclusion, addRisk, removeRisk, saving, error: saveError } = useSaveScoping(refetchScoping)
-  const { answeredCount, totalCount } = useMissionQuestionnaire(mission.id)
+  const { answeredCount, totalCount, refetch: refetchQuestionnaire } = useMissionQuestionnaire(mission.id)
   const { documents } = useMissionDocuments(mission.id)
   const { requests } = useMissionEvidenceRequests(mission.id)
   // Source unique pour les acteurs : le badge d'onglet ET le contenu partagent cet
@@ -230,7 +230,7 @@ export function MissionScopingTab({ mission, members, domains, client, onRefetch
         {activeTab === 'scope' && (
           <ScopingScopeTab mission={mission} domains={domains} exclusions={exclusions} client={client} onAddExclusion={handleAddExclusion} onRemoveExclusion={removeExclusion} saving={saving} showPortal={showPortal} />
         )}
-        {showQuestionnaire && activeTab === 'questionnaire' && <ScopingQuestionnaireTab mission={mission} onRefetch={onRefetch} showPortal={showPortal} />}
+        {showQuestionnaire && activeTab === 'questionnaire' && <ScopingQuestionnaireTab mission={mission} onRefetch={() => { onRefetch(); refetchQuestionnaire() }} showPortal={showPortal} />}
         {showDocuments && activeTab === 'documents' && (
           <div className="flex-1 overflow-y-auto p-4">
             <ScopingDocumentsTab missionId={mission.id} domains={domains} exclusions={exclusions} showPortal={showPortal} />

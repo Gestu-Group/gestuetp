@@ -17,7 +17,8 @@ export interface MissionActivityRow {
   actor: { first_name: string; last_name: string } | null
 }
 
-export function useMissionActivity(missionId: string): { rows: MissionActivityRow[]; loading: boolean } {
+/** `refreshToken` : relit l'activité quand cette valeur change. */
+export function useMissionActivity(missionId: string, refreshToken?: unknown): { rows: MissionActivityRow[]; loading: boolean } {
   const [rows, setRows] = useState<MissionActivityRow[]>([])
   const [loading, setLoading] = useState(true)
 
@@ -40,7 +41,7 @@ export function useMissionActivity(missionId: string): { rows: MissionActivityRo
       setLoading(false)
     })()
     return () => ac.abort()
-  }, [missionId])
+  }, [missionId, refreshToken])
 
   return { rows, loading }
 }

@@ -12,7 +12,7 @@ interface Summary {
 /** Bandeau de revue (n°18 Lot 3c) : sur une mission de revue, rappelle la mission
  *  source et le décompte des contrôles tranchés (inchangés / modifiés / à trancher).
  *  Rend null hors mission de revue. Lecture bornée par les RLS existantes. */
-export function ReviewSummaryStrip({ missionId }: { missionId: string }): JSX.Element | null {
+export function ReviewSummaryStrip({ missionId, refreshToken }: { missionId: string; refreshToken?: unknown }): JSX.Element | null {
   const [summary, setSummary] = useState<Summary | null>(null)
 
   useEffect(() => {
@@ -40,7 +40,7 @@ export function ReviewSummaryStrip({ missionId }: { missionId: string }): JSX.El
     }
     void load()
     return () => ac.abort()
-  }, [missionId])
+  }, [missionId, refreshToken])
 
   if (!summary) return null
   return (
