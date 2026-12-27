@@ -35,7 +35,8 @@ export interface UseMfa {
   enrollTotp: (friendlyName?: string) => Promise<TotpEnrollment | null>
   verifyCode: (factorId: string, code: string) => Promise<boolean>
   verifyAnyFactor: (code: string) => Promise<boolean>
-  listTotpFactors: () => Promise<TotpFactor[]>
+  /** Null si la liste n'a pas pu être lue. */
+  listTotpFactors: () => Promise<TotpFactor[] | null>
   removeFactor: (factorId: string, code: string) => Promise<boolean>
 }
 
@@ -103,11 +104,11 @@ export function useMfa(): UseMfa {
     } finally { setBusy(false) }
   }, [])
 
-  const listTotpFactors = useCallback(async (): Promise<TotpFactor[]> => {
+  const listTotpFactors = useCallback(async (): Promise<TotpFactor[] | null> => {
     const { data, error: err } = await supabase.auth.mfa.listFactors()
     if (err || !data) {
       console.error('MFA list:', err?.message ?? 'inconnu')
-      return []
+      return null
     }
     return (data.totp ?? []).map((f) => ({
       id: f.id,

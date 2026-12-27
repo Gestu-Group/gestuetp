@@ -68,6 +68,7 @@ const ClientDocumentsPage = lazyPage(() => import('./features/client-portal/Clie
 const ClientDirectivesPage = lazyPage(() => import('./features/client-portal/directives/ClientDirectivesPage'), 'ClientDirectivesPage')
 const ClientVendorAssessmentsPage = lazyPage(() => import('./features/client-portal/vendor/ClientVendorAssessmentsPage'), 'ClientVendorAssessmentsPage')
 const ClientSupportCenterPage = lazyPage(() => import('./features/client-portal/ClientSupportCenterPage'), 'ClientSupportCenterPage')
+const ClientAccountPage = lazyPage(() => import('./features/client-portal/account/ClientAccountPage'), 'ClientAccountPage')
 const ClientNotificationsPage = lazyPage(() => import('./features/client-portal/ClientNotificationsPage'), 'ClientNotificationsPage')
 const SetPasswordPage = lazyPage(() => import('./pages/SetPasswordPage'), 'SetPasswordPage')
 const UnsubscribePage = lazyPage(() => import('./pages/UnsubscribePage'), 'UnsubscribePage')
@@ -236,6 +237,7 @@ function AppRoutes(): JSX.Element {
         <Route path="documents" element={<ClientDocumentsPage />} />
         <Route path="notifications" element={<ClientNotificationsPage />} />
         <Route path="aide" element={<ClientSupportCenterPage />} />
+        <Route path="compte" element={<ClientAccountPage />} />
       </Route>
 
       {/* Tant que les capacités chargent, ne pas rediriger (sinon saut vers l'accueil au

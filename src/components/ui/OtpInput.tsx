@@ -65,7 +65,7 @@ export function OtpInput({ value, onChange, onComplete, length = 6, disabled = f
   }
 
   return (
-    <div className="flex justify-center gap-2" role="group" aria-label={`Code à ${length} chiffres`}>
+    <div className="flex justify-center gap-1.5 sm:gap-2" role="group" aria-label={`Code à ${length} chiffres`}>
       {Array.from({ length }).map((_, i) => (
         <input
           key={i}
@@ -77,7 +77,7 @@ export function OtpInput({ value, onChange, onComplete, length = 6, disabled = f
           onPaste={handlePaste}
           onFocus={(e) => e.target.select()}
           aria-label={`Chiffre ${i + 1}`}
-          className={`h-14 w-11 rounded-xl border text-center text-xl font-mono text-gray-900 outline-none transition-colors focus:ring-2 ${
+          className={`h-14 w-11 min-w-0 rounded-xl border text-center text-xl font-mono text-gray-900 outline-none transition-colors focus:ring-2 ${
             invalid ? 'border-red-300 focus:border-red-400 focus:ring-red-100' : 'border-gray-300 focus:border-forest-500 focus:ring-forest-100'
           } disabled:opacity-50`}
         />

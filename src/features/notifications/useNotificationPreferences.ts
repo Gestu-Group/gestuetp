@@ -4,8 +4,10 @@ import type { NotificationType } from '../../types/database.types'
 
 interface UseNotificationPreferencesResult {
   isEnabled: (type: NotificationType) => boolean
-  toggle: (type: NotificationType) => Promise<void>
+  /** Faux si le choix n'a pas été enregistré ; l'ancien est alors rétabli. */
+  toggle: (type: NotificationType) => Promise<boolean>
   loading: boolean
+  loadFailed: boolean
   saving: boolean
 }
 
@@ -14,6 +16,7 @@ interface UseNotificationPreferencesResult {
 export function useNotificationPreferences(userId: string | undefined): UseNotificationPreferencesResult {
   const [muted, setMuted] = useState<NotificationType[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadFailed, setLoadFailed] = useState(false)
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
@@ -29,6 +32,7 @@ export function useNotificationPreferences(userId: string | undefined): UseNotif
       .then(({ data, error }) => {
         if (ac.signal.aborted) return
         if (error) console.error('useNotificationPreferences:', error.message)
+        setLoadFailed(error !== null)
         setMuted(((data?.muted_types as NotificationType[] | undefined) ?? []))
         setLoading(false)
       })
@@ -37,8 +41,8 @@ export function useNotificationPreferences(userId: string | undefined): UseNotif
 
   const isEnabled = useCallback((type: NotificationType) => !muted.includes(type), [muted])
 
-  const toggle = useCallback(async (type: NotificationType) => {
-    if (!userId) return
+  const toggle = useCallback(async (type: NotificationType): Promise<boolean> => {
+    if (!userId) return false
     const prev = muted
     const next = muted.includes(type) ? muted.filter((t) => t !== type) : [...muted, type]
     setMuted(next)
@@ -48,7 +52,8 @@ export function useNotificationPreferences(userId: string | undefined): UseNotif
       .upsert({ user_id: userId, muted_types: next, updated_at: new Date().toISOString() } as never)
     setSaving(false)
     if (error) { console.error('useNotificationPreferences toggle:', error.message); setMuted(prev) }
+    return !error
   }, [userId, muted])
 
-  return { isEnabled, toggle, loading, saving }
+  return { isEnabled, toggle, loading, loadFailed, saving }
 }

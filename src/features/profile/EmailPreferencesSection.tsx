@@ -1,4 +1,5 @@
 import { useEmailPreferences } from './useEmailPreferences'
+import { Switch } from '../../components/ui/Switch'
 import { useToast } from '../../hooks/useToast'
 
 interface Props {
@@ -86,22 +87,7 @@ function PrefRow({
         </div>
         <div className="text-[12px] text-gray-500 mt-1 leading-relaxed">{description}</div>
       </div>
-      <button
-        type="button"
-        onClick={() => onToggle(!enabled)}
-        disabled={disabled || comingSoon}
-        aria-label={`${enabled ? 'Désactiver' : 'Activer'} : ${label}`}
-        aria-pressed={enabled}
-        className={`relative w-11 h-6 rounded-full transition-colors flex-shrink-0 ${
-          enabled ? 'bg-forest-700' : 'bg-gray-300'
-        } ${disabled || comingSoon ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'}`}
-      >
-        <span
-          className={`absolute top-[2px] w-5 h-5 bg-white rounded-full shadow transition-all ${
-            enabled ? 'left-[22px]' : 'left-[2px]'
-          }`}
-        />
-      </button>
+      <Switch label={label} checked={enabled} disabled={disabled || comingSoon} onChange={onToggle} />
     </div>
   )
 }

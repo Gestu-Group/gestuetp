@@ -1,3 +1,6 @@
+import { ErrorAlert } from '../../components/ui/ErrorAlert'
+import { Switch } from '../../components/ui/Switch'
+import { useToast } from '../../hooks/useToast'
 import { useNotificationPreferences } from './useNotificationPreferences'
 import type { NotificationType } from '../../types/database.types'
 
@@ -20,8 +23,15 @@ const CONFIGURABLE: { type: NotificationType; label: string; description: string
 ]
 
 export function InAppPreferencesSection({ userId }: Props): JSX.Element | null {
-  const { isEnabled, toggle, loading, saving } = useNotificationPreferences(userId)
+  const { isEnabled, toggle, loading, loadFailed, saving } = useNotificationPreferences(userId)
+  const toast = useToast()
   if (loading) return null
+  // Sans lecture, tout paraîtrait activé et le prochain clic effacerait les anciens choix.
+  if (loadFailed) return <ErrorAlert message="Vos préférences de notification ne se chargent pas. Rechargez la page." />
+
+  const save = async (type: NotificationType): Promise<void> => {
+    if (!await toggle(type)) toast.error('Mise à jour impossible')
+  }
 
   return (
     <div className="rounded-xl border border-gray-200 bg-white overflow-hidden">
@@ -41,16 +51,7 @@ export function InAppPreferencesSection({ userId }: Props): JSX.Element | null {
                   <div className="text-[13px] font-semibold text-gray-900">{c.label}</div>
                   <div className="text-[12px] text-gray-500 mt-1 leading-relaxed">{c.description}</div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => void toggle(c.type)}
-                  disabled={saving}
-                  aria-label={`${on ? 'Désactiver' : 'Activer'} : ${c.label}`}
-                  aria-pressed={on}
-                  className={`relative w-11 h-6 rounded-full transition-colors flex-shrink-0 ${on ? 'bg-forest-700' : 'bg-gray-300'} ${saving ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'}`}
-                >
-                  <span className={`absolute top-[2px] w-5 h-5 bg-white rounded-full shadow transition-all ${on ? 'left-[22px]' : 'left-[2px]'}`} />
-                </button>
+                <Switch label={c.label} checked={on} disabled={saving} onChange={() => void save(c.type)} />
               </div>
             )
           })}
