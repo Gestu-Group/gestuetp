@@ -42,7 +42,7 @@ export function SensitivityBadge({ level, counts, categories }: SensitivityBadge
   const score = Math.min(100, secret * 40 + financial * 10 + pii * 3)
 
   const why = level === 'non_inspecte'
-    ? 'Contenu non analysable côté serveur (image, ou PDF illisible).'
+    ? "Contenu illisible par le contrôle (image ou PDF scanné) : transmis à l'IA seulement avec l'accord du client."
     : secret > 0
       ? 'Niveau élevé : au moins un secret a été détecté (blocage systématique).'
       : level === 'elevee'

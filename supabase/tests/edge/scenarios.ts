@@ -1,7 +1,8 @@
 /** Cas particuliers : une permission précise, une donnée d'une autre entité, un secret. */
+import { EXPOSURE } from './exposure.ts'
 import { type Call, CRON_SECRET, type Persona } from './harness.ts'
 
-interface Scenario {
+export interface Scenario {
   fn: string
   label: string
   persona: Partial<Persona>
@@ -9,6 +10,9 @@ interface Scenario {
   /** 'invalide' : l'appel est rejeté (400) sans aucune écriture. 'retenu' : rien n'est envoyé à l'IA, avec le motif `text`. */
   want: 'refusé' | 'accepté' | 'invalide' | 'retenu'
   text?: string
+  /** Textes qui doivent, ou ne doivent pas, figurer dans ce qui part vers l'IA. */
+  leaves?: string[]
+  stays?: string[]
 }
 
 function orgChartFile(): FormData {
@@ -46,6 +50,7 @@ const staff: Partial<Persona> = {
   team: true, perms: ['*'],
   row: {
     anthropic_file_id: 'i', ai_extracted_at: '2026-01-01', file_name: 'a.pdf', file_path: 'p/a.pdf', mime_type: 'application/pdf',
+    ai_sensitivity: 'faible', ai_consent_override: true,
     code: 'c', name: 'n', title: 't', question_code: 'q', response: { value: 'oui' }, user: { id: 'u', first_name: 'a', last_name: 'b' },
   },
 }
@@ -93,7 +98,9 @@ export const SCENARIOS: Scenario[] = [
   { fn: 'suggest-custom-questions', label: 'contact client, sans mission', persona: { role: 'client' }, call: body({ framework_id: 'f', prompt: 'p' }), want: 'refusé' },
   { fn: 'smart-analyse', label: 'sans mission', persona: staff, call: body({ control_code: 'k', control_name: 'n' }), want: 'invalide' },
   { fn: 'suggest-custom-questions', label: 'sans mission', persona: staff, call: body({ framework_id: 'f', prompt: 'p' }), want: 'invalide' },
+  { fn: 'extract-org-chart-actors', label: "sans l'accord du client", persona: { ...staff, row: { ...staff.row, ai_consent_override: false } }, call: { form: orgChartFile() }, want: 'retenu', text: 'consent_required' },
   ...['delete', 'analyze'].map((action): Scenario => (
     { fn: 'ai-documents', label: `hors équipe, ${action}`, persona: { perms: ['*'], row: { anthropic_file_id: 'i' } }, call: body({ action, document_id: 'd', file_ids: ['i'], prompt: 'p' }), want: 'refusé' })),
   ...aiLimits,
+  ...EXPOSURE,
 ]

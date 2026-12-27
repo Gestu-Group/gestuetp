@@ -17,6 +17,9 @@ const MUTATIONS: Mutation[] = [
   { label: 'cloisonnement retiré', file: '_shared/auth.ts', from: 'return !!cabinetId && profile.organization_id === cabinetId', to: 'return true', fns: 'assign-controls', expect: 'autre cabinet' },
   { label: 'équipe non vérifiée', file: '_shared/mission-team.ts', from: 'return (data ?? []).length > 0', to: 'return true', fns: 'request-evidence', expect: 'hors équipe' },
   { label: 'secret de tâche ignoré', file: 'review-reminders/index.ts', from: '!timingSafeEqual(cronSecret, expected)', to: 'false', fns: 'review-reminders', expect: 'mauvais secret' },
+  { label: 'secret envoyé à l\'IA', file: '_shared/ai-doc-exposure.ts', from: "if ((doc.ai_secret_count ?? 0) > 0) return 'blocked'", to: '', fns: 'ai-documents,smart-analyse', expect: 'avec secret' },
+  { label: 'accord du client ignoré', file: '_shared/ai-doc-exposure.ts', from: "return hasConsent ? null : 'consent_required'", to: 'return null', fns: 'smart-analyse', expect: 'accord retiré' },
+  { label: 'scan pris pour un document lu', file: 'ai-documents/index.ts', from: 'uninspected: !isTextual', to: 'uninspected: false', fns: 'ai-documents', expect: 'PDF scanné, sans accord' },
   { label: 'fonction non déclarée', file: 'nouvelle-fonction/index.ts', from: '', to: '', fns: 'fx-rate,issue-measure', expect: 'absente du registre' },
 ]
 

@@ -8,7 +8,7 @@ import { SCENARIOS } from './scenarios.ts'
 
 /** « isolé » : refusé ou introuvable. « invalide » : rejeté (400). Aucun des deux n'écrit. */
 type Want = 'refusé' | 'isolé' | 'accepté' | 'invalide' | 'retenu' | '401'
-interface Job { fn: string; label: string; persona: Persona; call: Call; want: Want; itemized?: boolean; text?: string }
+interface Job { fn: string; label: string; persona: Persona; call: Call; want: Want; itemized?: boolean; text?: string; leaves?: string[]; stays?: string[] }
 
 const [root, configPath, filter] = Deno.args
 const GENERIC: Record<string, unknown> = {
@@ -46,6 +46,8 @@ function jobsFor(fn: string, rule: Rule): Job[] {
 
 function verdict(j: Job, o: Outcome): boolean {
   if (o.status === 0) return false
+  const sent = o.sent.join('\n')
+  if (j.leaves?.some((t) => !sent.includes(t)) || j.stays?.some((t) => sent.includes(t))) return false
   if (j.want === '401') return o.status === 401 && o.writes.length === 0 && (!j.text || o.text.includes(j.text))
   if (j.want === 'retenu') return !!j.text && o.text.includes(j.text)
   if (j.want === 'invalide') return o.status === 400 && o.writes.length === 0
@@ -69,14 +71,14 @@ const present = [...Deno.readDirSync(root)].filter((d) => d.isDirectory && !d.na
 const gaps = inventory(present)
 const jobs: Job[] = present.filter((fn) => RULES[fn]).flatMap((fn) => jobsFor(fn, RULES[fn]))
 for (const s of SCENARIOS) {
-  if (present.includes(s.fn)) jobs.push({ fn: s.fn, label: s.label, persona: { ...INSIDER, ...s.persona }, call: s.call, want: s.want, text: s.text })
+  if (present.includes(s.fn)) jobs.push({ fn: s.fn, label: s.label, persona: { ...INSIDER, ...s.persona }, call: s.call, want: s.want, text: s.text, leaves: s.leaves, stays: s.stays })
 }
 const selected = filter ? jobs.filter((j) => filter.split(',').includes(j.fn)) : jobs
 const outcomes = await pool(selected, 8, async (j) => (await run(root, j.fn, j.persona, [j.call]))[0])
 
 selected.forEach((j, i) => {
   const o = outcomes[i]
-  if (!verdict(j, o)) gaps.push(`${j.fn} : ${j.label}, attendu ${j.want}, obtenu ${o.status} ${o.text}${o.writes.length ? ` (écritures : ${o.writes.join(', ')})` : ''}`)
+  if (!verdict(j, o)) gaps.push(`${j.fn} : ${j.label}, attendu ${j.want}, obtenu ${o.status} ${o.text}${o.writes.length ? ` (écritures : ${o.writes.join(', ')})` : ''}${o.sent.length ? ` (envoyé à l'IA : ${o.sent.join(' | ').slice(0, 600)})` : ''}`)
 })
 for (const g of gaps) console.log(`ÉCART ${g}`)
 console.log(`${present.length} fonctions, ${selected.length} essais, ${gaps.length} écart(s).`)
