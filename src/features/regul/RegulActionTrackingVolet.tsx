@@ -5,6 +5,7 @@ import { useCabinetPermissions } from '../../hooks/useCabinetPermissions'
 import { useSubsidiaries } from '../group-module/useSubsidiaries'
 import { useActionTracking, actionLabel, type TrackedAction } from './useActionTracking'
 import { isActionLate } from '../missions/action-plan/actionState'
+import { ACTION_STATUSES } from '../missions/action-plan/actionStatus'
 import { ActionTrackingRow } from './ActionTrackingRow'
 import { ActionDetailDrawer } from './ActionDetailDrawer'
 import { ManualActionModal } from './ManualActionModal'
@@ -17,12 +18,7 @@ import { EmptyState } from '../../components/ui/EmptyState'
 import { ACTION_CLASSIFICATION_OPTIONS } from '../../lib/constants'
 
 const PAGE_SIZE = 12
-const STATUS_OPTIONS = [
-  { value: 'open', label: 'Ouverte' },
-  { value: 'client_responded', label: 'À vérifier' },
-  { value: 'verified', label: 'Vérifiée' },
-  { value: 'closed', label: 'Clôturée' },
-]
+const STATUS_OPTIONS = ACTION_STATUSES.map(({ value, label }) => ({ value, label }))
 
 export function RegulActionTrackingVolet(): JSX.Element {
   const navigate = useNavigate()

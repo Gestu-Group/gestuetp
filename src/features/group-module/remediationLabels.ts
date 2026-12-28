@@ -11,13 +11,5 @@ export const PRIORITY_LABEL: Record<string, string> = {
   critical: 'Critique', high: 'Élevée', medium: 'Moyenne', low: 'Faible',
 }
 
-export const CAR_STATUS_LABEL: Record<string, string> = {
-  open: 'Ouverte', client_responded: 'Réponse reçue', verified: 'Vérifiée', closed: 'Clôturée',
-}
-
-export const CAR_VERIF_LABEL: Record<string, string> = {
-  pending: 'En attente', accepted: 'Acceptée', rejected: 'Rejetée',
-}
-
 export const classOf = (c: string): { label: string; cls: string } =>
   CLASS_LABEL[c] ?? { label: c, cls: 'bg-gray-100 text-gray-600' }

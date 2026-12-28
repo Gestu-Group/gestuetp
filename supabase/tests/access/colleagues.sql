@@ -196,12 +196,16 @@ begin
   end loop;
 
   -- Portail client : ce que le client reçoit de l'équipe d'audit.
-  foreach v_who in array array['a_repondre', 'repondue'] loop
+  foreach v_who in array array['a_repondre', 'repondue', 'a_realiser', 'a_verifier'] loop
     insert into public.corrective_action_requests (mission_id, assessment_id, code, finding_classification, description, deadline, status, created_by)
-      values (m.id, a[1], 'TEST-' || v_who, 'minor_nc', 'Test', current_date, case v_who when 'repondue' then 'client_responded' else 'open' end, pg_temp.id('chef'))
+      values (m.id, a[1], 'TEST-' || v_who, 'minor_nc', 'Test', current_date, case v_who when 'repondue' then 'client_responded' when 'a_realiser' then 'in_progress' when 'a_verifier' then 'proof_submitted' else 'open' end, pg_temp.id('chef'))
       returning id into v_id;
     insert into ids values ('car_' || v_who, v_id);
-    insert into public.corrective_action_events (action_id, mission_id, kind, body) values (v_id, m.id, 'responded', 'Test');
+    insert into public.corrective_action_events (action_id, mission_id, kind, body) values (v_id, m.id, 'responded', 'Test') returning id into v_ver;
+    if v_who = 'a_verifier' then
+      insert into public.corrective_action_proofs (event_id, action_id, mission_id, file_path, file_name, file_size) values (v_ver, v_id, m.id, 'test/preuve.pdf', 'Preuve.pdf', 1);
+      insert into storage.objects (bucket_id, name) values ('action-proofs', 'test/preuve.pdf'), ('action-proofs', 'test/jamais-envoyee.pdf');
+    end if;
   end loop;
   insert into public.client_action_items (mission_id, title, due_date, created_by) values (m.id, 'Test', current_date, pg_temp.id('chef')) returning id into v_id;
   insert into ids values ('recommandation', v_id);
@@ -270,6 +274,31 @@ insert into essais (qui, quoi, attendu, sql) values
   ('serveur', 'répondre deux fois', 'refus', $q$select 1 where public.respond_to_action(pg_temp.id('car_repondue'), pg_temp.id('approbateur'), 'x', 'x', null, current_date, null, null)$q$),
   ('serveur', 'demander une précision', 'permis', $q$select 1 where public.decide_action(pg_temp.id('car_repondue'), pg_temp.id('chef'), 'x', 'precision', 'x', 15, (select updated_at from public.corrective_action_requests where id = pg_temp.id('car_repondue')))$q$),
   ('serveur', 'accepter une réponse remplacée depuis', 'refus', $q$select 1 where public.decide_action(pg_temp.id('car_repondue'), pg_temp.id('chef'), 'x', 'accepted', null, 15, '2020-01-01')$q$),
+  -- Preuve de réalisation (00408) : envoyée et décidée par le serveur
+  ('approbateur', 'lire une preuve', 'permis', $q$select 1 from public.corrective_action_proofs where action_id = pg_temp.id('car_a_verifier')$q$),
+  ('approbateur', 'ouvrir le fichier d''une preuve', 'permis', $q$select 1 from storage.objects where bucket_id = 'action-proofs' and name = 'test/preuve.pdf'$q$),
+  ('approbateur', 'ouvrir un fichier jamais envoyé', 'refus', $q$select 1 from storage.objects where bucket_id = 'action-proofs' and name = 'test/jamais-envoyee.pdf'$q$),
+  ('approbateur', 'déposer un fichier de preuve sans le serveur', 'refus', $q$insert into storage.objects (bucket_id, name) values ('action-proofs', 'test/x.pdf')$q$),
+  ('approbateur', 'remplacer le fichier d''une preuve', 'refus', $q$update storage.objects set name = 'test/y.pdf' where bucket_id = 'action-proofs' and name = 'test/preuve.pdf'$q$),
+  ('approbateur', 'effacer une preuve', 'refus', $q$delete from public.corrective_action_proofs where action_id = pg_temp.id('car_a_verifier')$q$),
+  ('auditeur', 'lire une preuve', 'permis', $q$select 1 from public.corrective_action_proofs where action_id = pg_temp.id('car_a_verifier')$q$),
+  ('auditeur', 'ouvrir le fichier d''une preuve', 'permis', $q$select 1 from storage.objects where bucket_id = 'action-proofs' and name = 'test/preuve.pdf'$q$),
+  ('auditeur', 'ouvrir un fichier jamais envoyé', 'refus', $q$select 1 from storage.objects where bucket_id = 'action-proofs' and name = 'test/jamais-envoyee.pdf'$q$),
+  ('auditeur', 'déposer un fichier de preuve sans le serveur', 'refus', $q$insert into storage.objects (bucket_id, name) values ('action-proofs', 'test/x.pdf')$q$),
+  ('auditeur', 'remplacer le fichier d''une preuve', 'refus', $q$update storage.objects set name = 'test/y.pdf' where bucket_id = 'action-proofs' and name = 'test/preuve.pdf'$q$),
+  ('auditeur', 'effacer une preuve', 'refus', $q$delete from public.corrective_action_proofs where action_id = pg_temp.id('car_a_verifier')$q$),
+  ('approbateur', 'ajouter une ligne de preuve', 'refus', $q$insert into public.corrective_action_proofs (event_id, action_id, mission_id, file_path, file_name, file_size) select id, action_id, mission_id, 'test/jamais-envoyee.pdf', 'x', 1 from public.corrective_action_events where action_id = pg_temp.id('car_a_verifier')$q$),
+  ('approbateur', 'déclarer une action terminée sans le serveur', 'refus', $q$update public.corrective_action_requests set status = 'proof_submitted' where id = pg_temp.id('car_a_realiser')$q$),
+  ('approbateur', 'envoyer une preuve par la fonction du serveur', 'refus', $q$select public.submit_action_proof(pg_temp.id('car_a_realiser'), pg_temp.id('approbateur'), 'x', null, jsonb_build_array(jsonb_build_object('path', 'test/b.pdf', 'name', 'b.pdf', 'size', 5)))$q$),
+  ('serveur', 'enregistrer une preuve et son fichier', 'permis', $q$with x as materialized (select public.submit_action_proof(pg_temp.id('car_a_realiser'), pg_temp.id('approbateur'), 'x', null, jsonb_build_array(jsonb_build_object('path', 'test/b.pdf', 'name', 'b.pdf', 'size', 5))) ok) select 1 from x where ok; select 1 from public.corrective_action_proofs where file_path = 'test/b.pdf'$q$),
+  ('serveur', 'envoyer une preuve avant l''accord sur le plan', 'refus', $q$select 1 where public.submit_action_proof(pg_temp.id('car_repondue'), pg_temp.id('approbateur'), 'x', null, jsonb_build_array(jsonb_build_object('path', 'test/b.pdf', 'name', 'b.pdf', 'size', 5)))$q$),
+  ('serveur', 'envoyer une preuve sans fichier', 'refus', $q$select 1 where public.submit_action_proof(pg_temp.id('car_a_realiser'), pg_temp.id('approbateur'), 'x', null, '[]')$q$),
+  ('serveur', 'accepter un plan : l''action reste à réaliser', 'permis', $q$with x as materialized (select public.decide_action(pg_temp.id('car_repondue'), pg_temp.id('chef'), 'x', 'accepted', null, 15, null) ok) select 1 from x where ok; select 1 from public.corrective_action_requests where id = pg_temp.id('car_repondue') and status = 'in_progress'$q$),
+  ('serveur', 'accepter une preuve', 'permis', $q$select 1 where public.decide_action(pg_temp.id('car_a_verifier'), pg_temp.id('chef'), 'x', 'proof_accepted', null, 15, null)$q$),
+  ('serveur', 'refuser une preuve', 'permis', $q$select 1 where public.decide_action(pg_temp.id('car_a_verifier'), pg_temp.id('chef'), 'x', 'proof_rejected', 'x', 15, null)$q$),
+  ('serveur', 'accepter une preuve jamais envoyée', 'refus', $q$select 1 where public.decide_action(pg_temp.id('car_a_realiser'), pg_temp.id('chef'), 'x', 'proof_accepted', null, 15, null)$q$),
+  ('serveur', 'clore sans preuve avec un motif', 'permis', $q$select 1 where public.decide_action(pg_temp.id('car_a_realiser'), pg_temp.id('chef'), 'x', 'closed_without_proof', 'x', 15, null)$q$),
+  ('serveur', 'clore sans preuve ni motif', 'refus', $q$select 1 where public.decide_action(pg_temp.id('car_a_realiser'), pg_temp.id('chef'), 'x', 'closed_without_proof', null, 15, null)$q$),
   ('serveur', 'décider sans réponse du client', 'refus', $q$select 1 where public.decide_action(pg_temp.id('car_a_repondre'), pg_temp.id('chef'), 'x', 'accepted', null, 15, null)$q$),
   ('approbateur', 'avancer une recommandation', 'permis', $q$update public.client_action_items set status = 'done' where id = pg_temp.id('recommandation')$q$),
   ('approbateur', 'repousser la date d''une recommandation', 'refus', $q$update public.client_action_items set due_date = current_date + 90 where id = pg_temp.id('recommandation')$q$),

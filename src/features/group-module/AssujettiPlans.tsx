@@ -1,5 +1,6 @@
 import type { CarRow } from './useAssujettiRemediation'
-import { classOf, CAR_STATUS_LABEL, CAR_VERIF_LABEL } from './remediationLabels'
+import { actionStatus } from '../missions/action-plan/actionStatus'
+import { classOf } from './remediationLabels'
 
 /** Onglet « Plans d'action » du dossier d'assujetti : CAR de mission + manuelles. */
 export function AssujettiPlans({ cars }: { cars: CarRow[] }): JSX.Element {
@@ -20,8 +21,7 @@ export function AssujettiPlans({ cars }: { cars: CarRow[] }): JSX.Element {
               </div>
               <p className="mt-1 text-[13.5px] text-gray-900">{c.description}</p>
               <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11.5px]">
-                <span className="rounded-md bg-gray-100 px-2 py-0.5 font-semibold text-gray-600">{CAR_STATUS_LABEL[c.status] ?? c.status}</span>
-                <span className="text-gray-500">Vérification : {CAR_VERIF_LABEL[c.verificationStatus] ?? c.verificationStatus}</span>
+                <span className="rounded-md bg-gray-100 px-2 py-0.5 font-semibold text-gray-600">{actionStatus(c.status).label}</span>
                 {c.isLate && <span className="rounded-md bg-red-50 px-2 py-0.5 font-bold text-red-700">En retard</span>}
               </div>
             </div>

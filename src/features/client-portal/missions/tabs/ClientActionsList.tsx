@@ -31,8 +31,8 @@ export function ClientActionsList({
   if (carsPending > 0) {
     actions.push({
       type: 'car',
-      label: `R\u00e9pondre \u00e0 ${carsPending} demande${carsPending > 1 ? 's' : ''} d\u2019action corrective`,
-      sublabel: 'Actions correctives en attente de votre r\u00e9ponse',
+      label: `${carsPending} action${carsPending > 1 ? 's correctives demandent' : ' corrective demande'} votre attention`,
+      sublabel: 'Réponse attendue, preuve à compléter ou action en retard',
     })
   }
   if (interviewsPending > 0) {
@@ -66,7 +66,7 @@ export function ClientActionsList({
     document: 'D\u00e9poser',
     validation: 'Voir',
     interview: 'Voir',
-    car: 'R\u00e9pondre',
+    car: 'Ouvrir',
   }
 
   return (

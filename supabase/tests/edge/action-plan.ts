@@ -10,11 +10,16 @@ const answer = (more: Record<string, unknown> = {}): Call => ({ body: { car_id: 
 const lead: Partial<Persona> = {
   team: true, perms: ['*'], mail: 'ok', row: { name: 'Audit 2026' }, tables: { corrective_action_requests: car, client_mission_access: contact },
 }
-const decide = (action: string, comment?: string): Call => ({ body: { car_id: 'x', action, comment } })
+const decide = (action: string, comment?: string): Call => ({ body: { car_id: 'x', action, comment, seen_at: '2026-12-28T10:00:00Z' } })
 const generate = (more: Record<string, unknown> = {}): Call => ({ body: { mission_id: 'm', ...more } })
 const findings: Partial<Persona> = {
   ...lead, tables: { ...lead.tables, corrective_action_requests: { ...car, finding_id: 'autre' }, assessment_findings: { id: 'f1', assessment_id: 'x', classification: 'minor_nc', description: 'Constat interne', proposed_deadline: '2098-01-01', systemic_group_id: null } },
 }
+
+const file = { path: 'x/x/u/a.pdf', name: 'Procès-verbal.pdf' }
+const prover: Partial<Persona> = { ...client, tables: { corrective_action_requests: { ...car, status: 'in_progress' } }, received: [{ name: 'a.pdf', metadata: { size: 10 } }] }
+const prove = (more: Record<string, unknown> = {}): Call => ({ body: { step: 'submit', car_id: 'x', files: [file], ...more } })
+const prepare = (...names: string[]): Call => ({ body: { step: 'prepare', car_id: 'x', files: names.map((name) => ({ name })) } })
 
 export const ACTION_PLAN: Scenario[] = [
   { fn: 'respond-car', label: 'réponse complète, équipe prévenue', persona: client, call: answer(), want: 'fait', stores: '"user_id":"associe"' },
@@ -40,6 +45,31 @@ export const ACTION_PLAN: Scenario[] = [
   { fn: 'verify-car', label: 'membre de la mission, ni chef ni associé', persona: { ...lead, row: { lead_auditor_id: 'autre', associate_id: 'autre' } }, call: decide('accept'), want: 'refusé' },
   { fn: 'verify-car', label: 'déjà traitée', persona: { ...lead, changed: true }, call: decide('accept'), want: 'conflit' },
   { fn: 'verify-car', label: 'messagerie en panne : décision conservée', persona: { ...lead, mail: 'panne' }, call: decide('accept'), want: 'fait', deletes: 'email_log' },
+  { fn: 'verify-car', label: 'preuve acceptée', persona: lead, call: decide('accept_proof'), want: 'fait', stores: '"p_decision":"proof_accepted"' },
+  { fn: 'verify-car', label: 'preuve insuffisante, contact prévenu sans le constat', persona: lead, call: decide('reject_proof', 'Il manque le serveur B'), want: 'fait', stores: 'Il manque le serveur B', leaves: ['awa@example.test'], stays: ['Constat interne', 'serveur B'] },
+  { fn: 'verify-car', label: 'preuve insuffisante sans motif', persona: lead, call: decide('reject_proof'), want: 'invalide' },
+  { fn: 'verify-car', label: 'clôture sans preuve ni motif', persona: lead, call: decide('close_without_proof', '    '), want: 'invalide' },
+  { fn: 'verify-car', label: 'clôture sans preuve, motif visible du client', persona: lead, call: decide('close_without_proof', 'Vérifié sur place'), want: 'fait', stores: '"action":"action_plan.closed_without_proof"' },
+  { fn: 'submit-car-proof', label: 'preuve enregistrée, équipe prévenue', persona: prover, call: prove(), want: 'fait', stores: '"user_id":"associe"' },
+  { fn: 'submit-car-proof', label: 'taille lue au stockage', persona: prover, call: prove({ files: [{ ...file, size: 999 }] }), want: 'fait', stores: '"size":10' },
+  { fn: 'submit-car-proof', label: 'inscrite dans la piste d’audit', persona: prover, call: prove(), want: 'fait', stores: '"action":"action_plan.proof_submitted"' },
+  { fn: 'submit-car-proof', label: 'droit d’envoi, sans écriture', persona: prover, call: prepare('a.pdf', 'b.png'), want: 'essai' },
+  { fn: 'verify-car', label: 'sans la version lue', persona: lead, call: { body: { car_id: 'x', action: 'accept_proof' } }, want: 'invalide' },
+  { fn: 'submit-car-proof', label: 'nom qui déguise son extension', persona: prover, call: prepare('facture\u202Efdp.xls'), want: 'invalide' },
+  { fn: 'submit-car-proof', label: 'dossier trop plein', persona: { ...prover, received: Array.from({ length: 20 }, (_, i) => ({ name: `${i}.pdf`, created_at: new Date().toISOString(), metadata: { size: 1 } })) }, call: prepare('a.pdf'), want: 'conflit' },
+  { fn: 'submit-car-proof', label: 'fichiers abandonnés retirés', persona: { ...prover, received: [{ name: 'vieux.pdf', created_at: '2020-01-01T00:00:00Z', metadata: { size: 1 } }] }, call: prepare('a.pdf'), want: 'fait', stores: '"prefixes":["x/x/u/vieux.pdf"]' },
+  { fn: 'submit-car-proof', label: 'format non accepté', persona: prover, call: prepare('a.html'), want: 'invalide' },
+  { fn: 'submit-car-proof', label: 'nom qui change de dossier', persona: prover, call: prepare('../a.pdf'), want: 'invalide' },
+  { fn: 'submit-car-proof', label: 'sans fichier', persona: prover, call: prove({ files: [] }), want: 'invalide' },
+  { fn: 'submit-car-proof', label: 'trop de fichiers', persona: prover, call: prepare(...Array.from({ length: 6 }, (_, i) => `${i}.pdf`)), want: 'invalide' },
+  { fn: 'submit-car-proof', label: 'fichier jamais arrivé', persona: { ...prover, received: [] }, call: prove(), want: 'invalide' },
+  { fn: 'submit-car-proof', label: 'fichier vide', persona: { ...prover, received: [{ name: 'a.pdf', metadata: { size: 0 } }] }, call: prove(), want: 'invalide' },
+  { fn: 'submit-car-proof', label: 'fichier d’une autre personne', persona: prover, call: prove({ files: [{ ...file, path: 'x/x/autre/a.pdf' }] }), want: 'invalide' },
+  { fn: 'submit-car-proof', label: 'même fichier deux fois', persona: prover, call: prove({ files: [file, file] }), want: 'invalide' },
+  { fn: 'submit-car-proof', label: 'texte trop long', persona: prover, call: prove({ comment: 'x'.repeat(2001) }), want: 'invalide' },
+  { fn: 'submit-car-proof', label: 'plan pas encore accepté', persona: { ...prover, tables: { corrective_action_requests: { ...car, status: 'client_responded' } } }, call: prove(), want: 'conflit' },
+  { fn: 'submit-car-proof', label: 'déjà envoyée par une autre personne', persona: { ...prover, changed: true }, call: prove(), want: 'conflit' },
+  { fn: 'submit-car-proof', label: 'action saisie par le régulateur, sans mission', persona: { ...prover, tables: { corrective_action_requests: { ...car, mission_id: null } } }, call: prove(), want: 'refusé' },
   { fn: 'generate-action-plan', label: 'contacts prévenus sans le constat', persona: findings, call: generate(), want: 'fait', stores: '"type":"car"', leaves: ['awa@example.test', 'onglet=plan-action'], stays: ['Constat interne'] },
   { fn: 'generate-action-plan', label: 'date limite de réponse enregistrée', persona: findings, call: generate({ response_days: 30 }), want: 'fait', stores: `"response_due_date":"${new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10)}"` },
   { fn: 'generate-action-plan', label: 'délai de réponse hors limites', persona: findings, call: generate({ response_days: 0 }), want: 'invalide' },

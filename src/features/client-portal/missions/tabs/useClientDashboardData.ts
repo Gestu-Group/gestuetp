@@ -1,3 +1,4 @@
+import { needsClient } from '../plan/clientPlan'
 import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '../../../../lib/supabase'
 import type { ClientMissionDetail } from '../useClientMissionDetail'
@@ -172,10 +173,11 @@ async function fetchUpcomingInterviews(missionId: string, headers: Headers, base
 
 async function fetchPendingCARs(missionId: string, headers: Headers, baseUrl: string, signal?: AbortSignal): Promise<number> {
   const res = await fetch(
-    `${baseUrl}/rest/v1/corrective_action_requests?mission_id=eq.${missionId}&status=eq.open&select=id`,
+    `${baseUrl}/rest/v1/corrective_action_requests?mission_id=eq.${missionId}&status=in.(open,in_progress)&select=status,verification_status,deadline,client_target_date`,
     { headers, signal }
   )
   if (!res.ok) return 0
-  const cars = await res.json() as { id: string }[]
-  return cars.length
+  // Réponse REST non typée : colonnes fixées par le select ci-dessus. Même règle que le compteur de l'onglet.
+  const cars = await res.json() as Parameters<typeof needsClient>[0][]
+  return cars.filter(needsClient).length
 }

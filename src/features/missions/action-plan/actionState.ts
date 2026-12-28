@@ -9,9 +9,13 @@ export interface ActionDates {
 
 export const isActionDone = (a: Pick<ActionDates, 'status'>): boolean => a.status === 'verified' || a.status === 'closed'
 
+/** Le plan du client a été accepté, à coup sûr : une action close sans preuve a pu l'être sans plan. */
+const isPlanAccepted = (a: Pick<ActionDates, 'status'>): boolean =>
+  a.status === 'verified' || a.status === 'in_progress' || a.status === 'proof_submitted'
+
 /** Date à tenir. Celle proposée par le client ne compte qu'une fois sa réponse acceptée. */
 export const actionDueDate = (a: ActionDates): string | null =>
-  isActionDone(a) ? a.client_target_date ?? a.deadline : a.deadline ?? a.client_target_date
+  isPlanAccepted(a) ? a.client_target_date ?? a.deadline : a.deadline ?? a.client_target_date
 
 export const todayIso = (): string => new Date().toISOString().slice(0, 10)
 

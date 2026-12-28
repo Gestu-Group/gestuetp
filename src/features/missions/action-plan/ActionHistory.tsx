@@ -1,16 +1,20 @@
 import type { CorrectiveActionEvent } from '../../../types/database.types'
+import { ProofFiles } from './ProofFiles'
 import type { ActionEventsState } from './useActionEvents'
 
-const DECISIONS: Record<Exclude<CorrectiveActionEvent['kind'], 'responded'>, string> = {
-  precision: 'Précision demandée', rejected: 'Réponse non retenue', accepted: 'Réponse acceptée',
+const TITLES: Record<CorrectiveActionEvent['kind'], string> = {
+  responded: 'Réponse du client', precision: 'Précision demandée', rejected: 'Réponse non retenue', accepted: 'Plan accepté',
+  proof_submitted: 'Preuve envoyée par le client', proof_accepted: 'Preuve acceptée, action terminée', proof_rejected: 'Preuve insuffisante',
+  closed_without_proof: 'Action close sans preuve',
 }
+/** Côté client, ses propres envois sont « les vôtres ». */
+const OWN_TITLES: Partial<typeof TITLES> = { responded: 'Votre réponse envoyée', proof_submitted: 'Votre preuve envoyée' }
 
 const formatDate = (iso: string): string => new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })
 
 interface Props {
   createdAt: string
   history: ActionEventsState
-  /** Côté client, une réponse est « la vôtre ». */
   viewer: 'client' | 'team'
 }
 
@@ -35,8 +39,9 @@ export function ActionHistory({ createdAt, history, viewer }: Props): JSX.Elemen
         <ol className="space-y-4">
           {[...history.events].reverse().map((e) => (
             <li key={e.id} className="border-l-2 border-gray-200 pl-3">
-              {line(e.kind === 'responded' ? (viewer === 'client' ? 'Votre réponse envoyée' : 'Réponse du client') : DECISIONS[e.kind], e.created_at, e.author_name)}
+              {line((viewer === 'client' && OWN_TITLES[e.kind]) || TITLES[e.kind], e.created_at, e.author_name)}
               {e.body && <p className="text-[13.5px] text-gray-700 leading-relaxed whitespace-pre-wrap break-words mt-1">{e.body}</p>}
+              <ProofFiles files={e.proofs} />
               {e.target_date && <p className="text-[12.5px] text-gray-600 mt-1">Date proposée : {formatDate(e.target_date)}</p>}
               {e.delay_reason && <p className="text-[12.5px] text-gray-600 whitespace-pre-wrap break-words mt-1">Motif du délai : {e.delay_reason}</p>}
             </li>

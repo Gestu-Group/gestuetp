@@ -31,6 +31,8 @@ export interface Persona {
   duplicates?: string[]
   /** Le résultat n'attend plus le client : une autre personne vient de répondre. */
   changed?: boolean
+  /** Fichiers reçus dans un dossier de stockage, tels que Supabase les liste. */
+  received?: { name: string; created_at?: string; metadata: { size: number } }[]
   /** Contenu du fichier stocké. */
   stored?: string
   /** Réponse de ai-documents quand une autre fonction lui demande un contrôle. */
@@ -108,7 +110,7 @@ function answer(p: Persona, url: URL, body: string): unknown[] | Record<string, 
   if (path.includes('/rpc/create_activity_seal')) {
     return { id: 1, sealed_at: '2026-01-01T02:00:00Z', intact: true, prev_hash: '', seal_hash: 'h', entries: {} }
   }
-  if (/\/rpc\/(decide_client_result|respond_to_action|decide_action)$/.test(path)) return p.changed !== true
+  if (/\/rpc\/(decide_client_result|respond_to_action|decide_action|submit_action_proof)$/.test(path)) return p.changed !== true
   if (path.includes('/rpc/approve_client_results')) return p.changed ? [] : (JSON.parse(body) as { p_ids: string[] }).p_ids.slice(0, 2)
   if (path.includes('/rpc/entitlement_allows')) return true
   if (path.includes('/rpc/ai_usage_gate')) return p.aiGate ?? 'ok'
@@ -162,6 +164,8 @@ function fakeSupabase(p: Persona, writes: string[], stored: string[], sent: stri
       sent.push(`${req.method} ${path} ${body}`)
       return p.mail === 'panne' ? new Response('panne', { status: 500 }) : Response.json({ id: 'message' })
     }
+    if (path.startsWith('/storage/v1/object/list/')) return Response.json(p.received ?? [])
+    if (path.startsWith('/storage/v1/object/upload/sign/')) return Response.json({ url: `${path.slice('/storage/v1'.length)}?token=droit` })
     if (p.docs && path.startsWith('/storage/')) return new Response(p.stored ?? '')
     if (p.scan && path === '/functions/v1/ai-documents') return Response.json(p.scan)
     if (path === '/auth/v1/token') {
@@ -179,7 +183,7 @@ function fakeSupabase(p: Persona, writes: string[], stored: string[], sent: stri
       writes.push(`${req.method} ${path.split('/').pop()}`)
       stored.push(body)
     }
-    if (/\/rpc\/(decide_client_result|respond_to_action|decide_action)$/.test(path)) stored.push(body)
+    if (/\/rpc\/(decide_client_result|respond_to_action|decide_action|submit_action_proof)$/.test(path)) stored.push(body)
     if (path.startsWith('/auth/v1/admin/')) writes.push(`${req.method} ${path}`)
     if (p.broken?.includes(path.split('/').pop() ?? '')) return Response.json({ message: 'panne' }, { status: 500 })
     if (req.method === 'POST' && p.duplicates?.includes(path.split('/').pop() ?? '')) return Response.json({ code: '23505', message: 'doublon' }, { status: 409 })

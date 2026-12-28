@@ -96,7 +96,7 @@ const MISSION_SPECS: MissionSpec[] = [
         risk: 'La capacité de reprise après incident n’est pas démontrée.',
         recommendation: 'Instaurer un test de restauration semestriel avec compte rendu.' },
     ],
-    carStatusPool: ['open', 'client_responded'],
+    carStatusPool: ['open', 'in_progress'],
   },
   {
     namePrefix: 'Audit', status: 'scoping', coverage: 0, allApproved: false,
@@ -238,6 +238,9 @@ async function seedMission(admin: any, missionId: string, frameworkId: string, o
           description: x.f.recommendation ?? x.f.description,
           deadline: isoDate(30),
           status: spec.carStatusPool[idx % spec.carStatusPool.length],
+          // Une action à réaliser a forcément un plan accepté.
+          ...(spec.carStatusPool[idx % spec.carStatusPool.length] === 'in_progress'
+            ? { client_action: x.f.recommendation, client_target_date: isoDate(25), verification_status: 'accepted' } : {}),
           created_by: ownerId,
         }))
         await admin.from('corrective_action_requests').insert(carRows)

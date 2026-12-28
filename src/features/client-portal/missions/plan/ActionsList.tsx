@@ -9,7 +9,8 @@ const FILTERS: FilterDef[] = [{ key: 'classification', label: 'Type', type: 'sel
 
 const VIEWS: { key: PlanView; label: string; empty: string }[] = [
   { key: 'a-repondre', label: 'À répondre', empty: 'Aucune action n\'attend votre réponse.' },
-  { key: 'en-examen', label: 'En cours d\'examen', empty: 'Aucune réponse n\'est en cours d\'examen.' },
+  { key: 'a-realiser', label: 'À réaliser', empty: 'Aucune action n\'est à réaliser. Une action arrive ici quand l\'équipe d\'audit a accepté votre plan.' },
+  { key: 'en-examen', label: 'En cours d\'examen', empty: 'Aucun envoi n\'est en cours d\'examen.' },
   { key: 'terminees', label: 'Terminées', empty: 'Aucune action n\'est encore terminée.' },
 ]
 

@@ -67,7 +67,7 @@ export function RegulDashboard(): JSX.Element {
         <Kpi icon={<Gavel size={18} />} value={posture.openMeasures} label="Mesures ouvertes" to="/constats?vue=parc"
           info="Actes gradués (mesures) émis par l'autorité dont le traitement n'est pas encore clos." />
         <Kpi icon={<Clock size={18} />} value={posture.overdue} label="Plans d'action en retard" tone={posture.overdue > 0 ? 'text-red-600' : 'text-forest-700'} to="/assujettis?retard=1"
-          info="Éléments du plan d'action (demandes d'action correctives) dont l'échéance (date cible de l'assujetti, sinon échéance fixée) est dépassée, tous assujettis confondus." />
+          info="Éléments du plan d'action (demandes d'action correctives) dont l'échéance (échéance fixée, ou date de l'assujetti une fois son plan accepté) est dépassée, tous assujettis confondus." />
       </div>
 
       <div className="grid gap-5 lg:grid-cols-2">

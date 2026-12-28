@@ -4,7 +4,16 @@ import { readInvokeError } from '../../../lib/edgeError'
 import { useToast } from '../../../hooks/useToast'
 import type { CorrectiveActionRequest } from '../../../types/database.types'
 
-export type VerifyAction = 'accept' | 'reject' | 'request_precision'
+export type VerifyAction = 'accept' | 'reject' | 'request_precision' | 'accept_proof' | 'reject_proof' | 'close_without_proof'
+
+const DONE: Record<VerifyAction, string> = {
+  accept: 'Plan accepté : le client peut réaliser l\'action',
+  reject: 'Réponse rejetée',
+  request_precision: 'Précision demandée au client',
+  accept_proof: 'Preuve acceptée, action terminée',
+  reject_proof: 'Autre preuve demandée au client',
+  close_without_proof: 'Action close sans preuve',
+}
 
 interface UseCARVerificationResult {
   busy: boolean
@@ -26,12 +35,7 @@ export function useCARVerification(onSuccess: () => void | Promise<void>): UseCA
         toast.error('Vérification impossible', msg)
         return false
       }
-      const labels: Record<VerifyAction, string> = {
-        accept: 'Action corrective acceptée et clôturée',
-        reject: 'Action rejetée',
-        request_precision: 'Précision demandée au client',
-      }
-      toast.success(labels[action])
+      toast.success(DONE[action])
       await onSuccess()
       return true
     } catch (err) {

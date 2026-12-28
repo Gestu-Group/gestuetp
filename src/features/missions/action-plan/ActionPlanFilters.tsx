@@ -1,10 +1,12 @@
 import { FilterBar } from '../../../components/filters/FilterBar'
 import type { FilterDef, FiltersState, FilterOption } from '../../../components/filters/useFilters'
 import { isActionLate } from './actionState'
+import { ACTION_STATUSES } from './actionStatus'
+import type { CARStatus } from '../../../types/database.types'
 import { getEffectiveClassification, type ActionPlanCAR } from '../../reports/generateActionPlanXLSX'
 
 export interface ActionPlanFilterState {
-  status: 'all' | 'open' | 'client_responded' | 'verified' | 'closed' | 'overdue'
+  status: 'all' | CARStatus | 'overdue'
   classification: 'all' | 'major_nc' | 'minor_nc' | 'observation'
   search: string
 }
@@ -15,8 +17,7 @@ interface ActionPlanFiltersProps {
 }
 
 const STATUS_OPTIONS: FilterOption[] = [
-  { value: 'open', label: 'Ouvertes' }, { value: 'client_responded', label: 'À vérifier' },
-  { value: 'verified', label: 'Vérifiées' }, { value: 'closed', label: 'Clôturées' }, { value: 'overdue', label: 'En retard' },
+  ...ACTION_STATUSES.map(({ value, label }) => ({ value, label })), { value: 'overdue', label: 'En retard' },
 ]
 const CLASS_OPTIONS: FilterOption[] = [
   { value: 'major_nc', label: 'NC majeures' }, { value: 'minor_nc', label: 'NC mineures' }, { value: 'observation', label: 'Observations' },
