@@ -113,6 +113,11 @@ export function getMissionPhases(mission: MissionEngineInput): MissionPhase[] {
   return disabled.length === 0 ? base : base.filter((p) => !disabled.includes(p.key))
 }
 
+/** Le client se prononce-t-il sur les résultats de cette mission ? */
+export function hasClientReviewPhase(mission: MissionEngineInput): boolean {
+  return getMissionPhases(mission).some((p) => p.key === 'client_review')
+}
+
 export interface MissionBoardColumn {
   key: string
   statuses: MissionStatus[]
