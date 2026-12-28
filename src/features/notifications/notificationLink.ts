@@ -1,10 +1,35 @@
-// Résout le lien d'une notification selon l'édition courante. Le détail de mission
-// est routé sur /controles/:id en édition Regul (capacité supervision) et sur
-// /missions/:id en édition Comply (cf. App.tsx + moduleRegistry). Les notifications
-// sont créées côté serveur avec le lien canonique /missions/:id ; on le réécrit ici.
-export function resolveNotificationLink(link: string, isSupervision: boolean): string {
-  if (isSupervision && link.startsWith('/missions/')) {
-    return '/controles/' + link.slice('/missions/'.length)
+import type { Notification } from '../../types/database.types'
+import type { MissionTab } from '../missions/missionTab'
+import { CLIENT_TAB_SLUGS } from '../client-portal/client-constants'
+
+type NotificationTarget = Pick<Notification, 'type' | 'link' | 'metadata'>
+
+const TEAM_TABS: Partial<Record<Notification['type'], MissionTab>> = {
+  submission: 'fieldwork', approval: 'fieldwork', rejection: 'fieldwork',
+  client_response: 'client_review', mission_closure: 'closure',
+}
+
+const CLIENT_TABS: Partial<Record<Notification['type'], string>> = {
+  client_review: CLIENT_TAB_SLUGS.results, car: CLIENT_TAB_SLUGS.action_plan, invitation: CLIENT_TAB_SLUGS.exchanges,
+}
+
+/**
+ * Adresse ouverte par une notification : l'onglet et le contrôle concernés, pas seulement la mission.
+ * Le serveur enregistre le lien de la mission ; le type et les métadonnées donnent l'action, y compris
+ * pour les notifications déjà reçues. Un lien qui précise déjà sa cible est gardé tel quel.
+ * Le détail d'une mission est sur /controles/:id en édition Regul (capacité supervision), sur /missions/:id sinon.
+ */
+export function resolveNotificationLink({ type, link, metadata }: NotificationTarget, isSupervision: boolean): string | null {
+  if (!link) return null
+  const precise = link.includes('?')
+  if (link.startsWith('/client/missions/')) {
+    const tab = CLIENT_TABS[type]
+    return tab && !precise ? `${link}?onglet=${tab}` : link
   }
-  return link
+  if (!link.startsWith('/missions/')) return link
+  const base = isSupervision ? '/controles/' + link.slice('/missions/'.length) : link
+  const tab = TEAM_TABS[type]
+  if (!tab || precise) return base
+  const assessment = metadata?.assessment_id
+  return `${base}?tab=${tab}${typeof assessment === 'string' ? `&assessment=${assessment}` : ''}`
 }

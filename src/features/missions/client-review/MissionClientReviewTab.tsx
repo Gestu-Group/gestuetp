@@ -7,7 +7,7 @@ import type { MissionDetail } from '../useMissionDetail'
 
 interface MissionClientReviewTabProps {
   mission: MissionDetail
-  onOpenControl: (controlId: string) => void
+  onOpenControl: (assessmentId: string) => void
 }
 
 /** Validation client (moteur audit) : contestations à traiter, suivi de l'envoi + décisions client, puis

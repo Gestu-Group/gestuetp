@@ -230,7 +230,7 @@ Deno.serve(async (req) => {
     // Résultat contesté puis corrigé : il attend de nouveau le client.
     if (withClient && newStatus === 'in_review') {
       try {
-        await informClientApprovers(supabaseAdmin, mission, await findClientApprovers(supabaseAdmin, mission), { kind: 'returned' })
+        await informClientApprovers(supabaseAdmin, mission, await findClientApprovers(supabaseAdmin, mission), { kind: 'returned', assessmentId: assessment_id })
       } catch (err) {
         console.error('review-assessment approvers:', err instanceof Error ? err.message : err)
       }

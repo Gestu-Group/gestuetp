@@ -5,6 +5,7 @@ import { Breadcrumb } from './Breadcrumb'
 import { BellIcon } from '../icons/NavIcons'
 import { Badge } from '../ui/Badge'
 import { useNotifications } from '../../features/notifications/useNotifications'
+import type { Notification } from '../../types/database.types'
 import { resolveNotificationLink } from '../../features/notifications/notificationLink'
 import { useEdition } from '../../features/edition/EditionContext'
 import type { NotificationType } from '../../types/database.types'
@@ -21,6 +22,11 @@ const typeConfig: Record<NotificationType, { label: string; variant: 'forest' | 
   mission_closure: { label: 'Cl\u00f4ture', variant: 'green' },
   invitation: { label: 'Invitation', variant: 'forest' },
   support: { label: 'Support', variant: 'gold' },
+  client_review: { label: 'Résultats à valider', variant: 'gold' },
+  mission_assigned: { label: 'Affectation', variant: 'forest' },
+  car: { label: 'Action corrective', variant: 'gold' },
+  admin_view: { label: 'Consultation', variant: 'gray' },
+  review_due: { label: 'Revue à venir', variant: 'gold' },
 }
 
 function timeAgo(dateStr: string): string {
@@ -55,10 +61,11 @@ export function TopBar({ onMenuToggle }: TopBarProps) {
     return () => document.removeEventListener('mousedown', handler)
   }, [panelOpen])
 
-  const handleClick = async (id: string, link: string | null, isRead: boolean) => {
-    if (!isRead) await markAsRead(id)
+  const handleClick = async (n: Notification) => {
+    if (!n.is_read) await markAsRead(n.id)
     setPanelOpen(false)
-    if (link) navigate(resolveNotificationLink(link, hasCapability('supervision')))
+    const link = resolveNotificationLink(n, hasCapability('supervision'))
+    if (link) navigate(link)
   }
 
   return (
@@ -116,7 +123,7 @@ export function TopBar({ onMenuToggle }: TopBarProps) {
                   return (
                     <button
                       key={n.id}
-                      onClick={() => handleClick(n.id, n.link, n.is_read)}
+                      onClick={() => handleClick(n)}
                       className={`flex w-full items-start gap-3 px-4 py-3 text-left border-b border-gray-50 last:border-b-0 transition-colors ${
                         n.is_read ? 'hover:bg-gray-50' : 'bg-forest-50/40 hover:bg-forest-50'
                       }`}
