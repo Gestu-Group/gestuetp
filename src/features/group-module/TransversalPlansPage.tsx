@@ -5,13 +5,7 @@ import { LoadingSpinner } from '../../components/ui/LoadingSpinner'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { ActionPlanFilters, applyFilters, type ActionPlanFilterState } from '../missions/action-plan/ActionPlanFilters'
 import { actionDueDate, isActionLate } from '../missions/action-plan/actionState'
-
-const STATUS_BADGES: Record<string, { label: string; color: string }> = {
-  open: { label: 'Ouverte', color: 'text-amber-700 bg-amber-50' },
-  client_responded: { label: 'À vérifier', color: 'text-blue-700 bg-blue-50' },
-  verified: { label: 'Vérifiée', color: 'text-green-700 bg-green-50' },
-  closed: { label: 'Clôturée', color: 'text-gray-500 bg-gray-100' },
-}
+import { actionStatus } from '../missions/action-plan/actionStatus'
 
 const CLASS_BADGES: Record<string, { label: string; color: string }> = {
   major_nc: { label: 'NC Maj.', color: 'text-red-700 bg-red-50' },
@@ -25,7 +19,7 @@ function formatShortDate(d: string | null): string {
 }
 
 export function TransversalPlansPage(): JSX.Element {
-  const { cars, loading, totalOpen, totalToVerify, totalOverdue, totalClosed } = useTransversalPlans()
+  const { cars, loading, totalOpen, totalToVerify, totalInProgress, totalOverdue, totalClosed } = useTransversalPlans()
   const [filters, setFilters] = useState<ActionPlanFilterState>({ status: 'all', classification: 'all', search: '' })
 
   const filtered = useMemo(() => applyFilters(cars, filters), [cars, filters])
@@ -56,11 +50,12 @@ export function TransversalPlansPage(): JSX.Element {
         </p>
       </div>
 
-      <div className="grid grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
         <KPI label="Ouvertes" value={totalOpen} color="text-amber-700" bg="bg-amber-50 border-amber-200" />
-        <KPI label="À vérifier" value={totalToVerify} color="text-blue-700" bg="bg-blue-50 border-blue-200" />
+        <KPI label="À traiter" value={totalToVerify} color="text-blue-700" bg="bg-blue-50 border-blue-200" />
+        <KPI label="À réaliser" value={totalInProgress} color="text-amber-700" bg="bg-amber-50 border-amber-200" />
         <KPI label="En retard" value={totalOverdue} color="text-red-700" bg="bg-red-50 border-red-300" />
-        <KPI label="Clôturées" value={totalClosed} color="text-green-700" bg="bg-green-50 border-green-200" />
+        <KPI label="Terminées" value={totalClosed} color="text-green-700" bg="bg-green-50 border-green-200" />
       </div>
 
       <ActionPlanFilters state={filters} onChange={setFilters} />
@@ -84,7 +79,7 @@ export function TransversalPlansPage(): JSX.Element {
             <tbody className="divide-y divide-gray-100 text-[13px]">
               {filtered.map((c) => {
                 const cls = CLASS_BADGES[c.finding_classification] ?? { label: c.finding_classification, color: 'text-gray-500 bg-gray-50' }
-                const st = STATUS_BADGES[c.status] ?? STATUS_BADGES.open
+                const st = actionStatus(c.status)
                 const overdue = isActionLate(c)
                 const due = actionDueDate(c)
                 return (

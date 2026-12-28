@@ -2,33 +2,25 @@ import { useEffect, useRef } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { ActionHistory } from '../../../missions/action-plan/ActionHistory'
 import { useActionEvents } from '../../../missions/action-plan/useActionEvents'
+import { actionDueDate, isActionLate } from '../../../missions/action-plan/actionState'
 import type { ActionPlanCAR } from '../../../reports/generateActionPlanXLSX'
 import { formatDate } from '../results/clientResults'
+import { Details, TeamMessage } from './ActionSections'
 import { AnswerForm } from './AnswerForm'
 import { actionTitle, classificationLabel, isAnswerLate, isSentBack, viewOf } from './clientPlan'
+import { ProofForm } from './ProofForm'
 import type { PlanContact } from './useClientPlan'
 
-function Details({ title, items }: { title: string; items: { label: string; text: string | null | undefined }[] }): JSX.Element {
-  return (
-    <section className="bg-white border border-gray-200 rounded-xl p-5">
-      <h3 className="text-[14px] font-bold text-gray-900 mb-3">{title}</h3>
-      <dl className="space-y-3">
-        {items.filter((i) => i.text).map((i) => (
-          <div key={i.label}>
-            <dt className="text-[12.5px] font-semibold text-gray-600">{i.label}</dt>
-            <dd className="text-[14px] text-gray-900 leading-relaxed whitespace-pre-wrap break-words">{i.text}</dd>
-          </div>
-        ))}
-      </dl>
-    </section>
-  )
+const ROLE = 'Une personne Contributeur ou Approbateur s\'en charge pour votre organisation.'
+/** Ce que lit une personne qui n'a rien à envoyer à cette étape. */
+const SIDE: Record<ActionPlanCAR['status'], { title: string; text: string }> = {
+  open: { title: 'En attente de réponse', text: ROLE },
+  client_responded: { title: 'Votre réponse est en cours d\'examen', text: 'Vous n\'avez rien à faire. Vous serez prévenu dès que l\'équipe d\'audit l\'aura acceptée ou aura demandé une précision.' },
+  in_progress: { title: 'Action à réaliser', text: ROLE },
+  proof_submitted: { title: 'Votre preuve est en cours de vérification', text: 'Vous n\'avez rien à faire. Vous serez prévenu dès que l\'équipe d\'audit l\'aura vérifiée.' },
+  verified: { title: 'Action terminée', text: 'Vous n\'avez plus rien à envoyer ici.' },
+  closed: { title: 'Action terminée', text: 'Vous n\'avez plus rien à envoyer ici.' },
 }
-
-const SIDE = {
-  'en-examen': { title: 'Votre réponse est en cours d\'examen', text: 'Vous n\'avez rien à faire. Vous serez prévenu dès que l\'équipe d\'audit l\'aura acceptée ou aura demandé une précision.' },
-  terminees: { title: 'Action terminée', text: 'L\'équipe d\'audit a accepté votre réponse. Vous n\'avez plus rien à envoyer ici.' },
-  'a-repondre': { title: 'En attente de réponse', text: 'Une personne Contributeur ou Approbateur répond pour votre organisation.' },
-} as const
 
 interface Props {
   car: ActionPlanCAR
@@ -44,6 +36,8 @@ export function ActionExam({ car, contacts, canContribute, onBack, onSent }: Pro
   const history = useActionEvents(car.id, car.updated_at)
   const view = viewOf(car)
   const back = isSentBack(car)
+  const canProve = view === 'a-realiser' && canContribute
+  const due = actionDueDate(car)
   const canAnswer = view === 'a-repondre' && canContribute
   const date = (iso: string | null): string | null => iso && formatDate(iso)
   const responsible = contacts.find((c) => c.id === car.client_responsible_id)
@@ -62,23 +56,22 @@ export function ActionExam({ car, contacts, canContribute, onBack, onSent }: Pro
             {isAnswerLate(car) ? 'En retard : réponse attendue' : 'Réponse attendue'} le {formatDate(car.response_due_date)}
           </p>
         )}
+        {view === 'a-realiser' && due && (
+          <p className={`text-[13px] mt-1 ${isActionLate(car) ? 'font-semibold text-[#A93226]' : 'text-gray-600'}`}>
+            {isActionLate(car) ? 'En retard : à terminer' : 'À terminer'} avant le {formatDate(due)}
+          </p>
+        )}
       </header>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
         <div className="space-y-4 min-w-0">
-          {back && (
-            <section className="bg-gold-50 border border-gold-500 rounded-xl p-5">
-              <h3 className="text-[14px] font-bold text-gray-900">{car.verification_status === 'rejected' ? 'Votre réponse n\'a pas été retenue' : 'L\'équipe d\'audit demande une précision'}</h3>
-              <p className="text-[14px] text-gray-900 leading-relaxed whitespace-pre-wrap break-words mt-1">{car.verification_comment}</p>
-              {car.verified_at && <p className="text-[12.5px] text-gray-700 mt-2">Le {formatDate(car.verified_at)}</p>}
-            </section>
-          )}
+          <TeamMessage car={car} />
           <Details title="Ce que demande l'équipe d'audit" items={[
             { label: 'Recommandation', text: car.finding?.recommendation }, { label: 'Constat', text: car.description },
             { label: 'Risque', text: car.finding?.risk }, { label: 'Échéance demandée', text: date(car.deadline) },
           ]} />
           {!canAnswer && car.client_action && (
-            <Details title="Votre réponse" items={[
+            <Details title={view === 'a-repondre' || car.status === 'client_responded' ? 'Votre réponse' : 'Votre plan'} items={[
               { label: 'Action', text: car.client_action }, { label: 'Date prévue', text: date(car.client_target_date) },
               { label: 'Motif du délai', text: car.client_delay_reason }, { label: 'Responsable', text: responsible && (responsible.contact_name ?? responsible.email) },
               { label: 'Cause', text: car.client_root_cause },
@@ -87,10 +80,11 @@ export function ActionExam({ car, contacts, canContribute, onBack, onSent }: Pro
         </div>
         <div className="space-y-4 min-w-0">
           <section className="bg-white border border-gray-200 rounded-xl p-5">
-            <h3 className="text-[14px] font-bold text-gray-900">{canAnswer ? (back ? 'Compléter votre réponse' : 'Votre réponse') : SIDE[view].title}</h3>
+            <h3 className="text-[14px] font-bold text-gray-900">{canAnswer ? (back ? 'Compléter votre réponse' : 'Votre réponse') : canProve ? 'L\'action est terminée ?' : SIDE[car.status].title}</h3>
             <p className="text-[13.5px] text-gray-600 leading-relaxed mb-4 mt-0.5">
-              {!canAnswer ? SIDE[view].text : back ? 'Votre dernière réponse est reprise ci-dessous. Complétez-la, puis renvoyez-la.' : 'Elle part directement à l\'équipe d\'audit.'}
+              {canProve ? 'Envoyez au moins une preuve. L\'équipe d\'audit vérifiera avant de clore l\'action.' : !canAnswer ? SIDE[car.status].text : back ? 'Votre dernière réponse est reprise ci-dessous. Complétez-la, puis renvoyez-la.' : 'Elle part directement à l\'équipe d\'audit.'}
             </p>
+            {canProve && <ProofForm key={car.id} carId={car.id} onSent={onSent} onCancel={onBack} />}
             {canAnswer && <AnswerForm key={car.id} car={car} contacts={contacts} onSent={onSent} onCancel={onBack} />}
           </section>
           <ActionHistory createdAt={car.created_at} history={history} viewer="client" />

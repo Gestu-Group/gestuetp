@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '../../../lib/supabase'
-import type { CorrectiveActionEvent } from '../../../types/database.types'
+import type { CorrectiveActionEvent, CorrectiveActionProof } from '../../../types/database.types'
+
+export type ActionEvent = CorrectiveActionEvent & { proofs: CorrectiveActionProof[] }
 
 export interface ActionEventsState {
-  events: CorrectiveActionEvent[]
+  events: ActionEvent[]
   loading: boolean
   error: boolean
   retry: () => void
@@ -11,7 +13,7 @@ export interface ActionEventsState {
 
 /** Échanges d'une action, du plus ancien au plus récent. `version` change quand l'action est modifiée. */
 export function useActionEvents(actionId: string | undefined, version: string | undefined): ActionEventsState {
-  const [events, setEvents] = useState<CorrectiveActionEvent[]>([])
+  const [events, setEvents] = useState<ActionEvent[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
   const [attempt, setAttempt] = useState(0)
@@ -23,8 +25,8 @@ export function useActionEvents(actionId: string | undefined, version: string | 
     const ac = new AbortController()
     setLoading(true)
     void (async (): Promise<void> => {
-      const { data, error: failure } = await supabase.from('corrective_action_events').select('*')
-        .eq('action_id', actionId).order('created_at').abortSignal(ac.signal).returns<CorrectiveActionEvent[]>()
+      const { data, error: failure } = await supabase.from('corrective_action_events').select('*, proofs:corrective_action_proofs(*)')
+        .eq('action_id', actionId).order('created_at').abortSignal(ac.signal).returns<ActionEvent[]>()
       if (ac.signal.aborted) return
       if (failure) console.error('useActionEvents:', failure.message)
       setEvents(data ?? [])

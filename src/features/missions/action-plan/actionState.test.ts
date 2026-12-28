@@ -11,7 +11,9 @@ describe('échéance d’une action corrective', () => {
     const proposed = { ...action, client_target_date: '2027-06-30' }
     expect(actionDueDate({ ...proposed, status: 'client_responded' })).toBe('2026-12-31')
     expect(isActionLate({ ...proposed, status: 'client_responded' })).toBe(true)
-    expect(actionDueDate({ ...proposed, status: 'verified' })).toBe('2027-06-30')
+    for (const status of ['in_progress', 'proof_submitted', 'verified']) expect(actionDueDate({ ...proposed, status })).toBe('2027-06-30')
+    expect(isActionLate({ ...proposed, status: 'in_progress' })).toBe(false)
+    expect(isActionLate({ ...action, status: 'proof_submitted' })).toBe(true)
   })
   it('ne compte pas une action terminée, ni le jour même', () => {
     expect(isActionLate({ ...action, status: 'verified' })).toBe(false)

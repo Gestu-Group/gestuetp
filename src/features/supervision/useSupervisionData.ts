@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback } from 'react'
+import { PENDING_ACTION_STATUSES } from '../missions/action-plan/actionStatus'
 import { supabase } from '../../lib/supabase'
 import { fetchAllRows } from '../../lib/fetchAllRows'
 import { useAuth } from '../../hooks/useAuth'
@@ -208,7 +209,7 @@ export function useSupervisionData(frameworkId: string, mode: SupervisionMode = 
         .select('id, mission_id, finding_classification, status')
         .in('mission_id', missionIds)
         .eq('finding_classification', 'major_nc')
-        .in('status', ['open', 'client_responded'])
+        .in('status', PENDING_ACTION_STATUSES)
       const { data: carDataRaw } = await (signal ? carQuery.abortSignal(signal) : carQuery)
       if (signal?.aborted) return
       const carData = (carDataRaw ?? []) as unknown as CarRow[]

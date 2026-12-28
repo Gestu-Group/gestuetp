@@ -15,8 +15,8 @@ export const MAX_TEXT = 2000
 
 export type ActionMessage =
   | { kind: 'created'; count: number }
-  | { kind: 'precision' | 'rejected'; actionId: string; code: string; comment: string }
-  | { kind: 'accepted'; actionId: string; code: string }
+  | { kind: 'precision' | 'rejected' | 'proof_rejected' | 'closed_without_proof'; actionId: string; code: string; comment: string }
+  | { kind: 'accepted' | 'proof_accepted'; actionId: string; code: string }
 
 /** Nom enregistré avec chaque échange. */
 export function personName(p: { first_name: string | null; last_name: string | null } | null): string | null {
@@ -47,8 +47,23 @@ function wording(message: ActionMessage): { title: string; body: string; intro: 
       }
     case 'accepted':
       return {
-        title: `Réponse acceptée : ${message.code}`, body: "L'équipe d'audit a accepté votre réponse.",
-        intro: "l'équipe d'audit a accepté une de vos réponses au plan d'action.",
+        title: `Action à réaliser : ${message.code}`, body: "L'équipe d'audit a accepté votre réponse. Réalisez l'action, puis envoyez la preuve.",
+        intro: "l'équipe d'audit a accepté une de vos réponses au plan d'action. Réalisez l'action, puis envoyez la preuve.",
+      }
+    case 'proof_rejected':
+      return {
+        title: `Preuve à compléter : ${message.code}`, body: message.comment,
+        intro: "l'équipe d'audit demande une autre preuve pour une action corrective. Lisez son message, puis envoyez-la.",
+      }
+    case 'proof_accepted':
+      return {
+        title: `Action terminée : ${message.code}`, body: "L'équipe d'audit a vérifié votre preuve.",
+        intro: "l'équipe d'audit a vérifié votre preuve. Une action corrective est terminée.",
+      }
+    case 'closed_without_proof':
+      return {
+        title: `Action close par l'équipe d'audit : ${message.code}`, body: message.comment,
+        intro: "l'équipe d'audit a clos une action corrective sans demander de preuve. Son motif est indiqué dans le plan d'action.",
       }
   }
 }

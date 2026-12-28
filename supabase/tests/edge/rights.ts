@@ -123,6 +123,7 @@ export const RULES: Record<string, Rule> = {
   'send-to-client-review': right({ mission_id: 'm' }, { setup: { row: { kind: 'audit' } } }),
   'set-review-cadence': right({ organization_id: 'ent', framework_id: 'f' }),
   'submit-assessment': right(),
+  'submit-car-proof': { ...portal({ step: 'submit', car_id: 'c', files: [{ path: 'x/x/u/a.pdf', name: 'a.pdf' }] }), setup: { tables: { corrective_action_requests: { status: 'in_progress' } }, received: [{ name: 'a.pdf', metadata: { size: 10 } }] } },
   'submit-assessments-bulk': { access: 'user', insider: 'refused', client: 'refused', itemized: true, call: { body: { assessment_ids: ['a'] } } },
   'update-cabinet-settings': right({}, OWN),
   'update-client': right(),

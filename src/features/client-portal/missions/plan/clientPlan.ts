@@ -1,26 +1,36 @@
 import { getEffectiveClassification, type ActionPlanCAR } from '../../../reports/generateActionPlanXLSX'
-import { actionDueDate, isActionDone, todayIso } from '../../../missions/action-plan/actionState'
+import { awaitsTeam } from '../../../missions/action-plan/actionStatus'
+import { actionDueDate, isActionDone, isActionLate, todayIso } from '../../../missions/action-plan/actionState'
 
 /** Où en est une action pour le client. */
-export type PlanView = 'a-repondre' | 'en-examen' | 'terminees'
-export const PLAN_VIEWS: readonly PlanView[] = ['a-repondre', 'en-examen', 'terminees']
+export type PlanView = 'a-repondre' | 'a-realiser' | 'en-examen' | 'terminees'
+export const PLAN_VIEWS: readonly PlanView[] = ['a-repondre', 'a-realiser', 'en-examen', 'terminees']
 export const parsePlanView = (v: string | null): PlanView | undefined => PLAN_VIEWS.find((x) => x === v)
 
 export function viewOf(car: Pick<ActionPlanCAR, 'status'>): PlanView {
   if (isActionDone(car)) return 'terminees'
-  return car.status === 'client_responded' ? 'en-examen' : 'a-repondre'
+  if (car.status === 'in_progress') return 'a-realiser'
+  return awaitsTeam(car) ? 'en-examen' : 'a-repondre'
 }
 
 /** L'équipe d'audit a renvoyé l'action : précision demandée, ou réponse non retenue. */
 export const isSentBack = (car: Pick<ActionPlanCAR, 'status' | 'verified_at' | 'verification_status'>): boolean =>
   car.status === 'open' && car.verified_at !== null && car.verification_status !== 'accepted'
 
+/** Plan accepté, mais la dernière preuve ne suffit pas. */
+export const isProofBack = (car: Pick<ActionPlanCAR, 'status' | 'verification_status'>): boolean =>
+  car.status === 'in_progress' && car.verification_status === 'rejected'
+
+/** Le client a quelque chose à faire maintenant : répondre, compléter une preuve ou rattraper un retard. */
+export const needsClient = (car: ActionPlanCAR): boolean =>
+  viewOf(car) === 'a-repondre' || isProofBack(car) || (viewOf(car) === 'a-realiser' && isActionLate(car))
+
 export const isAnswerLate = (car: Pick<ActionPlanCAR, 'status' | 'response_due_date'>): boolean =>
   viewOf(car) === 'a-repondre' && car.response_due_date !== null && car.response_due_date < todayIso()
 
 export function countPlan(cars: ActionPlanCAR[]): Record<PlanView, number> & { total: number; late: number } {
   const n = (view: PlanView): number => cars.filter((c) => viewOf(c) === view).length
-  return { 'a-repondre': n('a-repondre'), 'en-examen': n('en-examen'), terminees: n('terminees'), total: cars.length, late: cars.filter(isAnswerLate).length }
+  return { 'a-repondre': n('a-repondre'), 'a-realiser': n('a-realiser'), 'en-examen': n('en-examen'), terminees: n('terminees'), total: cars.length, late: cars.filter(isAnswerLate).length }
 }
 
 /** La plus urgente en premier : date limite de réponse, puis échéance de l'action. */

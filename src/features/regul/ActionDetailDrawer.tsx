@@ -1,11 +1,11 @@
 import { X, ArrowUpCircle, CheckCircle2, RotateCcw, ExternalLink } from 'lucide-react'
 import { actionLabel, useManualAction, type TrackedAction } from './useActionTracking'
 import { actionDueDate, isActionLate } from '../missions/action-plan/actionState'
+import { actionStatus } from '../missions/action-plan/actionStatus'
 import { useToast } from '../../hooks/useToast'
 import { useCabinetPermissions } from '../../hooks/useCabinetPermissions'
 
 const CLASS_LABEL: Record<string, string> = { major_nc: 'NC majeure', minor_nc: 'NC mineure', observation: 'Observation' }
-const STATUS_LABEL: Record<string, string> = { open: 'Ouverte', client_responded: 'À vérifier', verified: 'Vérifiée', closed: 'Clôturée' }
 const fmt = (d: string | null): string => (d ? new Date(d).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric' }) : '-')
 
 interface Props {
@@ -60,7 +60,7 @@ export function ActionDetailDrawer({ action: a, onEscalate, onOpenMission, onCha
             <Meta label="Assujetti" value={a.entity_name} />
             {a.mission_name && <Meta label="Mission" value={a.mission_name} />}
             <Meta label="Gravité" value={CLASS_LABEL[a.finding_classification] ?? a.finding_classification} />
-            <Meta label="Statut" value={STATUS_LABEL[a.status] ?? a.status} />
+            <Meta label="Statut" value={actionStatus(a.status).label} />
             <Meta label="Échéance" value={fmt(actionDueDate(a))} />
           </div>
         </div>

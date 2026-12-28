@@ -1,18 +1,13 @@
 import { ClipboardList, ExternalLink, CheckCircle2, RotateCcw, ArrowUpCircle } from 'lucide-react'
 import { actionLabel, useManualAction, type TrackedAction } from './useActionTracking'
 import { actionDueDate, isActionLate } from '../missions/action-plan/actionState'
+import { actionStatus } from '../missions/action-plan/actionStatus'
 import { useToast } from '../../hooks/useToast'
 
 const CLASS_BADGE: Record<string, { label: string; color: string }> = {
   major_nc: { label: 'NC Maj.', color: 'text-red-700 bg-red-50' },
   minor_nc: { label: 'NC Min.', color: 'text-orange-700 bg-orange-50' },
   observation: { label: 'Obs.', color: 'text-blue-700 bg-blue-50' },
-}
-const STATUS_BADGE: Record<string, { label: string; color: string }> = {
-  open: { label: 'Ouverte', color: 'text-amber-700 bg-amber-50' },
-  client_responded: { label: 'À vérifier', color: 'text-blue-700 bg-blue-50' },
-  verified: { label: 'Vérifiée', color: 'text-green-700 bg-green-50' },
-  closed: { label: 'Clôturée', color: 'text-gray-500 bg-gray-100' },
 }
 const fmtDate = (d: string | null): string =>
   d ? new Date(d).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', year: '2-digit' }) : '-'
@@ -31,7 +26,7 @@ export function ActionTrackingRow({ action: a, canIssueMeasures, canHandleIncide
   const toast = useToast()
   const { busy, setStatus } = useManualAction()
   const cls = CLASS_BADGE[a.finding_classification]
-  const st = STATUS_BADGE[a.status]
+  const st = actionStatus(a.status)
   const overdue = isActionLate(a)
   const isManual = a.source === 'manual'
 
@@ -48,7 +43,7 @@ export function ActionTrackingRow({ action: a, canIssueMeasures, canHandleIncide
         <div className="flex items-center gap-2 flex-wrap">
           <span className="font-semibold text-gray-900 text-[13px]">{a.code}</span>
           {cls && <span className={`text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded ${cls.color}`}>{cls.label}</span>}
-          {st && <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${st.color}`}>{st.label}</span>}
+          <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${st.color}`}>{st.label}</span>
           <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${isManual ? 'bg-violet-50 text-violet-700' : 'bg-forest-50 text-forest-700'}`}>
             {isManual ? 'Manuel' : 'Mission'}
           </span>

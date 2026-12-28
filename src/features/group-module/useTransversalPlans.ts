@@ -4,6 +4,7 @@ import { fetchDirectChildOrgIds } from './hierarchyGraph'
 import { useAuth } from '../../hooks/useAuth'
 import type { CorrectiveActionRequest } from '../../types/database.types'
 import { isActionDone, isActionLate } from '../missions/action-plan/actionState'
+import { awaitsTeam } from '../missions/action-plan/actionStatus'
 
 export interface TransversalCAR extends CorrectiveActionRequest {
   subsidiary_id: string | null
@@ -17,6 +18,7 @@ interface UseTransversalPlansResult {
   loading: boolean
   totalOpen: number
   totalToVerify: number
+  totalInProgress: number
   totalOverdue: number
   totalClosed: number
 }
@@ -109,9 +111,10 @@ export function useTransversalPlans(): UseTransversalPlansResult {
   }, [profile?.organization_id])
 
   const totalOpen = cars.filter((c) => c.status === 'open').length
-  const totalToVerify = cars.filter((c) => c.status === 'client_responded').length
+  const totalToVerify = cars.filter(awaitsTeam).length
+  const totalInProgress = cars.filter((c) => c.status === 'in_progress').length
   const totalClosed = cars.filter(isActionDone).length
   const totalOverdue = cars.filter(isActionLate).length
 
-  return { cars, loading, totalOpen, totalToVerify, totalOverdue, totalClosed }
+  return { cars, loading, totalOpen, totalToVerify, totalInProgress, totalOverdue, totalClosed }
 }
