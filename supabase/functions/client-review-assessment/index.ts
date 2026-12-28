@@ -1,8 +1,11 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
+import { isMissionApprover, recordClientValidated } from '../_shared/client-approvers.ts'
 import { corsHeaders } from '../_shared/cors.ts'
-import { CHANGED_MEANWHILE, refuse } from '../_shared/mission-steps.ts'
+import { CHANGED_MEANWHILE, CHECK_FAILED, refuse } from '../_shared/mission-steps.ts'
 import { mfaRefusal } from '../_shared/mfa.ts'
 import { notifyMany } from '../_shared/notify.ts'
+
+const MAX_COMMENT = 2000
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
@@ -57,20 +60,28 @@ Deno.serve(async (req) => {
     }
 
     // Parser le payload
-    const { assessment_id, decision, comment } = await req.json() as {
+    const payload = await req.json() as {
       assessment_id: string
       decision: 'approved' | 'rejected'
       comment: string | null
+      with_reserve?: boolean
+      /** Dernière contestation affichée à l'approbateur, ou null. */
+      seen_contest_id?: string | null
     }
+    const { assessment_id, decision } = payload
+    const comment = typeof payload.comment === 'string' ? payload.comment.trim() : ''
+    const withReserve = decision === 'approved' && payload.with_reserve === true
 
-    if (!assessment_id || !decision) {
+    if (!assessment_id || (decision !== 'approved' && decision !== 'rejected')) {
       return new Response(
         JSON.stringify({ error: 'assessment_id et decision requis' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       )
     }
 
-    if (decision === 'rejected' && (!comment || comment.trim().length === 0)) {
+    if (comment.length > MAX_COMMENT) return refuse(`Votre texte dépasse ${MAX_COMMENT} caractères.`, 400)
+    if (withReserve && !comment) return refuse('Expliquez votre réserve pour valider ce résultat.', 400)
+    if (decision === 'rejected' && !comment) {
       return new Response(
         JSON.stringify({ error: 'Un commentaire est obligatoire pour un rejet' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
@@ -117,19 +128,8 @@ Deno.serve(async (req) => {
       )
     }
 
-    // Verifier que l'appelant est explicitement Approbateur sur cette mission
-    // (cf. migration 00086 — la signature client_review est approver-only)
-    // deno-lint-ignore no-explicit-any
-    const { data: accessRows } = await (supabaseAdmin
-      .from('client_mission_access') as any)
-      .select('permission, client_portal_contacts!inner(user_id, client_org_id)')
-      .eq('mission_id', assessment.mission_id)
-      .eq('client_portal_contacts.user_id', callerProfile.id)
-      .eq('client_portal_contacts.client_org_id', mission.client_id)
-      .eq('permission', 'approver')
-      .limit(1)
-
-    if (!accessRows || accessRows.length === 0) {
+    // Décision réservée aux approbateurs de cette mission (cf. migration 00086)
+    if (!(await isMissionApprover(supabaseAdmin, callerProfile.id, mission))) {
       return new Response(
         JSON.stringify({ error: 'Permission Approbateur requise pour valider ce contrôle' }),
         { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
@@ -144,47 +144,38 @@ Deno.serve(async (req) => {
       )
     }
 
-    // Appliquer la decision
-    // Rejet client : retour en brouillon pour que l'auditeur corrige (Phase 4)
-    const newStatus = decision === 'approved' ? 'approved' : 'draft'
-
-    const { data: updated, error: updateError } = await supabaseAdmin
-      .from('control_assessments')
-      .update({ status: newStatus })
-      .eq('id', assessment_id)
-      .eq('status', 'in_review')
-      .select('id')
-
-    if (updateError) {
-      console.error('client-review update:', updateError.message)
-      return new Response(
-        JSON.stringify({ error: 'Erreur lors de la validation' }),
-        { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      )
+    // Une réserve clôt un désaccord : le client a contesté et l'équipe a répondu.
+    if (withReserve) {
+      const { data: answered, error: contestError } = await supabaseAdmin
+        .from('result_contests')
+        .select('id')
+        .eq('assessment_id', assessment_id)
+        .not('response', 'is', null)
+        .limit(1)
+      if (contestError) {
+        console.error('client-review contests:', contestError.message)
+        return refuse(CHECK_FAILED, 500)
+      }
+      if (!answered || answered.length === 0) {
+        return refuse('Une réserve s’ajoute seulement après une contestation à laquelle l’équipe d’audit a répondu.', 400)
+      }
     }
 
-    if (!updated || updated.length === 0) return refuse(CHANGED_MEANWHILE, 409)
-
-    // Pas de décision du client sans trace : en cas d'échec, le contrôle attend de nouveau sa réponse.
-    const { error: valError } = await supabaseAdmin
-      .from('assessment_validations')
-      .insert({
-        assessment_id,
-        stage: 'client_review',
-        decision,
-        comment: comment || null,
-        validated_by: callerProfile.id,
-      })
-    if (valError) {
-      console.error('client-review validation:', valError.message)
-      const { error: undoError } = await supabaseAdmin
-        .from('control_assessments')
-        .update({ status: 'in_review' })
-        .eq('id', assessment_id)
-        .eq('status', newStatus)
-      if (undoError) console.error('client-review undo:', undoError.message)
+    // Statut, trace et copie du résultat contesté changent ensemble, ou pas du tout. Refus si l'équipe
+    // a renvoyé une autre version que celle affichée à l'approbateur.
+    const { data: decided, error: decideError } = await supabaseAdmin.rpc('decide_client_result', {
+      p_assessment: assessment_id,
+      p_user: callerProfile.id,
+      p_approve: decision === 'approved',
+      p_comment: comment || null,
+      p_reserve: withReserve,
+      p_seen: payload.seen_contest_id ?? null,
+    })
+    if (decideError) {
+      console.error('client-review decide:', decideError.message)
       return refuse('Erreur lors de la validation', 500)
     }
+    if (decided !== true) return refuse(CHANGED_MEANWHILE, 409)
 
     // Événement de mission (RFC UX Lot 5) : rejet → toujours ; validation → seulement
     // quand plus aucun contrôle n'est en attente de validation client (mission validée).
@@ -199,21 +190,7 @@ Deno.serve(async (req) => {
         metadata: { assessment_id },
       })
     } else {
-      const { data: remaining, error: remainingError } = await supabaseAdmin
-        .from('control_assessments')
-        .select('id')
-        .eq('mission_id', assessment.mission_id)
-        .neq('status', 'approved')
-        .limit(1)
-      if (remainingError) console.error('client-review remaining:', remainingError.message)
-      if (remaining && remaining.length === 0) {
-        await supabaseAdmin.from('mission_status_events').insert({
-          mission_id: assessment.mission_id,
-          organization_id: cabinetId,
-          event_type: 'client_validated',
-          actor_user_id: callerProfile.id,
-        })
-      }
+      await recordClientValidated(supabaseAdmin, mission, callerProfile.id)
     }
 
     // Notifier l'équipe d'audit de la réponse client (in-app, fail-soft). Une contestation prévient
@@ -224,10 +201,10 @@ Deno.serve(async (req) => {
     const label = code ? `Résultat ${code}` : 'Résultat'
     await notifyMany(supabaseAdmin, [mission.lead_auditor_id, mission.associate_id, rejected ? assessment.auditor_id : null], {
       type: 'client_response',
-      title: rejected ? `${label} contesté par le client` : `${label} validé par le client`,
+      title: rejected ? `${label} contesté par le client` : `${label} validé ${withReserve ? 'avec réserve ' : ''}par le client`,
       body: rejected
-        ? `À corriger ou à compléter, puis à soumettre de nouveau. Motif : ${comment}`
-        : 'Le client a validé un résultat.',
+        ? `Répondez au client et corrigez si besoin, puis soumettez de nouveau. Motif : ${comment}`
+        : withReserve ? `Réserve : ${comment}` : 'Le client a validé un résultat.',
       link: `/missions/${assessment.mission_id}`,
       metadata: { mission_id: assessment.mission_id, assessment_id },
     })

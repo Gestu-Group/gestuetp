@@ -45,6 +45,8 @@ export function MissionDetailPage(){
   const progressScope = !userRole.isPrivileged && !userRole.loading ? userRole.assignedControlIds : undefined
   const progress = useMissionProgress(mission, allAssessments, domains, progressScope)
   const [activeTab, setActiveTab] = useState<TabKey>('overview')
+  /** Contrôle à ouvrir en arrivant dans les Travaux, depuis une contestation du client. */
+  const [controlToOpen, setControlToOpen] = useState<string | null>(null)
   const [cabinetClient, setCabinetClient] = useState<CabinetClient | null>(null)
 
   // Filtre les phases du Stepper pour les auditeurs.
@@ -101,7 +103,7 @@ export function MissionDetailPage(){
   return (
     <div className="-m-7">
       <MissionDetailHeader mission={mission} progress={progress} onCtaClick={handleCtaClick} />
-      <MissionStepper phases={visiblePhases} activeTab={activeTab} onTabChange={(t) => setActiveTab(t as TabKey)} showAuditedRisks={mission.cabinet_id !== mission.client_id} />
+      <MissionStepper phases={visiblePhases} activeTab={activeTab} onTabChange={(t) => { setActiveTab(t as TabKey); setControlToOpen(null) }} showAuditedRisks={mission.cabinet_id !== mission.client_id} />
 
       {/* Un changement de phase repart d'un onglet neuf ; une simple actualisation garde filtres et sélection. */}
       <div key={mission.status} className="p-7">
@@ -118,7 +120,7 @@ export function MissionDetailPage(){
           <MissionPlanningTab mission={mission} domains={domains} members={members} assignments={assignments} onRefetch={refetch} />
         )}
         {activeTab === 'fieldwork' && (
-          <MissionFieldworkTab mission={mission} domains={domains} members={members} assignments={assignments} onRefetch={refetch} />
+          <MissionFieldworkTab mission={mission} domains={domains} members={members} assignments={assignments} onRefetch={refetch} initialControlId={controlToOpen} />
         )}
         {activeTab === 'review' && userRole.isPrivileged && (
           <MissionReviewTab mission={mission} />
@@ -127,7 +129,7 @@ export function MissionDetailPage(){
           <MissionInternalReviewTab mission={mission} onStatusChange={refetch} />
         )}
         {activeTab === 'client_review' && userRole.isPrivileged && (
-          <MissionClientReviewTab mission={mission} />
+          <MissionClientReviewTab mission={mission} onOpenControl={(id) => { setControlToOpen(id); setActiveTab('fieldwork') }} />
         )}
         {activeTab === 'closure' && (
           <MissionClosureTab mission={mission} onRefetch={refetch} />
