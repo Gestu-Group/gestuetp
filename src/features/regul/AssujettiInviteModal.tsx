@@ -2,11 +2,16 @@ import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../hooks/useAuth'
 import { ErrorAlert } from '../../components/ui/ErrorAlert'
-import { PERMISSION_LABELS } from '../client-portal/client-constants'
+import { PortalRoleOptions } from '../client-portal/PortalRoleOptions'
 import type { ClientPermission } from '../../types/database.types'
 
 interface EntityContact { id: string; contact_name: string; email: string; job_title: string | null }
-interface MissionOption { id: string; name: string }
+interface MissionOption {
+  id: string
+  name: string
+  /** Mission avec une étape de validation client : le rôle « Approbateur » y est proposé. */
+  hasClientReview?: boolean
+}
 interface Props {
   entityOrgId: string
   entityName: string
@@ -31,7 +36,7 @@ export function AssujettiInviteModal({ entityOrgId, entityName, missions, prefil
   const [email, setEmail] = useState(prefill?.email ?? '')
   const [jobTitle, setJobTitle] = useState(prefill?.jobTitle ?? '')
   const [missionId, setMissionId] = useState(missions[0]?.id ?? '')
-  const [permission, setPermission] = useState<'viewer' | 'contributor'>('viewer')
+  const [permission, setPermission] = useState<ClientPermission>('viewer')
 
   const fetchData = useCallback(async (signal?: AbortSignal): Promise<void> => {
     setLoading(true)
@@ -79,6 +84,11 @@ export function AssujettiInviteModal({ entityOrgId, entityName, missions, prefil
   }
 
   const missionsFor = (contactId: string): number => access.filter((a) => a.contact_id === contactId).length
+  const offersApprover = (id: string | null): boolean => missions.some((m) => m.id === id && m.hasClientReview === true)
+  const handleMissionChange = (id: string): void => {
+    setMissionId(id)
+    if (permission === 'approver' && !offersApprover(id)) setPermission('contributor')
+  }
   // Mono-mission (contexte cadrage d'un contrôle) : on peut éditer le rôle de l'accès.
   const singleMissionId = missions.length === 1 ? missions[0].id : null
   const accessPerm = (contactId: string): string | null =>
@@ -127,10 +137,10 @@ export function AssujettiInviteModal({ entityOrgId, entityName, missions, prefil
                             onChange={(e) => void updatePermission(c.id, e.target.value as ClientPermission)}
                             disabled={savingPerm === c.id}
                             title="Rôle sur ce contrôle"
-                            className="text-[10px] border border-gray-200 rounded-lg px-2 py-1 bg-white outline-none focus:border-forest-500 shrink-0 disabled:opacity-50"
+                            aria-label={`Rôle de ${c.contact_name}`}
+                            className="!w-32 text-xs border border-gray-200 rounded-lg px-2 py-1 bg-white outline-none focus:border-forest-500 shrink-0 disabled:opacity-50"
                           >
-                            <option value="viewer">{PERMISSION_LABELS.viewer}</option>
-                            <option value="contributor">{PERMISSION_LABELS.contributor}</option>
+                            <PortalRoleOptions withApprover={offersApprover(singleMissionId) || accessPerm(c.id) === 'approver'} />
                           </select>
                         ) : (
                           <span className="text-[10px] font-medium text-forest-600 bg-forest-50 px-2 py-0.5 rounded-full shrink-0">{missionsFor(c.id)} mission{missionsFor(c.id) > 1 ? 's' : ''}</span>
@@ -147,11 +157,10 @@ export function AssujettiInviteModal({ entityOrgId, entityName, missions, prefil
                   <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Nom complet *" className="px-3 py-2 border border-gray-200 rounded-lg text-xs outline-none focus:border-forest-500" />
                   <input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email *" type="email" className="px-3 py-2 border border-gray-200 rounded-lg text-xs outline-none focus:border-forest-500" />
                   <input value={jobTitle} onChange={(e) => setJobTitle(e.target.value)} placeholder="Fonction" className="px-3 py-2 border border-gray-200 rounded-lg text-xs outline-none focus:border-forest-500" />
-                  <select value={permission} onChange={(e) => setPermission(e.target.value as 'viewer' | 'contributor')} className="px-3 py-2 border border-gray-200 rounded-lg text-xs outline-none focus:border-forest-500 bg-white">
-                    <option value="viewer">{PERMISSION_LABELS.viewer}</option>
-                    <option value="contributor">{PERMISSION_LABELS.contributor}</option>
+                  <select value={permission} onChange={(e) => setPermission(e.target.value as ClientPermission)} className="px-3 py-2 border border-gray-200 rounded-lg text-xs outline-none focus:border-forest-500 bg-white">
+                    <PortalRoleOptions withApprover={offersApprover(missionId)} />
                   </select>
-                  <select value={missionId} onChange={(e) => setMissionId(e.target.value)} className="col-span-2 px-3 py-2 border border-gray-200 rounded-lg text-xs outline-none focus:border-forest-500 bg-white">
+                  <select value={missionId} onChange={(e) => handleMissionChange(e.target.value)} className="col-span-2 px-3 py-2 border border-gray-200 rounded-lg text-xs outline-none focus:border-forest-500 bg-white">
                     <option value="">Sans mission (créer le contact seulement)</option>
                     {missions.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
                   </select>

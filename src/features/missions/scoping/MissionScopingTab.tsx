@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, lazy, Suspense } from 'react'
+import { useState, useCallback, useEffect, useMemo, lazy, Suspense } from 'react'
 import { Star } from 'lucide-react'
 import { useAuth } from '../../../hooks/useAuth'
 import { loadReportTemplate } from '../../reports/loadReportTemplate'
@@ -19,7 +19,7 @@ import { ScopingDocumentsTab } from './ScopingDocumentsTab'
 import { ScopingRisksTab } from './ScopingRisksTab'
 import { ScopingActorsTab } from './ScopingActorsTab'
 import { useMissionActors } from './useMissionActors'
-import { isStepEnabled } from '../mission-constants'
+import { hasClientReviewPhase, isStepEnabled } from '../mission-constants'
 import { ScopingProgressSidebar } from './ScopingProgressSidebar'
 import { PortalInviteModal } from './PortalInviteModal'
 import { AssujettiInviteModal } from '../../regul/AssujettiInviteModal'
@@ -56,6 +56,10 @@ export function MissionScopingTab({ mission, members, domains, client, onRefetch
   // cabinet_clients) → flux d'invitation dédié (invite-assujetti) plutôt que le
   // portail client Comply, qui échouait avec « Fiche client introuvable ».
   const isSupervision = hasCapability('supervision')
+  const portalMissions = useMemo(
+    () => [{ id: mission.id, name: mission.name, hasClientReview: hasClientReviewPhase(mission) }],
+    [mission],
+  )
   const { lead, associate } = useReviewLabels()
   const { canAssignTeam } = useCabinetPermissions()
   const canValidateScoping = canAssignTeam || (!!profile && (profile.id === mission.lead_auditor_id || profile.id === mission.associate_id))
@@ -287,7 +291,7 @@ export function MissionScopingTab({ mission, members, domains, client, onRefetch
           <AssujettiInviteModal
             entityOrgId={mission.client_id}
             entityName={mission.client?.name ?? ''}
-            missions={[{ id: mission.id, name: mission.name }]}
+            missions={portalMissions}
             prefill={portalPrefill ?? undefined}
             onClose={closePortalModal}
             onSuccess={() => setActionSuccess('Invitation envoy\u00e9e avec succ\u00e8s.')}
