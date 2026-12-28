@@ -65,6 +65,12 @@ export function ResultsList({ results, counts, view, asksDecision, canApprove, o
   const row = (r: ClientResult): JSX.Element =>
     <ResultRow key={r.id} result={r} asksDecision={asksDecision} onOpen={onOpen} action={canApprove && r.state === 'to_validate' ? 'Examiner' : 'Ouvrir'} />
 
+  const approveAll = canApprove && !q && filters.activeCount === 0 && compliant.length > 1 && (
+    <button type="button" onClick={onApproveAll} className="px-4 py-2 rounded-lg bg-forest-700 text-white text-[13px] font-semibold hover:bg-forest-900">
+      Valider les {compliant.length} ensemble
+    </button>
+  )
+
   return (
     <div className="space-y-4">
       {asksDecision && (
@@ -85,17 +91,20 @@ export function ResultsList({ results, counts, view, asksDecision, canApprove, o
         </p>
       )}
       {view !== 'a-valider' && shown.length > 0 && <Block>{shown.map(row)}</Block>}
+      {/* Les écarts passent en premier : sans ce rappel, la validation groupée reste loin en bas de page. */}
+      {view === 'a-valider' && gaps.length > 0 && approveAll && (
+        <div className="flex items-center justify-between gap-3 flex-wrap bg-white border border-gray-200 rounded-xl px-4 py-3">
+          <p className="text-[13.5px] text-gray-700">{plural(compliant.length, 'résultat sans écart', 'résultats sans écart')}, affichés après les écarts.</p>
+          {approveAll}
+        </div>
+      )}
       {view === 'a-valider' && gaps.length > 0 && (
         <Block title={plural(gaps.length, 'résultat à examiner', 'résultats à examiner')} text="Ouvrez chacun pour lire le constat avant de répondre.">{gaps.map(row)}</Block>
       )}
       {view === 'a-valider' && compliant.length > 0 && (
         <Block title={plural(compliant.length, 'résultat sans écart', 'résultats sans écart')}
           text="L'équipe d'audit n'a relevé aucun écart. Vous pouvez les ouvrir ou les valider ensemble."
-          action={canApprove && !q && filters.activeCount === 0 && compliant.length > 1 && (
-            <button type="button" onClick={onApproveAll} className="px-4 py-2 rounded-lg bg-forest-700 text-white text-[13px] font-semibold hover:bg-forest-900">
-              Valider les {compliant.length} ensemble
-            </button>
-          )}>
+          action={approveAll}>
           {compliant.map(row)}
         </Block>
       )}

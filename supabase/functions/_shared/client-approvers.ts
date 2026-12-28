@@ -90,7 +90,7 @@ export async function informClientApprovers(
     body: returned
       ? 'Un résultat que vous aviez contesté vous est renvoyé pour décision.'
       : `${message.count} résultat${message.count > 1 ? 's vous ont été transmis' : ' vous a été transmis'} pour validation.`,
-    link: clientResultsPath(mission.id),
+    link: message.kind === 'returned' ? `${clientResultsPath(mission.id)}&resultat=${message.assessmentId}` : clientResultsPath(mission.id),
     metadata: { mission_id: mission.id },
   })
   try {

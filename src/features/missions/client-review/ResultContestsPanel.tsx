@@ -45,7 +45,7 @@ function ContestItem({ contest, mine, onOpen }: { contest: MissionContest; mine:
       )}
       {/* Le brouillon d'un collègue ne s'ouvre pas dans les Travaux : seul son auteur le corrige. */}
       {contest.latest && ((pending && mine) || control.status === 'submitted') && (
-        <button type="button" onClick={() => onOpen(control.control_id)}
+        <button type="button" onClick={() => onOpen(contest.assessment_id)}
           className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-forest-700 text-white text-[13px] font-semibold hover:bg-forest-900">
           {pending ? 'Corriger et répondre' : 'Ouvrir le contrôle'} <ArrowRight size={14} aria-hidden="true" />
         </button>
@@ -55,7 +55,7 @@ function ContestItem({ contest, mine, onOpen }: { contest: MissionContest; mine:
 }
 
 /** Contestations du client réunies, avec leur avancement, et ses validations avec réserve. */
-export function ResultContestsPanel({ data, onOpenControl }: { data: ResultContestsApi; onOpenControl: (controlId: string) => void }): JSX.Element | null {
+export function ResultContestsPanel({ data, onOpenControl }: { data: ResultContestsApi; onOpenControl: (assessmentId: string) => void }): JSX.Element | null {
   const { profile } = useAuth()
   const { contests, reserves, loading, error, refetch } = data
   if (loading) return null

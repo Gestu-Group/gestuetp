@@ -24,7 +24,8 @@ export function NotificationsPage(): JSX.Element {
 
   const open = async (n: Notification): Promise<void> => {
     if (!n.is_read) await markAsRead(n.id)
-    if (n.link) navigate(resolveNotificationLink(n.link, hasCapability('supervision')))
+    const link = resolveNotificationLink(n, hasCapability('supervision'))
+    if (link) navigate(link)
   }
 
   const visible = filter === 'unread' ? notifications.filter((n) => !n.is_read) : notifications
