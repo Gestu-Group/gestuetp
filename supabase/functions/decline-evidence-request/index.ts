@@ -1,6 +1,10 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { corsHeaders } from '../_shared/cors.ts'
+import { hasMissionRole } from '../_shared/client-approvers.ts'
+import { ACTION_ROLES } from '../_shared/client-actions.ts'
+import { CHECK_FAILED, MISSION_CLOSED } from '../_shared/mission-steps.ts'
 import { mfaRefusal } from '../_shared/mfa.ts'
+import { notifyMany } from '../_shared/notify.ts'
 
 /**
  * Edge Function : decline-evidence-request
@@ -10,7 +14,7 @@ import { mfaRefusal } from '../_shared/mfa.ts'
  * status='declined_by_client' avec motif et justification.
  *
  * Permet aussi d'annuler la déclaration tant que l'auditeur n'a pas tranché
- * (action='cancel') — repasse à 'pending'.
+ * (action='cancel') : la demande revient à l'état qu'elle avait.
  *
  * Sécurité :
  *  - caller dans le cabinet client de la mission
@@ -26,6 +30,8 @@ interface Payload {
   justification?: string
 }
 
+const REQUEST_CHANGED = 'Cette demande vient de changer. Rechargez la page.'
+const MAX_TEXT = 2000
 const VALID_REASONS = new Set(['inexistant', 'non_applicable', 'confidentialite'])
 
 Deno.serve(async (req) => {
@@ -70,82 +76,90 @@ Deno.serve(async (req) => {
     // Charger la demande
     const { data: requestData } = await admin
       .from('mission_evidence_requests')
-      .select('id, mission_id, status')
+      .select('id, mission_id, status, auditor_decided_at, evidence_catalog(name)')
       .eq('id', evidence_request_id)
       .single()
     if (!requestData) return jsonResponse({ error: 'Demande introuvable' }, 404)
-    const request = requestData as { id: string; mission_id: string; status: string }
+    // Relation imbriquée non typée : forme fixée par le select ci-dessus.
+    const request = requestData as unknown as { id: string; mission_id: string; status: string; auditor_decided_at: string | null; evidence_catalog: { name: string } | null }
 
-    // Vérifier que le caller est contributor/approver sur la mission
-    // deno-lint-ignore no-explicit-any
-    const { data: accessRows } = await (admin
-      .from('client_mission_access') as any)
-      .select('permission, client_portal_contacts!inner(user_id)')
-      .eq('mission_id', request.mission_id)
-      .eq('client_portal_contacts.user_id', cp.id)
-      .in('permission', ['contributor', 'approver'])
-      .limit(1)
-
-    if (!accessRows || accessRows.length === 0) {
+    // Contributeur ou approbateur de la mission, au nom de son client
+    const { data: mission, error: missionError } = await admin
+      .from('missions').select('id, status, client_id, lead_auditor_id, associate_id').eq('id', request.mission_id).maybeSingle()
+    if (missionError) { console.error('[decline-evidence-request] mission:', missionError.message); return jsonResponse({ error: CHECK_FAILED }, 500) }
+    if (!mission?.client_id || !(await hasMissionRole(admin, cp.id, mission, ACTION_ROLES))) {
       return jsonResponse({ error: 'Permission insuffisante sur cette mission' }, 403)
     }
+    if (mission.status === 'closure') return jsonResponse({ error: MISSION_CLOSED }, 409)
 
     if (action === 'decline') {
       if (!reason || !VALID_REASONS.has(reason)) {
         return jsonResponse({ error: 'Motif invalide' }, 400)
       }
-      const justif = (justification ?? '').trim()
+      const justif = typeof justification === 'string' ? justification.trim() : ''
+      if (justif.length > MAX_TEXT) return jsonResponse({ error: `Votre texte dépasse ${MAX_TEXT} caractères.` }, 400)
       if ((reason === 'non_applicable' || reason === 'confidentialite') && justif.length === 0) {
         return jsonResponse({ error: 'Justification requise pour ce motif' }, 400)
       }
       // On ne peut décliner qu'une demande pending ou reissued
       if (request.status !== 'pending' && request.status !== 'reissued') {
-        return jsonResponse({ error: `Statut actuel '${request.status}' ne permet pas la déclaration` }, 409)
+        return jsonResponse({ error: REQUEST_CHANGED }, 409)
       }
 
       // deno-lint-ignore no-explicit-any
-      const { error: updateError } = await (admin.from('mission_evidence_requests') as any)
+      const { data: saved, error: updateError } = await (admin.from('mission_evidence_requests') as any)
         .update({
           status: 'declined_by_client',
           decline_reason: reason,
           decline_justification: justif || null,
           declined_by: cp.id,
           declined_at: new Date().toISOString(),
-          // Reset éventuelle décision auditeur d'une session précédente
-          auditor_response: null,
-          auditor_decided_by: null,
-          auditor_decided_at: null,
+          // La demande de l'équipe (auditor_*) est gardée : annuler la déclaration y ramène.
         })
         .eq('id', request.id)
+        .eq('status', request.status)
+        .select('id')
       if (updateError) {
         console.error('[decline-evidence-request] update:', updateError.message)
         return jsonResponse({ error: 'Mise à jour impossible' }, 500)
       }
+      if (!saved || saved.length === 0) return jsonResponse({ error: REQUEST_CHANGED }, 409)
+      await notifyMany(admin, [mission.lead_auditor_id, mission.associate_id], {
+        type: 'client_response', title: `Document déclaré indisponible : ${request.evidence_catalog?.name ?? ''}`,
+        body: 'Le client attend votre décision.',
+        link: `/missions/${mission.id}?tab=scoping&sub=documents`,
+        metadata: { mission_id: mission.id },
+      })
       return jsonResponse({ success: true, status: 'declined_by_client' })
     }
 
     // action === 'cancel' : annuler une déclaration tant que l'auditeur n'a pas tranché
     if (request.status !== 'declined_by_client') {
-      return jsonResponse({
-        error: 'Annulation impossible : la demande n\'est pas en statut declined_by_client',
-      }, 409)
+      return jsonResponse({ error: REQUEST_CHANGED }, 409)
     }
 
+    const status = request.auditor_decided_at ? 'reissued' : 'pending'
     // deno-lint-ignore no-explicit-any
-    const { error: cancelError } = await (admin.from('mission_evidence_requests') as any)
+    const { data: cancelled, error: cancelError } = await (admin.from('mission_evidence_requests') as any)
       .update({
-        status: 'pending',
+        status,
         decline_reason: null,
         decline_justification: null,
         declined_by: null,
         declined_at: null,
       })
       .eq('id', request.id)
+      .eq('status', 'declined_by_client')
+      .select('id')
     if (cancelError) {
       console.error('[decline-evidence-request] cancel:', cancelError.message)
       return jsonResponse({ error: 'Annulation impossible' }, 500)
     }
-    return jsonResponse({ success: true, status: 'pending' })
+    if (!cancelled || cancelled.length === 0) return jsonResponse({ error: REQUEST_CHANGED }, 409)
+    // Un document a pu arriver au dossier pendant la déclaration.
+    const { error: refreshError } = await admin.rpc('refresh_evidence_requests', { p_mission: request.mission_id })
+    if (refreshError) console.error('[decline-evidence-request] suivi:', refreshError.message)
+    return jsonResponse({ success: true, status })
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Erreur interne'
     console.error('[decline-evidence-request] error:', message)

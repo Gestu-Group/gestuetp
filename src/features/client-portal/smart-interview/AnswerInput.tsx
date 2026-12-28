@@ -55,7 +55,7 @@ function ResponseChip({ label, icon, onClick, disabled, active, skip }: {
   return (
     <button type="button" aria-pressed={active} onClick={onClick} disabled={disabled}
       className={`px-4 py-2 rounded-xl text-xs font-medium transition-colors disabled:opacity-50 inline-flex items-center gap-1 ${
-        skip ? 'border border-dashed border-gray-200 text-gray-300 hover:border-gray-400' :
+        skip ? 'border border-dashed border-gray-400 text-gray-600 hover:border-gray-600' :
         active ? 'border-2 border-forest-300 bg-forest-50 text-forest-700 hover:bg-forest-100' :
         'border-2 border-gray-200 text-gray-700 hover:border-forest-300 hover:bg-forest-50'
       }`}>

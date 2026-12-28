@@ -570,3 +570,11 @@ export const POLICY_MATURITY_WEIGHT = 0.15
 /** Délai laissé au client pour répondre à une action corrective, en jours (generate-action-plan accepte 1 à 90). */
 export const ACTION_RESPONSE_DAYS = [7, 10, 15, 21, 30] as const
 export const ACTION_RESPONSE_DAYS_DEFAULT = 15
+
+/** Délai laissé au client pour envoyer un document, en jours (request-evidence accepte 1 à 90). */
+export const DOCUMENT_RESPONSE_DAYS = [7, 10, 15, 21, 30] as const
+export const DOCUMENT_RESPONSE_DAYS_DEFAULT = 15
+
+/** Durées proposées pour un entretien, en minutes. */
+export const INTERVIEW_DURATIONS = [30, 45, 60, 90, 120, 180, 240] as const
+export const INTERVIEW_DURATION_DEFAULT = 60

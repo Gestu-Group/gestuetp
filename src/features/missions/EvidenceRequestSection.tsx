@@ -3,6 +3,7 @@ import { Badge } from '../../components/ui/Badge'
 import { LoadingSpinner } from '../../components/ui/LoadingSpinner'
 import { EvidenceDomainBlock } from './EvidenceDomainBlock'
 import { useEvidenceCatalog } from './useEvidenceCatalog'
+import { DOCUMENT_RESPONSE_DAYS_DEFAULT } from '../../lib/constants'
 import { useMissionEvidenceRequests } from './useMissionEvidenceRequests'
 import type { EvidenceByControl } from './useEvidenceCatalog'
 import type { DomainWithControls } from '../frameworks/useFrameworkDetail'
@@ -83,7 +84,7 @@ export function EvidenceRequestSection({ missionId, domains }: EvidenceRequestSe
 
   const handleSubmit = async () => {
     if (selected.size === 0) return
-    const ok = await requestEvidence(missionId, Array.from(selected))
+    const { ok } = await requestEvidence(missionId, Array.from(selected), DOCUMENT_RESPONSE_DAYS_DEFAULT)
     if (ok) {
       setSelected(new Set())
       refetch()

@@ -1,4 +1,7 @@
 import { needsClient } from '../plan/clientPlan'
+import { combinedStatus, isAwaited } from '../../../missions/evidenceStatus'
+import { fetchClientInterviews, upcomingInterviews } from '../interviews'
+import type { EvidenceRequestStatus } from '../../../../types/database.types'
 import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '../../../../lib/supabase'
 import type { ClientMissionDetail } from '../useClientMissionDetail'
@@ -65,7 +68,11 @@ export function useClientDashboardData(mission: ClientMissionDetail): ClientDash
     const [docsResult, findingsResult, interviewsResult, carsResult] = await Promise.all([
       fetchDocsCounts(mission.id, headers, baseUrl, signal),
       fetchPendingFindings(mission.id, headers, baseUrl, signal),
-      fetchUpcomingInterviews(mission.id, headers, baseUrl, signal),
+      // Une panne ici n'efface pas les autres compteurs.
+      fetchClientInterviews(mission.id, signal ?? new AbortController().signal).then((l) => upcomingInterviews(l).length).catch((err: unknown) => {
+        if (!signal?.aborted) console.error('useClientDashboardData entretiens:', err instanceof Error ? err.message : err)
+        return 0
+      }),
       fetchPendingCARs(mission.id, headers, baseUrl, signal),
     ])
     if (signal?.aborted) return
@@ -101,44 +108,21 @@ export function useClientDashboardData(mission: ClientMissionDetail): ClientDash
 type Headers = Record<string, string>
 
 async function fetchDocsCounts(missionId: string, headers: Headers, baseUrl: string, signal?: AbortSignal): Promise<{ expected: number; uploaded: number; pending: number }> {
-  // 1. Count only documents explicitly requested by auditor
-  const reqRes = await fetch(
-    `${baseUrl}/rest/v1/mission_evidence_requests?mission_id=eq.${missionId}&select=evidence_catalog_id`,
+  const res = await fetch(
+    `${baseUrl}/rest/v1/mission_evidence_requests?mission_id=eq.${missionId}&select=status,evidence_catalog(name)`,
     { headers, signal }
   )
-  if (!reqRes.ok) return { expected: 0, uploaded: 0, pending: 0 }
-  const requestRows = await reqRes.json() as { evidence_catalog_id: string }[]
-  if (requestRows.length === 0) return { expected: 0, uploaded: 0, pending: 0 }
-
-  // 2. Get the names of requested catalog items (for matching with uploaded docs)
-  const catalogIds = requestRows.map((r) => r.evidence_catalog_id)
-  const catRes = await fetch(
-    `${baseUrl}/rest/v1/evidence_catalog?id=in.(${catalogIds.join(',')})&select=name`,
-    { headers, signal }
-  )
-  const requestedNames = new Set<string>()
-  if (catRes.ok) {
-    const items = await catRes.json() as { name: string }[]
-    for (const item of items) requestedNames.add(item.name)
+  if (!res.ok) return { expected: 0, uploaded: 0, pending: 0 }
+  // Réponse REST non typée : colonnes fixées par le select ci-dessus. Un même document peut couvrir plusieurs demandes.
+  const rows = await res.json() as { status: EvidenceRequestStatus; evidence_catalog: { name: string } | null }[]
+  const byName = new Map<string, EvidenceRequestStatus[]>()
+  for (const r of rows) if (r.evidence_catalog) byName.set(r.evidence_catalog.name, [...(byName.get(r.evidence_catalog.name) ?? []), r.status])
+  const states = [...byName.values()].map(combinedStatus)
+  return {
+    expected: states.length,
+    uploaded: states.filter((s) => s === 'uploaded').length,
+    pending: states.filter(isAwaited).length,
   }
-
-  // 3. Count uploaded documents matching requested evidence
-  const docsRes = await fetch(
-    `${baseUrl}/rest/v1/documents?mission_id=eq.${missionId}&select=description`,
-    { headers, signal }
-  )
-  const uploadedNames = new Set<string>()
-  if (docsRes.ok) {
-    const docs = await docsRes.json() as { description: string | null }[]
-    for (const d of docs) {
-      const match = d.description?.match(/\[EVIDENCE:(.+?)\]/)
-      if (match && requestedNames.has(match[1])) uploadedNames.add(match[1])
-    }
-  }
-
-  const expected = requestedNames.size
-  const uploaded = uploadedNames.size
-  return { expected, uploaded, pending: Math.max(0, expected - uploaded) }
 }
 
 async function fetchPendingFindings(missionId: string, headers: Headers, baseUrl: string, signal?: AbortSignal): Promise<number> {
@@ -158,17 +142,6 @@ async function fetchPendingFindings(missionId: string, headers: Headers, baseUrl
   if (!obsRes.ok) return 0
   const pendingObs = await obsRes.json() as { id: string }[]
   return pendingObs.length
-}
-
-async function fetchUpcomingInterviews(missionId: string, headers: Headers, baseUrl: string, signal?: AbortSignal): Promise<number> {
-  const today = new Date().toISOString().split('T')[0]
-  const res = await fetch(
-    `${baseUrl}/rest/v1/interview_schedules?mission_id=eq.${missionId}&status=eq.scheduled&scheduled_date=gte.${today}&select=id`,
-    { headers, signal }
-  )
-  if (!res.ok) return 0
-  const interviews = await res.json() as { id: string }[]
-  return interviews.length
 }
 
 async function fetchPendingCARs(missionId: string, headers: Headers, baseUrl: string, signal?: AbortSignal): Promise<number> {

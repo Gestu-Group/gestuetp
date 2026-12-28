@@ -2,13 +2,14 @@ import { useState, useCallback, useEffect, useMemo } from 'react'
 import { Star } from 'lucide-react'
 import { useAuth } from '../../../hooks/useAuth'
 import { supabase } from '../../../lib/supabase'
+import type { ScopingTab } from '../missionTab'
+import { isAwaited } from '../evidenceStatus'
 import { useScopingData } from './useScopingData'
 import { useSaveScoping } from './useSaveScoping'
 import { advanceMissionStatus } from '../advanceMissionStatus'
 import { useCabinetPermissions } from '../../../hooks/useCabinetPermissions'
 import { useReviewLabels } from '../../organization-settings/useReviewLabels'
 import { useMissionEvidenceRequests } from '../useMissionEvidenceRequests'
-import { useMissionDocuments } from '../useMissionDocuments'
 import { useMissionQuestionnaire } from '../useMissionQuestionnaire'
 import { ScopingScopeTab } from './ScopingScopeTab'
 import { ScopingQuestionnaireTab } from './ScopingQuestionnaireTab'
@@ -33,11 +34,12 @@ interface MissionScopingTabProps {
   domains: DomainWithControls[]
   client: CabinetClient | null
   onRefetch: () => void
+  /** Sous-onglet à ouvrir, venu d'une notification. */
+  initialSubTab?: ScopingTab
 }
 
-type ScopingTab = 'scope' | 'questionnaire' | 'documents' | 'risks' | 'actors'
 
-export function MissionScopingTab({ mission, members, domains, client, onRefetch }: MissionScopingTabProps) {
+export function MissionScopingTab({ mission, members, domains, client, onRefetch, initialSubTab }: MissionScopingTabProps) {
   const { profile } = useAuth()
   const { hasCapability } = useEdition()
   const portalMissions = useMemo(
@@ -50,11 +52,12 @@ export function MissionScopingTab({ mission, members, domains, client, onRefetch
   const { exclusions, risks, loading, error, refetch: refetchScoping } = useScopingData(mission.id)
   const { addExclusion, removeExclusion, addRisk, removeRisk, saving, error: saveError } = useSaveScoping(refetchScoping)
   const { answeredCount, totalCount, refetch: refetchQuestionnaire } = useMissionQuestionnaire(mission.id)
-  const { documents } = useMissionDocuments(mission.id)
-  const { requests } = useMissionEvidenceRequests(mission.id)
+  // Lecture unique : les compteurs du cadrage suivent chaque demande et chaque décision.
+  const evidence = useMissionEvidenceRequests(mission.id)
+  const { requests } = evidence
   const { actors } = useMissionActors(mission.id)
-  const [activeTab, setActiveTab] = useState<ScopingTab>('scope')
-  // Moteur Contrôle (RFC 0003) : Cadrage allégé — sous-onglet Risques retiré,
+  const [activeTab, setActiveTab] = useState<ScopingTab>(initialSubTab ?? 'scope')
+  // Moteur Contrôle (RFC 0003) : Cadrage allégé, sous-onglet Risques retiré,
   // Questionnaire optionnel (conservé mais hors checklist requise).
   const isControle = mission.workflow_version === 'controle'
   // Sous-étapes du Cadrage désélectionnables via le template du cabinet (RFC 0009).
@@ -77,45 +80,9 @@ export function MissionScopingTab({ mission, members, domains, client, onRefetch
 
   const questProgress = totalCount > 0 ? Math.round((answeredCount / totalCount) * 100) : 0
 
-  // Compute documents received vs expected based on mission_evidence_requests
-  // - docsExpected: number of unique evidence names requested by the auditor
-  // - docsReceived: number of those evidence names that have at least one matching document
-  //   (matched via [EVIDENCE:name] tag in document.description)
-  const [docsExpected, setDocsExpected] = useState(0)
-  const [docsReceived, setDocsReceived] = useState(0)
-
-  useEffect(() => {
-    if (requests.length === 0) {
-      setDocsExpected(0)
-      setDocsReceived(0)
-      return
-    }
-
-    const controller = new AbortController()
-    const fetchEvidenceNames = async (): Promise<void> => {
-      const catalogIds = requests.map((r) => r.evidence_catalog_id)
-      const { data: catalogItems } = await supabase
-        .from('evidence_catalog')
-        .select('name')
-        .in('id', catalogIds)
-        .abortSignal(controller.signal)
-
-      if (controller.signal.aborted) return
-
-      const expectedNames = new Set((catalogItems ?? []).map((c) => c.name))
-      const uploadedNames = new Set<string>()
-      for (const doc of documents) {
-        const match = doc.description?.match(/\[EVIDENCE:(.+?)\]/)
-        if (match && expectedNames.has(match[1])) uploadedNames.add(match[1])
-      }
-
-      setDocsExpected(expectedNames.size)
-      setDocsReceived(uploadedNames.size)
-    }
-
-    fetchEvidenceNames().catch(() => { /* abort au démontage : ignoré */ })
-    return () => controller.abort()
-  }, [requests, documents])
+  // Le statut de chaque demande est tenu par la base à chaque dépôt.
+  const docsExpected = requests.length
+  const docsReceived = requests.filter((r) => r.status === 'uploaded').length
 
   const handleAddExclusion = useCallback((controlId: string, reason: string) => {
     addExclusion({ mission_id: mission.id, control_id: controlId, reason })
@@ -146,7 +113,7 @@ export function MissionScopingTab({ mission, members, domains, client, onRefetch
         return
       }
 
-      const pendingDocs = requests.filter((r) => r.status === 'pending').length
+      const pendingDocs = requests.filter((r) => isAwaited(r.status)).length
       const questPending = totalCount - answeredCount
 
       const notifications = clientUsers.map((u) => ({
@@ -246,7 +213,7 @@ export function MissionScopingTab({ mission, members, domains, client, onRefetch
         {showQuestionnaire && activeTab === 'questionnaire' && <ScopingQuestionnaireTab mission={mission} onRefetch={() => { onRefetch(); refetchQuestionnaire() }} />}
         {showDocuments && activeTab === 'documents' && (
           <div className="flex-1 overflow-y-auto p-4">
-            <ScopingDocumentsTab missionId={mission.id} domains={domains} exclusions={exclusions} />
+            <ScopingDocumentsTab evidence={evidence} missionId={mission.id} domains={domains} exclusions={exclusions} />
           </div>
         )}
         {showRisks && activeTab === 'risks' && (

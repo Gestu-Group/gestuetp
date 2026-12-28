@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { CalendarDays } from 'lucide-react'
-import { supabase } from '../../../../lib/supabase'
+import { ErrorAlert } from '../../../../components/ui/ErrorAlert'
+import { fetchClientInterviews, upcomingInterviews } from '../interviews'
 
 interface Deadline {
   id: string
@@ -20,46 +21,22 @@ interface ClientUpcomingDeadlinesProps {
 export function ClientUpcomingDeadlines({ missionId, endDate, status }: ClientUpcomingDeadlinesProps): JSX.Element {
   const [deadlines, setDeadlines] = useState<Deadline[]>([])
   const [loading, setLoading] = useState(true)
+  const [failed, setFailed] = useState(false)
 
   useEffect(() => {
     const controller = new AbortController()
 
     const fetchDeadlines = async (): Promise<void> => {
       setLoading(true)
-      const session = await supabase.auth.getSession()
-      const token = session.data.session?.access_token
-      if (!token) { setLoading(false); return }
-
-      const today = new Date().toISOString().split('T')[0]
-      const baseUrl = import.meta.env.VITE_SUPABASE_URL
-      const apikey = import.meta.env.VITE_SUPABASE_ANON_KEY
-
-      // Fetch upcoming interviews
-      const res = await fetch(
-        `${baseUrl}/rest/v1/interview_schedules?mission_id=eq.${missionId}&status=eq.scheduled&scheduled_date=gte.${today}&select=id,title,scheduled_date&order=scheduled_date&limit=4`,
-        {
-          headers: { 'apikey': apikey, 'Authorization': `Bearer ${token}` },
-          signal: controller.signal,
-        }
-      )
-
+      setFailed(false)
+      const now = new Date()
+      const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+      const interviews = upcomingInterviews(await fetchClientInterviews(missionId, controller.signal))
       if (controller.signal.aborted) return
 
-      const items: Deadline[] = []
-
-      if (res.ok) {
-        const interviews = await res.json() as { id: string; title: string; scheduled_date: string }[]
-        for (const iv of interviews) {
-          items.push({
-            id: iv.id,
-            label: iv.title,
-            date: iv.scheduled_date,
-            dateFormatted: formatDate(iv.scheduled_date),
-            type: 'interview',
-            isNext: false,
-          })
-        }
-      }
+      const items: Deadline[] = interviews.slice(0, 4).map((iv) => ({
+        id: iv.id, label: iv.title, date: iv.scheduled_date, dateFormatted: formatDate(iv.scheduled_date), type: 'interview', isNext: false,
+      }))
 
       // Add end date milestone
       if (endDate && endDate >= today) {
@@ -83,9 +60,12 @@ export function ClientUpcomingDeadlines({ missionId, endDate, status }: ClientUp
       setLoading(false)
     }
 
-    fetchDeadlines().catch(() => {
+    fetchDeadlines().catch((err: unknown) => {
       // Abort au démontage : rejet attendu, on l'ignore
-      if (!controller.signal.aborted) setLoading(false)
+      if (controller.signal.aborted) return
+      console.error('ClientUpcomingDeadlines:', err instanceof Error ? err.message : err)
+      setFailed(true)
+      setLoading(false)
     })
     return () => controller.abort()
   }, [missionId, endDate, status])
@@ -98,6 +78,8 @@ export function ClientUpcomingDeadlines({ missionId, endDate, status }: ClientUp
       </div>
       {loading ? (
         <p className="text-xs text-gray-300 text-center py-4">Chargement...</p>
+      ) : failed ? (
+        <ErrorAlert message="Vos échéances ne se chargent pas. Rechargez la page." />
       ) : deadlines.length === 0 ? (
         <p className="text-xs text-gray-300 text-center py-4">Aucune {'\u00e9'}ch{'\u00e9'}ance {'\u00e0'} venir</p>
       ) : (

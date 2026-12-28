@@ -9,6 +9,7 @@ import { usePlanningData } from './usePlanningData'
 import { useSavePlanning } from './useSavePlanning'
 import { useAssignControls } from '../useAssignControls'
 import { useInterviews } from './useInterviews'
+import { STATUS_NOTICE } from './interviewNotice'
 import { useInterviewRelations } from './useInterviewRelations'
 import { useAuditTopics } from './useAuditTopics'
 import { generateWorkProgram } from './generateWorkProgram'
@@ -50,7 +51,7 @@ export function MissionPlanningTab({ mission, domains, members, assignments, onR
   const { upsertPlanning, batchUpsert, saving: planSaving } = useSavePlanning(refetchPlanning)
   const { assignControls, assigning } = useAssignControls(onRefetch)
   const bulkSaving = planSaving || assigning
-  const { createInterview, updateInterview, deleteInterview, saving: interviewSaving, error: interviewError } = useInterviews(refetchPlanning)
+  const { createInterview, createInterviews, updateInterview, deleteInterview, saving: interviewSaving, error: interviewError } = useInterviews(refetchPlanning)
   const { syncTopics, syncActors } = useInterviewRelations()
   const { topics: auditTopics } = useAuditTopics(mission.framework_id, mission.id)
   const [activeTab, setActiveTab] = useState<PlanTab>('programme')
@@ -350,7 +351,7 @@ export function MissionPlanningTab({ mission, domains, members, assignments, onR
           <InterviewsPanel interviews={interviews} contacts={contacts} topics={auditTopics}
             onAdd={() => setShowInterviewModal(true)}
             onEdit={(iv) => setEditingInterview(iv)}
-            onStatusChange={(id, status) => updateInterview(id, { status })}
+            onStatusChange={(id, status) => updateInterview(id, { status }, STATUS_NOTICE[status])}
             onDelete={(id) => deleteInterview(id)}
             onOpenMatrix={() => setShowMatrix(true)}
             saving={interviewSaving} />
@@ -417,11 +418,7 @@ export function MissionPlanningTab({ mission, domains, members, assignments, onR
           controlIdToCode={controlIdToCode}
           onGenerate={async (specs) => {
             setGeneratingMatrix(true)
-            let created = 0
-            for (const spec of specs) {
-              const ok = await createInterview(spec.base, { topicIds: spec.topicIds, actorIds: spec.actorIds })
-              if (ok) created++
-            }
+            const created = await createInterviews(specs.map((s) => ({ data: s.base, relations: { topicIds: s.topicIds, actorIds: s.actorIds } })))
             setGeneratingMatrix(false)
             setShowMatrix(false)
             setGenSuccess(`${created} entretien${created > 1 ? 's' : ''} généré${created > 1 ? 's' : ''} depuis la matrice.`)

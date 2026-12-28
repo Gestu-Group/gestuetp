@@ -1,12 +1,12 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
-import { useParams } from 'react-router-dom'
+import { useParams, useSearchParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useMissionDetail } from '../features/missions/useMissionDetail'
 import { useAuditorAssessments } from '../features/missions/useAuditorAssessments'
 import { useAllAssessments } from '../features/missions/useAllAssessments'
 import { useMissionProgress } from '../features/missions/useMissionProgress'
 import { useMissionUserRole } from '../features/missions/useMissionUserRole'
-import { AUDITOR_FORBIDDEN_TABS, type MissionTab } from '../features/missions/missionTab'
+import { AUDITOR_FORBIDDEN_TABS, parseScopingTab, type MissionTab } from '../features/missions/missionTab'
 import { useMissionTab } from '../features/missions/useMissionTab'
 import { MissionDetailHeader } from '../features/missions/MissionDetailHeader'
 import { MissionStepper } from '../features/missions/MissionStepper'
@@ -42,6 +42,7 @@ export function MissionDetailPage(){
   const { activeTab, setActiveTab, assessmentId, openAssessment, visitKey, choosing } = useMissionTab(userRole, Boolean(mission))
   const controlToOpen = allAssessments.find((a) => a.id === assessmentId)?.control_id
   const targetLoading = choosing || (Boolean(assessmentId) && allLoading && allAssessments.length === 0)
+  const [params] = useSearchParams()
   const [cabinetClient, setCabinetClient] = useState<CabinetClient | null>(null)
 
   // Filtre les phases du Stepper pour les auditeurs.
@@ -100,7 +101,7 @@ export function MissionDetailPage(){
           <MissionAuditedRisksTab missionId={mission.id} />
         )}
         {activeTab === 'scoping' && userRole.isPrivileged && (
-          <MissionScopingTab mission={mission} members={members} domains={domains} client={cabinetClient} onRefetch={refetch} />
+          <MissionScopingTab key={params.get('sub') ?? 'cadrage'} mission={mission} members={members} domains={domains} client={cabinetClient} onRefetch={refetch} initialSubTab={parseScopingTab(params.get('sub'))} />
         )}
         {activeTab === 'planning' && userRole.isPrivileged && (
           <MissionPlanningTab mission={mission} domains={domains} members={members} assignments={assignments} onRefetch={refetch} />

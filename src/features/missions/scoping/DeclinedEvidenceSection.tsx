@@ -4,16 +4,15 @@ import { AlertCircle, Check, RotateCw, FileWarning, ChevronRight } from 'lucide-
 import { supabase } from '../../../lib/supabase'
 import { ErrorAlert } from '../../../components/ui/ErrorAlert'
 import { useToast } from '../../../hooks/useToast'
-import { useMissionEvidenceRequests } from '../useMissionEvidenceRequests'
+import type { UseMissionEvidenceRequestsResult } from '../useMissionEvidenceRequests'
 import type {
   MissionEvidenceRequest,
   EvidenceDeclineReason,
   EvidenceRequestStatus,
 } from '../../../types/database.types'
 
-interface DeclinedEvidenceSectionProps {
-  missionId: string
-}
+/** Lecture partagée avec l'écran parent : ses compteurs suivent chaque décision. */
+type DeclinedEvidenceSectionProps = Pick<UseMissionEvidenceRequestsResult, 'requests' | 'respondToDecline' | 'responding' | 'refetch'>
 
 interface EnrichedRequest extends MissionEvidenceRequest {
   evidenceName: string
@@ -44,10 +43,9 @@ const STATUS_LABEL: Record<EvidenceRequestStatus, string> = {
   escalated_to_finding: 'Constat créé',
 }
 
-export function DeclinedEvidenceSection({ missionId }: DeclinedEvidenceSectionProps): JSX.Element | null {
+export function DeclinedEvidenceSection({ requests, respondToDecline, responding, refetch }: DeclinedEvidenceSectionProps): JSX.Element | null {
   const navigate = useNavigate()
   const toast = useToast()
-  const { requests, respondToDecline, responding, refetch } = useMissionEvidenceRequests(missionId)
   const [enriched, setEnriched] = useState<EnrichedRequest[]>([])
   const [loading, setLoading] = useState(false)
   const [activeId, setActiveId] = useState<string | null>(null)
