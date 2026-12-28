@@ -6,7 +6,7 @@ type NotificationTarget = Pick<Notification, 'type' | 'link' | 'metadata'>
 
 const TEAM_TABS: Partial<Record<Notification['type'], MissionTab>> = {
   submission: 'fieldwork', approval: 'fieldwork', rejection: 'fieldwork',
-  client_response: 'client_review', mission_closure: 'closure',
+  client_response: 'client_review', mission_closure: 'closure', car: 'action_plan',
 }
 
 const CLIENT_TABS: Partial<Record<Notification['type'], string>> = {
@@ -30,6 +30,6 @@ export function resolveNotificationLink({ type, link, metadata }: NotificationTa
   const base = isSupervision ? '/controles/' + link.slice('/missions/'.length) : link
   const tab = TEAM_TABS[type]
   if (!tab || precise) return base
-  const assessment = metadata?.assessment_id
-  return `${base}?tab=${tab}${typeof assessment === 'string' ? `&assessment=${assessment}` : ''}`
+  const [name, target] = type === 'car' ? ['action', metadata?.action_id] : ['assessment', metadata?.assessment_id]
+  return `${base}?tab=${tab}${typeof target === 'string' ? `&${name}=${target}` : ''}`
 }

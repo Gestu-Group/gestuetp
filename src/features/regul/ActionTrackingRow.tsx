@@ -1,5 +1,6 @@
 import { ClipboardList, ExternalLink, CheckCircle2, RotateCcw, ArrowUpCircle } from 'lucide-react'
-import { actionLabel, isActionOverdue, useManualAction, type TrackedAction } from './useActionTracking'
+import { actionLabel, useManualAction, type TrackedAction } from './useActionTracking'
+import { actionDueDate, isActionLate } from '../missions/action-plan/actionState'
 import { useToast } from '../../hooks/useToast'
 
 const CLASS_BADGE: Record<string, { label: string; color: string }> = {
@@ -31,7 +32,7 @@ export function ActionTrackingRow({ action: a, canIssueMeasures, canHandleIncide
   const { busy, setStatus } = useManualAction()
   const cls = CLASS_BADGE[a.finding_classification]
   const st = STATUS_BADGE[a.status]
-  const overdue = isActionOverdue(a)
+  const overdue = isActionLate(a)
   const isManual = a.source === 'manual'
 
   const toggle = async (next: 'open' | 'closed'): Promise<void> => {
@@ -56,7 +57,7 @@ export function ActionTrackingRow({ action: a, canIssueMeasures, canHandleIncide
         </div>
         <p className="mt-0.5 text-[12.5px] text-gray-800 truncate">{actionLabel(a)}</p>
         <p className="mt-0.5 text-[11.5px] text-gray-400">
-          {a.entity_name}{a.mission_name ? ` · ${a.mission_name}` : ''} · Échéance {fmtDate(a.client_target_date ?? a.deadline)}
+          {a.entity_name}{a.mission_name ? ` · ${a.mission_name}` : ''} · Échéance {fmtDate(actionDueDate(a))}
         </p>
       </button>
       <div className="flex-shrink-0 flex items-center gap-1">

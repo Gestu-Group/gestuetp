@@ -1,3 +1,4 @@
+import { actionDueDate } from '../missions/action-plan/actionState'
 import type { AssessmentFinding, CorrectiveActionRequest, FindingClassification } from '../../types/database.types'
 
 export interface ActionPlanCAR extends CorrectiveActionRequest {
@@ -134,7 +135,7 @@ export async function generateActionPlanXLSX(data: ActionPlanXLSXData): Promise<
       car.description ?? '',
       car.client_root_cause ?? '',
       car.client_action ?? '',
-      formatDate(car.client_target_date ?? car.deadline),
+      formatDate(actionDueDate(car)),
       STATUS_LABEL[car.status] ?? car.status,
       VERIF_LABEL[car.verification_status] ?? car.verification_status,
     ])

@@ -4,6 +4,7 @@ import { fetchAssessmentCounts } from '../../lib/missionStats'
 import { useAuth } from '../../hooks/useAuth'
 import { fetchParentMap } from './hierarchyGraph'
 import type { RegulatoryProfile } from './useManageEntity'
+import { isActionLate } from '../missions/action-plan/actionState'
 
 export interface SubsidiaryRow {
   id: string
@@ -176,7 +177,6 @@ export function useSubsidiaries(): UseSubsidiariesResult {
       if (assessmentsErr) console.error('[useSubsidiaries] control_assessments:', assessmentsErr.message)
 
       // 5. CAR ouvertes en retard
-      const today = new Date().toISOString().slice(0, 10)
       const { data: overdueCarsRaw, error: overdueCarsErr } = (missionIds.length > 0
         ? await supabase
             .from('corrective_action_requests')
@@ -185,7 +185,7 @@ export function useSubsidiaries(): UseSubsidiariesResult {
             .neq('status', 'verified')
             .neq('status', 'closed')
             .abortSignal(ac.signal)
-        : { data: [] as Array<{ mission_id: string; deadline: string | null; client_target_date: string | null }>, error: null }) as { data: Array<{ mission_id: string; deadline: string | null; client_target_date: string | null }>; error: { message: string } | null }
+        : { data: [] as Array<{ mission_id: string; status: string; deadline: string | null; client_target_date: string | null }>, error: null }) as { data: Array<{ mission_id: string; status: string; deadline: string | null; client_target_date: string | null }>; error: { message: string } | null }
       if (ac.signal.aborted) return
       if (overdueCarsErr) console.error('[useSubsidiaries] corrective_action_requests:', overdueCarsErr.message)
       const overdueCars = overdueCarsRaw ?? []
@@ -225,10 +225,7 @@ export function useSubsidiaries(): UseSubsidiariesResult {
         // Retards
         const overdueCount = overdueCars
           .filter((c) => subMissionIds.has(c.mission_id))
-          .filter((c) => {
-            const due = c.client_target_date ?? c.deadline
-            return due !== null && due < today
-          }).length
+          .filter(isActionLate).length
 
         // Dernière revue (cycle clôturé le plus récent) + prochaine (cycle planned/in_progress avec end le plus proche)
         const subCycles = cycles.filter((c) => subMissionIds.has(c.mission_id))

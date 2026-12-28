@@ -1,6 +1,7 @@
 /** Cas particuliers : une permission précise, une donnée d'une autre entité, un secret. */
 import { EXPOSURE } from './exposure.ts'
 import { type Call, CRON_SECRET, type Persona } from './harness.ts'
+import { ACTION_PLAN } from './action-plan.ts'
 import { CLIENT_REVIEW } from './client-review.ts'
 import { PASSWORDS } from './passwords.ts'
 import { REMINDERS } from './reminders.ts'
@@ -125,4 +126,5 @@ export const SCENARIOS: Scenario[] = [
   ...EXPOSURE,
   ...PASSWORDS,
   ...CLIENT_REVIEW,
+  ...ACTION_PLAN,
 ]

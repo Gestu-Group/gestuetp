@@ -7,6 +7,8 @@ import { ClientActionPlanTab } from './tabs/ClientActionPlanTab'
 import { ClientReportsTab } from './tabs/ClientReportsTab'
 import { LoadingSpinner } from '../../../components/ui/LoadingSpinner'
 import { ErrorAlert } from '../../../components/ui/ErrorAlert'
+import { viewOf } from './plan/clientPlan'
+import { useClientPlan } from './plan/useClientPlan'
 import { useClientResults } from './results/useClientResults'
 import { CLIENT_TABS, CLIENT_TAB_SLUGS } from '../client-constants'
 import type { ClientTabKey } from '../client-constants'
@@ -18,7 +20,8 @@ export function ClientMissionDetailPage(): JSX.Element {
   const [params, setParams] = useSearchParams()
   const activeTab: ClientTabKey = CLIENT_TABS.find((t) => CLIENT_TAB_SLUGS[t.key] === params.get('onglet'))?.key ?? 'dashboard'
   const setActiveTab = (tab: ClientTabKey): void => setParams({ onglet: CLIENT_TAB_SLUGS[tab] })
-  // Une seule lecture pour l'onglet et son compteur.
+  // Une seule lecture pour chaque onglet et son compteur.
+  const plan = useClientPlan(mission?.id, mission?.client_id)
   const results = useClientResults(mission?.id, mission?.framework_id, mission?.status === 'client_review' || mission?.status === 'closure')
 
   if (loading) return <LoadingSpinner />
@@ -29,6 +32,10 @@ export function ClientMissionDetailPage(): JSX.Element {
   const canContribute = permission === 'contributor' || permission === 'approver'
   const canApprove = permission === 'approver'
   const toValidate = mission.asks_decision ? results.results.filter((r) => r.state === 'to_validate').length : 0
+
+  const waiting: Partial<Record<ClientTabKey, number>> = {
+    results: toValidate, action_plan: plan.cars.filter((c) => viewOf(c) === 'a-repondre').length,
+  }
 
   return (
     <div>
@@ -64,7 +71,7 @@ export function ClientMissionDetailPage(): JSX.Element {
                 : 'bg-white text-gray-600 border-gray-300 hover:border-forest-300'
             }`}
           >
-            {tab.label}{tab.key === 'results' && toValidate > 0 && ` (${toValidate})`}
+            {tab.label}{waiting[tab.key] ? ` (${waiting[tab.key]})` : ''}
           </button>
         ))}
       </div>
@@ -80,7 +87,7 @@ export function ClientMissionDetailPage(): JSX.Element {
         <ClientResultsTab mission={mission} data={results} canContribute={canContribute} canApprove={canApprove} />
       )}
       {activeTab === 'action_plan' && (
-        <ClientActionPlanTab mission={mission} canContribute={canContribute} />
+        <ClientActionPlanTab mission={mission} data={plan} canContribute={canContribute} />
       )}
       {activeTab === 'reports' && (
         <ClientReportsTab mission={mission} />

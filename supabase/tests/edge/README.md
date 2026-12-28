@@ -14,6 +14,7 @@ Chaque fonction est lancée en local face à un faux serveur Supabase. Elle n'a 
 - `steps.ts` : étapes d'une mission. Qui agit quand, et rien n'est écrit si une lecture échoue.
 - `reminders.ts` : relances par e-mail, face à une fausse messagerie. Destinataire, contenu, doublons et pannes.
 - `client-review.ts` : validation client. Qui est prévenu, et pas d'envoi si personne ne peut répondre.
+- `action-plan.ts` : plan d'action. Contenu d'une réponse, qui décide, et qui est prévenu.
 - `selftest.ts` : retire des contrôles sur une copie et vérifie que les essais le voient. À relancer après toute modification de ce dossier.
 
 Un refus n'est accepté que si la fonction n'a rien écrit. Une exception s'ajoute au registre avec sa raison, jamais pour faire passer le test.

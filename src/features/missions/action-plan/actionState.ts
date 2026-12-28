@@ -1,0 +1,26 @@
+import type { CARStatus } from '../../../types/database.types'
+
+/** Champs qui suffisent pour situer une action corrective dans le temps. */
+export interface ActionDates {
+  status: CARStatus | string
+  deadline: string | null
+  client_target_date: string | null
+}
+
+export const isActionDone = (a: Pick<ActionDates, 'status'>): boolean => a.status === 'verified' || a.status === 'closed'
+
+/** Date à tenir. Celle proposée par le client ne compte qu'une fois sa réponse acceptée. */
+export const actionDueDate = (a: ActionDates): string | null =>
+  isActionDone(a) ? a.client_target_date ?? a.deadline : a.deadline ?? a.client_target_date
+
+export const todayIso = (): string => new Date().toISOString().slice(0, 10)
+
+/** En retard le lendemain de la date à tenir, partout dans la plateforme. */
+export function isActionLate(a: ActionDates): boolean {
+  const due = actionDueDate(a)
+  return !isActionDone(a) && due !== null && due < todayIso()
+}
+
+/** Le client propose une date après l'échéance demandée. */
+export const isAfterDeadline = (a: Pick<ActionDates, 'deadline' | 'client_target_date'>): boolean =>
+  a.deadline !== null && a.client_target_date !== null && a.client_target_date > a.deadline
