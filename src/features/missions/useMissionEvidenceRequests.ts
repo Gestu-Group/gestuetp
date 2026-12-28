@@ -13,12 +13,12 @@ interface RespondToDeclineParams {
   finding_classification?: 'major_nc' | 'minor_nc' | 'observation'
 }
 
-interface UseMissionEvidenceRequestsResult {
+export interface UseMissionEvidenceRequestsResult {
   requests: MissionEvidenceRequest[]
   requestedIds: Set<string>
   loading: boolean
   error: string | null
-  requestEvidence: (missionId: string, evidenceCatalogIds: string[]) => Promise<{ ok: boolean; count: number }>
+  requestEvidence: (missionId: string, evidenceCatalogIds: string[], responseDays: number) => Promise<{ ok: boolean; count: number }>
   requesting: boolean
   respondToDecline: (params: RespondToDeclineParams) => Promise<{ ok: boolean; error?: string; assessment_id?: string }>
   responding: boolean
@@ -64,24 +64,24 @@ export function useMissionEvidenceRequests(missionId: string | undefined): UseMi
     return () => abortController.abort()
   }, [missionId, refreshKey])
 
-  const requestEvidence = useCallback(async (mId: string, evidenceCatalogIds: string[]): Promise<{ ok: boolean; count: number }> => {
+  const requestEvidence = useCallback(async (mId: string, evidenceCatalogIds: string[], responseDays: number): Promise<{ ok: boolean; count: number }> => {
     setRequesting(true)
 
     const { data, error: fnError } = await supabase.functions.invoke('request-evidence', {
-      body: { mission_id: mId, evidence_catalog_ids: evidenceCatalogIds },
+      body: { mission_id: mId, evidence_catalog_ids: evidenceCatalogIds, response_days: responseDays },
     })
 
     if (fnError) {
       const detail = await readInvokeError(fnError, data, 'Demande de preuves impossible')
       console.error('requestEvidence:', detail)
-      toast.error('Demande impossible', { description: detail })
+      toast.error(detail)
       setRequesting(false)
       return { ok: false, count: 0 }
     }
 
     if (data?.error) {
       console.error('requestEvidence:', data.error)
-      toast.error('Demande impossible', { description: String(data.error) })
+      toast.error(String(data.error))
       setRequesting(false)
       return { ok: false, count: 0 }
     }

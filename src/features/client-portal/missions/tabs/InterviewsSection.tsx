@@ -1,48 +1,48 @@
-import { Calendar, Check } from 'lucide-react'
+import { Calendar } from 'lucide-react'
+import { ErrorAlert } from '../../../../components/ui/ErrorAlert'
+import { interviewWhen, type ClientInterview } from '../interviews'
 import { useClientInterviews } from './useClientInterviews'
 
-/** Section « Entretiens » du portail client (extraite de ClientExchangesTab, CLAUDE.md §2). */
+const STATUS: Record<ClientInterview['status'], { label: string; badge: string; card: string }> = {
+  scheduled: { label: 'Prévu', badge: 'text-forest-700 bg-forest-100', card: 'border-forest-300 bg-forest-50' },
+  rescheduled: { label: 'Reporté, nouvelle date à venir', badge: 'text-amber-800 bg-amber-100', card: 'border-amber-200 bg-amber-50' },
+  cancelled: { label: 'Annulé', badge: 'text-red-700 bg-red-50', card: 'border-gray-200 bg-white' },
+  completed: { label: 'Terminé', badge: 'text-gray-600 bg-gray-100', card: 'border-gray-200 bg-white' },
+}
+
+/** Section « Entretiens » du portail client. */
 export function InterviewsSection({ missionId }: { missionId: string }): JSX.Element {
-  const { interviews, loading } = useClientInterviews(missionId)
+  const { interviews, loading, error } = useClientInterviews(missionId)
 
   return (
     <section>
       <div className="flex items-center gap-2 mb-3">
-        <Calendar size={15} className="text-forest-700" />
+        <Calendar size={15} className="text-forest-700" aria-hidden="true" />
         <h3 className="text-sm font-bold">Entretiens</h3>
-        {interviews.length > 0 && <span className="text-[10px] font-medium text-forest-700 bg-forest-50 px-2 py-0.5 rounded-full">{interviews.length}</span>}
       </div>
-      {loading ? (
-        <p className="text-xs text-gray-400 text-center py-4">Chargement...</p>
-      ) : interviews.length > 0 ? (
-        <div className="space-y-2">
-          {interviews.map((iv) => (
-            <div key={iv.id} className={`border rounded-lg overflow-hidden ${iv.status === 'scheduled' ? 'border-gold-200 bg-gold-50' : iv.status === 'completed' ? 'border-gray-200 bg-white opacity-60' : 'border-gray-200 bg-white'}`}>
-              <div className="flex items-center gap-2.5 px-3 py-2.5">
-                <Calendar size={15} />
-                <div className="flex-1 min-w-0">
-                  <p className="text-xs font-semibold">{iv.title}</p>
-                  <p className="text-[10px] text-gray-400">{iv.date_label} &middot; {iv.auditor_name}</p>
-                </div>
-                {iv.status === 'scheduled' && <span className="text-[10px] font-medium text-gold-600 bg-gold-100 px-2 py-0.5 rounded-full">Planifi&eacute;</span>}
-                {iv.status === 'confirmed' && <span className="text-[10px] font-medium text-green-600 bg-green-50 px-2 py-0.5 rounded-full inline-flex items-center gap-0.5"><Check size={10} /> Confirm&eacute;</span>}
-                {iv.status === 'completed' && <span className="text-[10px] font-medium text-gray-400 bg-gray-50 px-2 py-0.5 rounded-full">Termin&eacute;</span>}
-              </div>
-              {iv.controlCodes.length > 0 && (
-                <div className="px-3 pb-2 flex gap-1 flex-wrap">
-                  {iv.controlCodes.map((c) => (
-                    <span key={c} className="font-mono text-[8px] font-semibold bg-forest-50 text-forest-700 px-1.5 py-0.5 rounded">{c}</span>
-                  ))}
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-      ) : (
-        <div className="bg-white border border-gray-200 rounded-xl p-5 text-center">
-          <p className="text-xs text-gray-400">Les entretiens planifi&eacute;s appara&icirc;tront ici.</p>
-        </div>
+      {loading && <p role="status" className="text-xs text-gray-600 text-center py-4">Chargement des entretiens</p>}
+      {error && <ErrorAlert message="Vos entretiens ne se chargent pas. Rechargez la page." />}
+      {!loading && !error && interviews.length === 0 && (
+        <p className="bg-white border border-gray-200 rounded-xl p-5 text-center text-xs text-gray-600">Les entretiens prévus apparaîtront ici.</p>
       )}
+      <ul className="space-y-2">
+        {interviews.map((iv) => {
+          const status = STATUS[iv.status]
+          const off = iv.status === 'cancelled' || iv.status === 'rescheduled'
+          return (
+            <li key={iv.id} className={`border rounded-lg px-4 py-3 ${status.card}`}>
+              <div className="flex items-start justify-between gap-2 flex-wrap">
+                <p className="text-[13px] font-semibold text-gray-900 min-w-0 break-words">{iv.title}</p>
+                <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full ${status.badge}`}>{status.label}</span>
+              </div>
+              <p className={`text-[12px] text-gray-700 mt-1 ${off ? 'line-through' : ''}`}>{interviewWhen(iv)}</p>
+              {iv.location && <p className="text-[12px] text-gray-600 mt-0.5 break-words">Lieu : {iv.location}</p>}
+              {iv.auditor_name && <p className="text-[12px] text-gray-600 mt-0.5">Avec {iv.auditor_name}</p>}
+              {iv.topics.length > 0 && <p className="text-[12px] text-gray-600 mt-0.5">Sujets : {iv.topics.join(', ')}</p>}
+            </li>
+          )
+        })}
+      </ul>
     </section>
   )
 }

@@ -4,14 +4,14 @@ import { useAuth } from '../../../hooks/useAuth'
 import { loadReportTemplate } from '../../reports/loadReportTemplate'
 import { invokeEdgeFunction } from '../../../lib/invokeEdgeFunction'
 import type { ScopingNoteData } from '../../reports/scoping-note/context'
-import { supabase } from '../../../lib/supabase'
+import type { ScopingTab } from '../missionTab'
+import { isAwaited } from '../evidenceStatus'
 import { useScopingData } from './useScopingData'
 import { useSaveScoping } from './useSaveScoping'
 import { advanceMissionStatus } from '../advanceMissionStatus'
 import { useCabinetPermissions } from '../../../hooks/useCabinetPermissions'
 import { useReviewLabels } from '../../organization-settings/useReviewLabels'
 import { useMissionEvidenceRequests } from '../useMissionEvidenceRequests'
-import { useMissionDocuments } from '../useMissionDocuments'
 import { useMissionQuestionnaire } from '../useMissionQuestionnaire'
 import { ScopingScopeTab } from './ScopingScopeTab'
 import { ScopingQuestionnaireTab } from './ScopingQuestionnaireTab'
@@ -44,7 +44,6 @@ interface MissionScopingTabProps {
   initialSubTab?: ScopingTab
 }
 
-export type ScopingTab = 'scope' | 'questionnaire' | 'documents' | 'risks' | 'actors'
 
 export function MissionScopingTab({ mission, members, domains, client, onRefetch, initialSubTab }: MissionScopingTabProps) {
   const { profile } = useAuth()
@@ -66,8 +65,9 @@ export function MissionScopingTab({ mission, members, domains, client, onRefetch
   const { exclusions, risks, loading, error, refetch: refetchScoping } = useScopingData(mission.id)
   const { addExclusion, removeExclusion, addRisk, removeRisk, saving, error: saveError } = useSaveScoping(refetchScoping)
   const { answeredCount, totalCount, refetch: refetchQuestionnaire } = useMissionQuestionnaire(mission.id)
-  const { documents } = useMissionDocuments(mission.id)
-  const { requests } = useMissionEvidenceRequests(mission.id)
+  // Lecture unique : les compteurs du cadrage suivent chaque demande et chaque décision.
+  const evidence = useMissionEvidenceRequests(mission.id)
+  const { requests } = evidence
   // Source unique pour les acteurs : le badge d'onglet ET le contenu partagent cet
   // état, sinon un ajout dans l'onglet ne rafraîchit pas le compteur (source unique).
   const { actors, loading: actorsLoading, error: actorsError, saving: actorsSaving, add: addActor, update: updateActor, remove: removeActor } = useMissionActors(mission.id)
@@ -98,45 +98,9 @@ export function MissionScopingTab({ mission, members, domains, client, onRefetch
 
   const questProgress = totalCount > 0 ? Math.round((answeredCount / totalCount) * 100) : 0
 
-  // Compute documents received vs expected based on mission_evidence_requests
-  // - docsExpected: number of unique evidence names requested by the auditor
-  // - docsReceived: number of those evidence names that have at least one matching document
-  //   (matched via [EVIDENCE:name] tag in document.description)
-  const [docsExpected, setDocsExpected] = useState(0)
-  const [docsReceived, setDocsReceived] = useState(0)
-
-  useEffect(() => {
-    if (requests.length === 0) {
-      setDocsExpected(0)
-      setDocsReceived(0)
-      return
-    }
-
-    const controller = new AbortController()
-    const fetchEvidenceNames = async (): Promise<void> => {
-      const catalogIds = requests.map((r) => r.evidence_catalog_id)
-      const { data: catalogItems } = await supabase
-        .from('evidence_catalog')
-        .select('name')
-        .in('id', catalogIds)
-        .abortSignal(controller.signal)
-
-      if (controller.signal.aborted) return
-
-      const expectedNames = new Set((catalogItems ?? []).map((c) => c.name))
-      const uploadedNames = new Set<string>()
-      for (const doc of documents) {
-        const match = doc.description?.match(/\[EVIDENCE:(.+?)\]/)
-        if (match && expectedNames.has(match[1])) uploadedNames.add(match[1])
-      }
-
-      setDocsExpected(expectedNames.size)
-      setDocsReceived(uploadedNames.size)
-    }
-
-    fetchEvidenceNames().catch(() => { /* abort au démontage : ignoré */ })
-    return () => controller.abort()
-  }, [requests, documents])
+  // Le statut de chaque demande est tenu par la base à chaque dépôt.
+  const docsExpected = requests.length
+  const docsReceived = requests.filter((r) => r.status === 'uploaded').length
 
   const handleAddExclusion = useCallback((controlId: string, reason: string) => {
     addExclusion({ mission_id: mission.id, control_id: controlId, reason })
@@ -152,7 +116,7 @@ export function MissionScopingTab({ mission, members, domains, client, onRefetch
     setActionSuccess(null)
     // Insert via Edge Function (service_role) : l'insert REST direct \u00e9tait bloqu\u00e9 par la
     // RLS (pas de policy INSERT pour authenticated). RFC n\u00b017 Lot 3.
-    const pendingDocs = requests.filter((r) => r.status === 'pending').length
+    const pendingDocs = requests.filter((r) => isAwaited(r.status)).length
     const questPending = totalCount - answeredCount
     const res = await invokeEdgeFunction<{ count: number }>('remind-client', { mission_id: mission.id, questPending, pendingDocs })
     if (!res.ok) {
@@ -237,7 +201,7 @@ export function MissionScopingTab({ mission, members, domains, client, onRefetch
         {showQuestionnaire && activeTab === 'questionnaire' && <ScopingQuestionnaireTab mission={mission} onRefetch={() => { onRefetch(); refetchQuestionnaire() }} showPortal={showPortal} />}
         {showDocuments && activeTab === 'documents' && (
           <div className="flex-1 overflow-y-auto p-4">
-            <ScopingDocumentsTab missionId={mission.id} domains={domains} exclusions={exclusions} showPortal={showPortal} />
+            <ScopingDocumentsTab evidence={evidence} missionId={mission.id} domains={domains} exclusions={exclusions} showPortal={showPortal} />
           </div>
         )}
         {showRisks && activeTab === 'risks' && (

@@ -9,6 +9,7 @@ import { usePlanningData } from './usePlanningData'
 import { useSavePlanning } from './useSavePlanning'
 import { useAssignControls } from '../useAssignControls'
 import { useInterviews } from './useInterviews'
+import { STATUS_NOTICE } from './interviewNotice'
 import { useInterviewRelations } from './useInterviewRelations'
 import { generateWorkProgram } from './generateWorkProgram'
 import { WorkProgramTable, type WorkFilter } from './WorkProgramTable'
@@ -316,7 +317,7 @@ export function MissionPlanningTab({ mission, domains, members, assignments, onR
           <InterviewsPanel interviews={interviews} contacts={contacts}
             onAdd={() => setShowInterviewModal(true)}
             onEdit={(iv) => setEditingInterview(iv)}
-            onStatusChange={(id, status) => updateInterview(id, { status })}
+            onStatusChange={(id, status) => updateInterview(id, { status }, STATUS_NOTICE[status])}
             onDelete={(id) => deleteInterview(id)}
             saving={interviewSaving} />
         )}

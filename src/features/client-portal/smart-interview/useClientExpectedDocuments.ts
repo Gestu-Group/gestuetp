@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '../../../lib/supabase'
+import { combinedStatus, isAwaited } from '../../missions/evidenceStatus'
 import type { EvidenceRequestStatus, EvidenceDeclineReason } from '../../../types/database.types'
 
 export interface ExpectedDocument {
@@ -16,6 +17,9 @@ export interface ExpectedDocument {
   uploadedFileName: string | null
   /** IDs des mission_evidence_requests sous-jacentes - utilisé par l'edge function. */
   evidenceRequestIds: string[]
+  /** Parmi ces demandes, celles qui attendent un document et celles déclarées indisponibles. */
+  awaitedIds: string[]
+  declinedIds: string[]
   /** Si déclaration en cours : motif, justification, auteur, date. */
   declineReason: EvidenceDeclineReason | null
   declineJustification: string | null
@@ -23,6 +27,10 @@ export interface ExpectedDocument {
   /** Si décision auditeur (accept/reissue/escalate) : commentaire. */
   auditorResponse: string | null
   auditorDecidedAt: string | null
+  /** Date limite la plus proche parmi les demandes en attente. */
+  dueDate: string | null
+  /** Demande qui attend encore un document. */
+  openRequestId: string | null
 }
 
 interface UseClientExpectedDocumentsReturn {
@@ -34,6 +42,7 @@ interface UseClientExpectedDocumentsReturn {
   coveredControls: number
   totalControls: number
   loading: boolean
+  error: boolean
   refetch: () => void
 }
 
@@ -46,6 +55,7 @@ export function useClientExpectedDocuments(missionId: string): UseClientExpected
   const [coveredControls, setCoveredControls] = useState(0)
   const [totalControls, setTotalControls] = useState(0)
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState(false)
   const [refreshKey, setRefreshKey] = useState(0)
   const refetch = useCallback(() => setRefreshKey((k) => k + 1), [])
 
@@ -54,6 +64,7 @@ export function useClientExpectedDocuments(missionId: string): UseClientExpected
 
     const fetchData = async (): Promise<void> => {
       setLoading(true)
+      setError(false)
 
       const session = await supabase.auth.getSession()
       const token = session.data.session?.access_token
@@ -67,7 +78,7 @@ export function useClientExpectedDocuments(missionId: string): UseClientExpected
       //    On charge aussi le statut + les colonnes decline_* / auditor_* pour
       //    surfacer les déclarations en cours et les décisions auditeur.
       const reqSelect = [
-        'id', 'evidence_catalog_id', 'status',
+        'id', 'evidence_catalog_id', 'status', 'due_date',
         'decline_reason', 'decline_justification', 'declined_at',
         'auditor_response', 'auditor_decided_at',
       ].join(',')
@@ -76,11 +87,12 @@ export function useClientExpectedDocuments(missionId: string): UseClientExpected
         { headers, signal: controller.signal }
       )
       if (controller.signal.aborted) return
-      if (!reqRes.ok) { setLoading(false); return }
+      if (!reqRes.ok) throw new Error(`demandes: ${reqRes.status}`)
       const requestRows = await reqRes.json() as {
         id: string
         evidence_catalog_id: string
         status: EvidenceRequestStatus
+        due_date: string | null
         decline_reason: EvidenceDeclineReason | null
         decline_justification: string | null
         declined_at: string | null
@@ -105,7 +117,7 @@ export function useClientExpectedDocuments(missionId: string): UseClientExpected
         { headers, signal: controller.signal }
       )
       if (controller.signal.aborted) return
-      if (!catRes.ok) { setLoading(false); return }
+      if (!catRes.ok) throw new Error(`catalogue: ${catRes.status}`)
       const catalogItems = await catRes.json() as {
         id: string; name: string; description: string | null; is_required: boolean; control_id: string; evidence_item_id: string | null
       }[]
@@ -158,9 +170,9 @@ export function useClientExpectedDocuments(missionId: string): UseClientExpected
       }
       setTotalControls(totalCtrlCount)
 
-      // 5. Check which have been uploaded (id-based via evidence_item_id, repli nom pour le legacy)
+      // 5. Check which have been uploaded (nom du dernier fichier ; le statut, lui, est tenu par la base)
       const docRes = await fetch(
-        `${baseUrl}/rest/v1/documents?mission_id=eq.${missionId}&select=file_name,description,evidence_item_id`,
+        `${baseUrl}/rest/v1/documents?mission_id=eq.${missionId}&select=file_name,description,evidence_item_id&order=created_at.desc`,
         { headers, signal: controller.signal }
       )
       if (controller.signal.aborted) return
@@ -168,20 +180,15 @@ export function useClientExpectedDocuments(missionId: string): UseClientExpected
         ? await docRes.json() as { file_name: string; description: string | null; evidence_item_id: string | null }[]
         : []
 
-      const uploadedEvidenceNames = new Set<string>()
       const uploadedFileMap = new Map<string, string>()
-      const uploadedItemIds = new Set<string>()
       const uploadedItemFileMap = new Map<string, string>()
       for (const doc of uploadedDocs) {
         if (doc.evidence_item_id) {
-          uploadedItemIds.add(doc.evidence_item_id)
           if (!uploadedItemFileMap.has(doc.evidence_item_id)) uploadedItemFileMap.set(doc.evidence_item_id, doc.file_name)
         }
         const match = doc.description?.match(/\[EVIDENCE:(.+?)\]/)
-        if (match) {
-          uploadedEvidenceNames.add(match[1])
-          uploadedFileMap.set(match[1], doc.file_name)
-        }
+        // Du plus récent au plus ancien : le premier rencontré est le dernier envoyé.
+        if (match && !uploadedFileMap.has(match[1])) uploadedFileMap.set(match[1], doc.file_name)
       }
 
       // 6. Group by name (deduplicate), collect control codes + request statuses
@@ -191,6 +198,8 @@ export function useClientExpectedDocuments(missionId: string): UseClientExpected
         evidenceItemId: string | null
         evidenceRequestIds: string[]
         statuses: EvidenceRequestStatus[]
+        dueDate: string | null
+        openRequestId: string | null
         declineReason: EvidenceDeclineReason | null
         declineJustification: string | null
         declinedAt: string | null
@@ -211,6 +220,10 @@ export function useClientExpectedDocuments(missionId: string): UseClientExpected
           if (req) {
             existing.evidenceRequestIds.push(req.id)
             existing.statuses.push(req.status)
+            if (isAwaited(req.status)) {
+              if (req.due_date && (!existing.dueDate || req.due_date < existing.dueDate)) existing.dueDate = req.due_date
+              if (!existing.openRequestId || req.status === 'reissued') existing.openRequestId = req.id
+            }
             // Garder les méta de la déclaration la plus récente du groupe
             if (req.declined_at && (!existing.declinedAt || req.declined_at > existing.declinedAt)) {
               existing.declineReason = req.decline_reason
@@ -231,6 +244,8 @@ export function useClientExpectedDocuments(missionId: string): UseClientExpected
             evidenceItemId: cat.evidence_item_id,
             evidenceRequestIds: req ? [req.id] : [],
             statuses: req ? [req.status] : [],
+            dueDate: req && isAwaited(req.status) ? req.due_date : null,
+            openRequestId: req && isAwaited(req.status) ? req.id : null,
             declineReason: req?.decline_reason ?? null,
             declineJustification: req?.decline_justification ?? null,
             declinedAt: req?.declined_at ?? null,
@@ -245,24 +260,8 @@ export function useClientExpectedDocuments(missionId: string): UseClientExpected
       const coveredControlSet = new Set<string>()
 
       for (const [, group] of docGroups) {
-        const isUploaded = uploadedEvidenceNames.has(group.name) ||
-          (group.evidenceItemId != null && uploadedItemIds.has(group.evidenceItemId))
-        // Statut combiné côté client :
-        //  uploaded   → si au moins un fichier matche le nom (legacy [EVIDENCE:...])
-        //  sinon, on prend le statut DB le plus "avancé" du groupe :
-        //  escalated_to_finding > accepted > declined_by_client > reissued > pending
-        const order: EvidenceRequestStatus[] = [
-          'escalated_to_finding', 'accepted', 'declined_by_client', 'reissued', 'pending', 'uploaded',
-        ]
-        let combined: EvidenceRequestStatus = 'pending'
-        if (isUploaded) {
-          combined = 'uploaded'
-        } else {
-          for (const candidate of order) {
-            if (group.statuses.includes(candidate)) { combined = candidate; break }
-          }
-        }
-        if (isUploaded || combined === 'accepted' || combined === 'escalated_to_finding') {
+        const combined = combinedStatus(group.statuses)
+        if (combined === 'uploaded' || combined === 'accepted' || combined === 'escalated_to_finding') {
           group.controlCodes.forEach((c) => coveredControlSet.add(c))
         }
         result.push({
@@ -276,11 +275,15 @@ export function useClientExpectedDocuments(missionId: string): UseClientExpected
           status: combined,
           uploadedFileName: uploadedFileMap.get(group.name) ?? (group.evidenceItemId ? uploadedItemFileMap.get(group.evidenceItemId) ?? null : null),
           evidenceRequestIds: group.evidenceRequestIds,
+          awaitedIds: group.evidenceRequestIds.filter((_, i) => isAwaited(group.statuses[i])),
+          declinedIds: group.evidenceRequestIds.filter((_, i) => group.statuses[i] === 'declined_by_client'),
           declineReason: group.declineReason,
           declineJustification: group.declineJustification,
           declinedAt: group.declinedAt,
           auditorResponse: group.auditorResponse,
           auditorDecidedAt: group.auditorDecidedAt,
+          dueDate: group.dueDate,
+          openRequestId: group.openRequestId,
         })
       }
 
@@ -301,17 +304,20 @@ export function useClientExpectedDocuments(missionId: string): UseClientExpected
       setLoading(false)
     }
 
-    fetchData().catch(() => {
+    fetchData().catch((err: unknown) => {
       // Abort au démontage/changement de mission : rejet attendu, on l'ignore
-      if (!controller.signal.aborted) setLoading(false)
+      if (controller.signal.aborted) return
+      console.error('useClientExpectedDocuments:', err instanceof Error ? err.message : err)
+      setError(true)
+      setLoading(false)
     })
     return () => controller.abort()
   }, [missionId, refreshKey])
 
-  const pendingCount = expectedDocs.filter((d) => d.status === 'pending' || d.status === 'reissued').length
+  const pendingCount = expectedDocs.filter((d) => isAwaited(d.status)).length
   const uploadedCount = expectedDocs.filter((d) => d.status === 'uploaded').length
   const declinedCount = expectedDocs.filter((d) => d.status === 'declined_by_client').length
   const acceptedCount = expectedDocs.filter((d) => d.status === 'accepted' || d.status === 'escalated_to_finding').length
 
-  return { expectedDocs, pendingCount, uploadedCount, declinedCount, acceptedCount, coveredControls, totalControls, loading, refetch }
+  return { expectedDocs, pendingCount, uploadedCount, declinedCount, acceptedCount, coveredControls, totalControls, loading, error, refetch }
 }

@@ -1,5 +1,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { corsHeaders } from '../_shared/cors.ts'
+import { DEFAULT_DOCUMENT_DAYS, dueIn, informClientOfExchange, MAX_DOCUMENT_DAYS } from '../_shared/client-exchanges.ts'
+import { MISSION_CLOSED, refuse } from '../_shared/mission-steps.ts'
 import { isInMissionTeam, NOT_IN_TEAM } from '../_shared/mission-team.ts'
 import { mfaRefusal } from '../_shared/mfa.ts'
 
@@ -56,9 +58,10 @@ Deno.serve(async (req) => {
     }
 
     // 2. Parser le payload
-    const { mission_id, evidence_catalog_ids } = await req.json() as {
+    const { mission_id, evidence_catalog_ids, response_days = DEFAULT_DOCUMENT_DAYS } = await req.json() as {
       mission_id: string
       evidence_catalog_ids: string[]
+      response_days?: number
     }
 
     if (!mission_id || !evidence_catalog_ids || evidence_catalog_ids.length === 0) {
@@ -68,10 +71,14 @@ Deno.serve(async (req) => {
       )
     }
 
+    if (!Number.isInteger(response_days) || response_days < 1 || response_days > MAX_DOCUMENT_DAYS) {
+      return refuse(`Le délai va de 1 à ${MAX_DOCUMENT_DAYS} jours.`, 400)
+    }
+
     // 3. Verifier la mission
     const { data: mission } = await supabaseAdmin
       .from('missions')
-      .select('id, cabinet_id, lead_auditor_id, associate_id')
+      .select('id, name, status, cabinet_id, client_id, lead_auditor_id, associate_id')
       .eq('id', mission_id)
       .single()
 
@@ -94,6 +101,8 @@ Deno.serve(async (req) => {
         { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       )
     }
+
+    if (mission.status === 'closure') return refuse(MISSION_CLOSED, 409)
 
     // 4. Résoudre la preuve canonique de chaque ligne catalogue pour dédupliquer :
     //    une seule demande par preuve mutualisée (evidence_item_id), en conservant
@@ -122,7 +131,9 @@ Deno.serve(async (req) => {
       }
     }
 
-    let count = 0
+    // Un document déjà demandé garde son suivi : il n'est ni redemandé, ni remis en attente.
+    const due_date = dueIn(response_days)
+    const created: string[] = []
 
     if (canonicalByItem.size > 0) {
       const canonicalEntries = [...canonicalByItem.entries()].map(([itemId, repCatalogId]) => ({
@@ -131,10 +142,11 @@ Deno.serve(async (req) => {
         evidence_item_id: itemId,
         requested_by: callerProfile.id,
         status: 'pending',
+        due_date,
       }))
       const { data: ins1, error: err1 } = await supabaseAdmin
         .from('mission_evidence_requests')
-        .upsert(canonicalEntries, { onConflict: 'mission_id,evidence_item_id' })
+        .upsert(canonicalEntries, { onConflict: 'mission_id,evidence_item_id', ignoreDuplicates: true })
         .select('id')
       if (err1) {
         console.error('request-evidence canonical insert:', err1.message)
@@ -143,7 +155,7 @@ Deno.serve(async (req) => {
           { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
         )
       }
-      count += ins1?.length ?? 0
+      created.push(...(ins1 ?? []).map((r) => r.id))
     }
 
     if (legacyCatalogIds.length > 0) {
@@ -152,10 +164,11 @@ Deno.serve(async (req) => {
         evidence_catalog_id: ecId,
         requested_by: callerProfile.id,
         status: 'pending',
+        due_date,
       }))
       const { data: ins2, error: err2 } = await supabaseAdmin
         .from('mission_evidence_requests')
-        .upsert(legacyEntries, { onConflict: 'mission_id,evidence_catalog_id' })
+        .upsert(legacyEntries, { onConflict: 'mission_id,evidence_catalog_id', ignoreDuplicates: true })
         .select('id')
       if (err2) {
         console.error('request-evidence legacy insert:', err2.message)
@@ -164,11 +177,20 @@ Deno.serve(async (req) => {
           { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
         )
       }
-      count += ins2?.length ?? 0
+      created.push(...(ins2 ?? []).map((r) => r.id))
+    }
+
+    if (created.length > 0) {
+      // Un document déjà au dossier répond tout de suite à la demande : le client n'a rien à envoyer.
+      const { data: waiting, error: waitingError } = await supabaseAdmin
+        .from('mission_evidence_requests').select('id').in('id', created).eq('status', 'pending')
+      if (waitingError) console.error('request-evidence attente:', waitingError.message)
+      const count = waiting?.length ?? 0
+      if (count > 0) await informClientOfExchange(supabaseAdmin, mission, { kind: 'documents', count, dueDate: due_date })
     }
 
     return new Response(
-      JSON.stringify({ success: true, count }),
+      JSON.stringify({ success: true, count: created.length }),
       { status: 201, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     )
   } catch (err) {

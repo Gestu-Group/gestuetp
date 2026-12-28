@@ -21,6 +21,8 @@ const MUTATIONS: Mutation[] = [
   { label: 'réponse à une action sans rôle sur la mission', file: 'respond-car/index.ts', from: '!(await hasMissionRole(admin, caller.id, mission, ACTION_ROLES))', to: 'false', fns: 'respond-car', expect: 'collègue sans droit' },
   { label: 'preuve sans rôle sur la mission', file: 'submit-car-proof/index.ts', from: '!(await hasMissionRole(admin, caller.id, mission, ACTION_ROLES))', to: 'false', fns: 'submit-car-proof', expect: 'collègue sans droit' },
   { label: 'fichier d’un autre dossier accepté', file: '_shared/action-proofs.ts', from: '`${folder}/${r.name}` === path', to: 'path.endsWith(r.name)', fns: 'submit-car-proof', expect: 'fichier d’une autre personne' },
+  { label: 'dépôt sans rôle sur la mission', file: 'submit-client-document/index.ts', from: '!(await hasMissionRole(admin, caller.id, mission, ACTION_ROLES))', to: 'false', fns: 'submit-client-document', expect: 'collègue sans droit' },
+  { label: 'entretien d’une mission étrangère', file: 'notify-interview/index.ts', from: 'if (!team.ok)', to: 'if (false)', fns: 'notify-interview', expect: 'hors équipe' },
   { label: 'décision sur une action par un simple membre', file: 'verify-car/index.ts', from: 'mission.lead_auditor_id !== caller.id && mission.associate_id !== caller.id', to: 'false', fns: 'verify-car', expect: 'membre de la mission' },
   { label: 'envoi au client sans approbateur', file: 'send-to-client-review/index.ts', from: 'approvers.length === 0 && !mission.is_demo', to: 'false', fns: 'send-to-client-review', expect: 'aucun approbateur' },
   { label: 'secret envoyé à l\'IA', file: '_shared/ai-doc-exposure.ts', from: "if ((doc.ai_secret_count ?? 0) > 0) return 'blocked'", to: '', fns: 'ai-documents,smart-analyse', expect: 'avec secret' },

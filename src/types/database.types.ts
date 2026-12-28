@@ -511,6 +511,8 @@ export interface MissionEvidenceRequest {
   requested_by: string
   status: EvidenceRequestStatus
   created_at: string
+  /** Date limite d'envoi laissée au client. */
+  due_date?: string | null
   decline_reason?: EvidenceDeclineReason | null
   decline_justification?: string | null
   declined_by?: string | null
@@ -2500,6 +2502,20 @@ export interface Database {
     }
     Views: Record<string, never>
     Functions: {
+      client_mission_interviews: {
+        Args: { p_mission: string }
+        Returns: {
+          id: string
+          title: string
+          scheduled_date: string
+          scheduled_time: string | null
+          duration_minutes: number | null
+          location: string | null
+          status: InterviewStatus
+          auditor_name: string | null
+          topics: string[]
+        }[]
+      }
       client_mission_results: {
         Args: { p_mission: string }
         Returns: {

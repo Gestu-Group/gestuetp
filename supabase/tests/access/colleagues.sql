@@ -209,9 +209,28 @@ begin
   end loop;
   insert into public.client_action_items (mission_id, title, due_date, created_by) values (m.id, 'Test', current_date, pg_temp.id('chef')) returning id into v_id;
   insert into ids values ('recommandation', v_id);
-  insert into public.interview_schedules (mission_id, auditor_id, title, scheduled_date, scheduled_time)
-    values (m.id, pg_temp.id('auditeur'), 'Test', current_date, '10:00') returning id into v_id;
+  insert into public.interview_schedules (mission_id, auditor_id, title, scheduled_date, scheduled_time, notes)
+    values (m.id, pg_temp.id('auditeur'), 'Test', current_date, '10:00', 'Note interne') returning id into v_id;
   insert into ids values ('entretien', v_id);
+  insert into public.audit_topics (mission_id, name) values (m.id, 'Test sujet') returning id into v_ver;
+  insert into public.interview_topics (interview_id, topic_id) values (v_id, v_ver);
+  -- Contact en lecture seule, et questionnaires : mission en cours, mission clôturée.
+  v_auth := gen_random_uuid(); v_user := gen_random_uuid();
+  insert into auth.users (id, email, aud, role) values (v_auth, v_auth || '@collegue.test', 'authenticated', 'authenticated');
+  insert into public.users (id, auth_id, organization_id, email, first_name, last_name, role) values (v_user, v_auth, m.client_id, v_auth || '@collegue.test', 'Test', 'lecteur', 'client');
+  insert into ids values ('lecteur', v_user), ('lecteur_auth', v_auth);
+  insert into public.client_portal_contacts (user_id, contact_name, email, client_org_id) values (v_user, 'Test', v_auth || '@collegue.test', m.client_id) returning id into v_contact;
+  insert into public.client_mission_access (contact_id, mission_id, permission, granted_by) values (v_contact, m.id, 'viewer', pg_temp.id('chef'));
+  delete from public.questionnaire_instances where mission_id = m.id;
+  foreach v_who in array array['questionnaire', 'questionnaire_clos'] loop
+    insert into public.questionnaire_instances (mission_id, template_id, snapshot)
+      select case v_who when 'questionnaire' then m.id else pg_temp.id('mission_close') end, t.id, '{}' from public.questionnaire_templates t limit 1 returning id into v_id;
+    insert into ids values (v_who, v_id);
+    insert into public.questionnaire_responses (instance_id, question_code, response, skip_reason, responded_by) values
+      (v_id, 'TEST-1', '{"value": "a"}', null, pg_temp.id('approbateur')),
+      (v_id, 'TEST-3', '{"value": "a"}', null, v_user), (v_id, 'TEST-4', '{"value": null}', 'unknown', v_user);
+    insert into public.questionnaire_responses (instance_id, question_code, response, is_prefilled, responded_by) values (v_id, 'TEST-PRE', '{"value": "a"}', true, v_user);
+  end loop;
   insert into public.evidence_catalog (control_id, name) select control_id, 'Test ' || gen_random_uuid() from public.control_assessments where id = a[1] returning id into v_ver;
   insert into public.mission_evidence_requests (mission_id, evidence_catalog_id, requested_by) values (m.id, v_ver, pg_temp.id('chef')) returning id into v_id;
   insert into ids values ('demande', v_id);
@@ -303,7 +322,32 @@ insert into essais (qui, quoi, attendu, sql) values
   ('approbateur', 'avancer une recommandation', 'permis', $q$update public.client_action_items set status = 'done' where id = pg_temp.id('recommandation')$q$),
   ('approbateur', 'repousser la date d''une recommandation', 'refus', $q$update public.client_action_items set due_date = current_date + 90 where id = pg_temp.id('recommandation')$q$),
   ('auditeur', 'modifier une recommandation', 'permis', $q$update public.client_action_items set due_date = current_date + 90 where id = pg_temp.id('recommandation')$q$),
-  ('approbateur', 'lire un entretien', 'permis', $q$select 1 from public.interview_schedules where id = pg_temp.id('entretien')$q$),
+  ('approbateur', 'lire la fiche de travail d''un entretien', 'refus', $q$select 1 from public.interview_schedules where id = pg_temp.id('entretien')$q$),
+  ('approbateur', 'consulter un entretien', 'permis', $q$select 1 from public.client_mission_interviews(pg_temp.id('mission')) i where i.id = pg_temp.id('entretien') and i.topics = array['Test sujet']$q$),
+  ('approbateur', 'lire une note d''entretien au portail', 'refus', $q$select 1 from public.client_mission_interviews(pg_temp.id('mission')) i where i::text like '%Note interne%'$q$),
+  ('seul', 'consulter les entretiens du client d''un autre cabinet', 'refus', $q$select 1 from public.client_mission_interviews(pg_temp.id('mission'))$q$),
+  ('auditeur', 'lire la fiche de travail d''un entretien', 'permis', $q$select 1 from public.interview_schedules where id = pg_temp.id('entretien') and notes = 'Note interne'$q$),
+  -- Questionnaire (00409)
+  ('approbateur', 'répondre au questionnaire', 'permis', $q$insert into public.questionnaire_responses (instance_id, question_code, response, responded_by) values (pg_temp.id('questionnaire'), 'TEST-2', '{"value": "a"}', pg_temp.id('approbateur'))$q$),
+  ('approbateur', 'répondre au nom d''un auditeur', 'refus', $q$insert into public.questionnaire_responses (instance_id, question_code, response, responded_by) values (pg_temp.id('questionnaire'), 'TEST-2', '{"value": "a"}', pg_temp.id('chef'))$q$),
+  ('approbateur', 'faire passer sa réponse pour une saisie de l''équipe', 'refus', $q$insert into public.questionnaire_responses (instance_id, question_code, response, responded_by, entered_by_auditor) values (pg_temp.id('questionnaire'), 'TEST-2', '{"value": "a"}', pg_temp.id('approbateur'), true)$q$),
+  ('approbateur', 'corriger sa réponse', 'permis', $q$update public.questionnaire_responses set response = '{"value": "b"}' where instance_id = pg_temp.id('questionnaire') and question_code = 'TEST-1'$q$),
+  ('approbateur', 'corriger la réponse d''un collègue', 'refus', $q$update public.questionnaire_responses set response = '{"value": "b"}', responded_by = pg_temp.id('approbateur') where instance_id = pg_temp.id('questionnaire') and question_code = 'TEST-3'$q$),
+  ('approbateur', 'compléter un « je ne sais pas » d''un collègue', 'permis', $q$insert into public.questionnaire_responses (instance_id, question_code, response, skip_reason, responded_by) values (pg_temp.id('questionnaire'), 'TEST-4', '{"value": "b"}', null, pg_temp.id('approbateur')) on conflict (instance_id, question_code) do update set response = excluded.response, skip_reason = excluded.skip_reason, responded_by = excluded.responded_by$q$),
+  ('approbateur', 'corriger sa réponse après la clôture', 'refus', $q$update public.questionnaire_responses set response = '{"value": "b"}' where instance_id = pg_temp.id('questionnaire_clos')$q$),
+  ('approbateur', 'répondre après la clôture', 'refus', $q$insert into public.questionnaire_responses (instance_id, question_code, response, responded_by) values (pg_temp.id('questionnaire_clos'), 'TEST-2', '{"value": "a"}', pg_temp.id('approbateur'))$q$),
+  ('approbateur', 'corriger une réponse préremplie', 'permis', $q$update public.questionnaire_responses set response = '{"value": "b"}', responded_by = pg_temp.id('approbateur') where instance_id = pg_temp.id('questionnaire') and question_code = 'TEST-PRE'$q$),
+  ('lecteur', 'répondre au questionnaire en lecture seule', 'refus', $q$insert into public.questionnaire_responses (instance_id, question_code, response, responded_by) values (pg_temp.id('questionnaire'), 'TEST-2', '{"value": "a"}', pg_temp.id('lecteur'))$q$),
+  ('auditeur', 'saisir une réponse pour le client', 'permis', $q$insert into public.questionnaire_responses (instance_id, question_code, response, responded_by, entered_by_auditor) values (pg_temp.id('questionnaire'), 'TEST-2', '{"value": "a"}', pg_temp.id('auditeur'), true)$q$),
+  -- Une demande suit les documents reçus (00409)
+  ('serveur', 'recevoir le document demandé', 'permis', $q$insert into public.documents (mission_id, uploaded_by, file_name, file_path, evidence_request_id) values (pg_temp.id('mission'), pg_temp.id('approbateur'), 'x', 'x', pg_temp.id('demande')); select 1 from public.mission_evidence_requests where id = pg_temp.id('demande') and status = 'uploaded'$q$),
+  ('serveur', 'recevoir un document sans rapport', 'refus', $q$insert into public.documents (mission_id, uploaded_by, file_name, file_path) values (pg_temp.id('mission'), pg_temp.id('approbateur'), 'x', 'x'); select 1 from public.mission_evidence_requests where id = pg_temp.id('demande') and status = 'uploaded'$q$),
+  ('serveur', 'retirer le document reçu', 'permis', $q$insert into public.documents (mission_id, uploaded_by, file_name, file_path, evidence_request_id) values (pg_temp.id('mission'), pg_temp.id('approbateur'), 'x', 'x', pg_temp.id('demande')); delete from public.documents where evidence_request_id = pg_temp.id('demande'); select 1 from public.mission_evidence_requests where id = pg_temp.id('demande') and status = 'pending'$q$),
+  ('serveur', 'demander une autre version : l''ancien document ne suffit plus', 'permis', $q$insert into public.documents (mission_id, uploaded_by, file_name, file_path, evidence_request_id, created_at) values (pg_temp.id('mission'), pg_temp.id('approbateur'), 'x', 'x', pg_temp.id('demande'), now() - interval '2 days'); update public.mission_evidence_requests set status = 'reissued', auditor_decided_at = now() - interval '1 day' where id = pg_temp.id('demande'); insert into public.documents (mission_id, uploaded_by, file_name, file_path) values (pg_temp.id('mission'), pg_temp.id('approbateur'), 'y', 'y'); select 1 from public.mission_evidence_requests where id = pg_temp.id('demande') and status = 'reissued'$q$),
+  ('serveur', 'recevoir l''autre version', 'permis', $q$update public.mission_evidence_requests set status = 'reissued', auditor_decided_at = now() - interval '1 day' where id = pg_temp.id('demande'); insert into public.documents (mission_id, uploaded_by, file_name, file_path, evidence_request_id) values (pg_temp.id('mission'), pg_temp.id('approbateur'), 'x', 'x', pg_temp.id('demande')); select 1 from public.mission_evidence_requests where id = pg_temp.id('demande') and status = 'uploaded'$q$),
+  ('serveur', 'garder un refus à trancher malgré un document', 'permis', $q$update public.mission_evidence_requests set status = 'declined_by_client' where id = pg_temp.id('demande'); insert into public.documents (mission_id, uploaded_by, file_name, file_path, evidence_request_id) values (pg_temp.id('mission'), pg_temp.id('approbateur'), 'x', 'x', pg_temp.id('demande')); select 1 from public.mission_evidence_requests where id = pg_temp.id('demande') and status = 'declined_by_client'$q$),
+  ('serveur', 'supprimer une mission avec ses documents et demandes', 'permis', $q$insert into public.documents (mission_id, uploaded_by, file_name, file_path, evidence_request_id) values (pg_temp.id('mission'), pg_temp.id('approbateur'), 'x', 'x', pg_temp.id('demande')); delete from public.missions where id = pg_temp.id('mission_debut'); select 1 where not exists (select 1 from public.missions where id = pg_temp.id('mission_debut'))$q$),
+  ('approbateur', 'recalculer les demandes sans passer par le serveur', 'refus', $q$select public.refresh_evidence_requests(pg_temp.id('mission'))$q$),
   ('approbateur', 'annuler un entretien', 'refus', $q$update public.interview_schedules set status = 'cancelled' where id = pg_temp.id('entretien')$q$),
   ('auditeur', 'annuler un entretien', 'permis', $q$update public.interview_schedules set status = 'cancelled' where id = pg_temp.id('entretien')$q$),
   ('approbateur', 'lire une demande de document', 'permis', $q$select 1 from public.mission_evidence_requests where id = pg_temp.id('demande')$q$),
@@ -417,13 +461,18 @@ insert into essais (qui, quoi, attendu, sql) values
   ('auditeur', 'supprimer un fichier', 'permis', $q$delete from storage.objects where name = 'missions/' || pg_temp.id('mission') || '/test-preuve'$q$),
   ('auditeur', 'remplacer un fichier', 'refus', $q$update storage.objects set metadata = '{}' where name = 'missions/' || pg_temp.id('mission') || '/test-preuve'$q$),
   ('auditeur', 'déposer un fichier', 'permis', $q$insert into storage.objects (bucket_id, name) values ('documents', 'missions/' || pg_temp.id('mission') || '/test-ajout')$q$),
-  ('auditeur', 'enregistrer un document', 'permis', $q$insert into public.documents (mission_id, uploaded_by, file_name, file_path) values (pg_temp.id('mission'), pg_temp.id('auditeur'), 'x', 'x')$q$),
+  ('auditeur', 'enregistrer un document', 'permis', $q$insert into public.documents (mission_id, uploaded_by, file_name, file_path) values (pg_temp.id('mission'), pg_temp.id('auditeur'), 'x', 'missions/' || pg_temp.id('mission') || '/x')$q$),
+  ('auditeur', 'enregistrer un document au nom d''un collègue', 'refus', $q$insert into public.documents (mission_id, uploaded_by, file_name, file_path) values (pg_temp.id('mission'), pg_temp.id('chef'), 'x', 'missions/' || pg_temp.id('mission') || '/x')$q$),
+  ('auditeur', 'enregistrer le fichier d''une autre mission', 'refus', $q$insert into public.documents (mission_id, uploaded_by, file_name, file_path) values (pg_temp.id('mission'), pg_temp.id('auditeur'), 'x', 'missions/' || pg_temp.id('mission_close') || '/x')$q$),
+  ('auditeur', 'enregistrer un chemin qui remonte de dossier', 'refus', $q$insert into public.documents (mission_id, uploaded_by, file_name, file_path) values (pg_temp.id('mission'), pg_temp.id('auditeur'), 'x', 'missions/' || pg_temp.id('mission') || '/../x')$q$),
   ('approbateur', 'lire une preuve', 'permis', $q$select 1 from storage.objects where name = 'missions/' || pg_temp.id('mission') || '/test-preuve'$q$),
   ('approbateur', 'supprimer un document', 'refus', $q$delete from public.documents where id = pg_temp.id('preuve_mission')$q$),
   ('approbateur', 'supprimer un fichier', 'refus', $q$delete from storage.objects where name = 'missions/' || pg_temp.id('mission') || '/test-preuve'$q$),
   ('approbateur', 'remplacer un fichier', 'refus', $q$update storage.objects set metadata = '{}' where name = 'missions/' || pg_temp.id('mission') || '/test-preuve'$q$),
-  ('approbateur', 'déposer un fichier', 'permis', $q$insert into storage.objects (bucket_id, name) values ('documents', 'missions/' || pg_temp.id('mission') || '/test-ajout')$q$),
-  ('approbateur', 'enregistrer un document', 'permis', $q$insert into public.documents (mission_id, uploaded_by, file_name, file_path) values (pg_temp.id('mission'), pg_temp.id('approbateur'), 'x', 'x')$q$),
+  ('approbateur', 'déposer un fichier sans passer par le serveur', 'refus', $q$insert into storage.objects (bucket_id, name) values ('documents', 'missions/' || pg_temp.id('mission') || '/test-ajout')$q$),
+  ('approbateur', 'enregistrer un document sans passer par le serveur', 'refus', $q$insert into public.documents (mission_id, uploaded_by, file_name, file_path) values (pg_temp.id('mission'), pg_temp.id('approbateur'), 'x', 'missions/' || pg_temp.id('mission') || '/x')$q$),
+  ('lecteur', 'déposer un fichier en lecture seule', 'refus', $q$insert into storage.objects (bucket_id, name) values ('documents', 'missions/' || pg_temp.id('mission') || '/test-ajout')$q$),
+  ('lecteur', 'lire une preuve en lecture seule', 'permis', $q$select 1 from storage.objects where name = 'missions/' || pg_temp.id('mission') || '/test-preuve'$q$),
   ('auditeur', 'lire une preuve après la clôture', 'permis', $q$select 1 from storage.objects where name = 'missions/' || pg_temp.id('mission_close') || '/test-preuve'$q$),
   ('auditeur', 'supprimer un document après la clôture', 'refus', $q$delete from public.documents where id = pg_temp.id('preuve_mission_close')$q$),
   ('auditeur', 'supprimer un fichier après la clôture', 'refus', $q$delete from storage.objects where name = 'missions/' || pg_temp.id('mission_close') || '/test-preuve'$q$),

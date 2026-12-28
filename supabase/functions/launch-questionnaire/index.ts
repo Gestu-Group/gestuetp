@@ -2,6 +2,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2'
 import { corsHeaders } from '../_shared/cors.ts'
 import { isInMissionTeam, NOT_IN_TEAM } from '../_shared/mission-team.ts'
 import { mfaRefusal } from '../_shared/mfa.ts'
+import { informClientOfExchange } from '../_shared/client-exchanges.ts'
 import { getClientContext } from '../_shared/client-context.ts'
 import { logActivity } from '../_shared/audit-log.ts'
 
@@ -85,7 +86,7 @@ Deno.serve(async (req) => {
     // 3. Charger la mission
     const { data: mission, error: mErr } = await supabaseAdmin
       .from('missions')
-      .select('id, framework_id, cabinet_id, client_id, lead_auditor_id, associate_id')
+      .select('id, name, framework_id, cabinet_id, client_id, lead_auditor_id, associate_id')
       .eq('id', mission_id)
       .single()
 
@@ -289,7 +290,7 @@ Deno.serve(async (req) => {
             instance_id: instance.id,
             question_code: q.code,
             response: { value },
-            responded_by: caller.id,
+            responded_by: cp.id,
             is_prefilled: true,
           })
         }
@@ -319,6 +320,8 @@ Deno.serve(async (req) => {
       action: 'questionnaire.launched', targetType: 'mission', targetId: mission_id,
       summary: 'Questionnaire de cadrage lancé',
     })
+
+    await informClientOfExchange(supabaseAdmin, mission, { kind: 'questionnaire', dueDate: due_date?.slice(0, 10) || null })
 
     return new Response(
       JSON.stringify({ success: true, instance_id: instance.id, prefilled_count: prefilledCount }),

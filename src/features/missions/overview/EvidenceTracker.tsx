@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from 'react'
 import { Paperclip, Check, Circle, ChevronDown, ChevronRight, Send, Search, Star } from 'lucide-react'
 import { Badge } from '../../../components/ui/Badge'
+import { DOCUMENT_RESPONSE_DAYS_DEFAULT } from '../../../lib/constants'
 import { useMissionEvidenceRequests } from '../useMissionEvidenceRequests'
 import { useEvidenceCatalog } from '../useEvidenceCatalog'
 import { useMissionEvidenceOverrides } from '../useMissionEvidenceOverrides'
@@ -178,7 +179,7 @@ export function EvidenceTracker({ missionId, domains, documents }: EvidenceTrack
 
   const handleSubmitRequest = async (): Promise<void> => {
     if (selected.size === 0) return
-    const { ok } = await requestEvidence(missionId, Array.from(selected))
+    const { ok } = await requestEvidence(missionId, Array.from(selected), DOCUMENT_RESPONSE_DAYS_DEFAULT)
     if (ok) {
       setSelected(new Set())
       refetchRequests()

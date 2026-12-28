@@ -31,7 +31,7 @@ function Preferences({ userId, email, onRetry }: { userId: string; email: string
   const types: { type: NotificationType; label: string; text: string }[] = [
     { type: 'client_review', label: 'Résultats à valider', text: `Quand ${provider} vous transmet des résultats.` },
     { type: 'car', label: 'Actions correctives', text: `Quand ${provider} accepte votre réponse ou demande une précision.` },
-    { type: 'invitation', label: 'Relances', text: `Quand ${provider} vous rappelle une demande en attente.` },
+    { type: 'invitation', label: 'Échanges et relances', text: `Quand ${provider} demande un document, envoie un questionnaire, prévoit un entretien ou vous relance.` },
   ]
   const save = async (label: string, action: Promise<boolean>): Promise<void> => {
     setFailed(null)
