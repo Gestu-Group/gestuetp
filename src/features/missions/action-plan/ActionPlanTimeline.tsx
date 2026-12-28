@@ -1,4 +1,5 @@
 import { actionDueDate, isActionLate } from './actionState'
+import { actionStatus } from './actionStatus'
 import { getEffectiveClassification, type ActionPlanCAR } from '../../reports/generateActionPlanXLSX'
 
 interface ActionPlanTimelineProps {
@@ -91,12 +92,6 @@ export function ActionPlanTimeline({ cars, onSelect }: ActionPlanTimelineProps):
 }
 
 function StatusBadge({ status }: { status: string }): JSX.Element {
-  const cfg: Record<string, { label: string; color: string }> = {
-    open: { label: 'Ouvert', color: 'text-amber-700 bg-amber-50' },
-    client_responded: { label: 'À vérifier', color: 'text-blue-700 bg-blue-50' },
-    verified: { label: 'Vérifié', color: 'text-green-700 bg-green-50' },
-    closed: { label: 'Clôturé', color: 'text-gray-500 bg-gray-100' },
-  }
-  const c = cfg[status] ?? cfg.open
+  const c = actionStatus(status)
   return <span className={`text-[10px] font-semibold px-2.5 py-1 rounded-full whitespace-nowrap ${c.color}`}>{c.label}</span>
 }

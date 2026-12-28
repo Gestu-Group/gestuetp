@@ -1,9 +1,11 @@
 import { Search } from 'lucide-react'
 import { isActionLate } from './actionState'
+import { ACTION_STATUSES } from './actionStatus'
+import type { CARStatus } from '../../../types/database.types'
 import { getEffectiveClassification, type ActionPlanCAR } from '../../reports/generateActionPlanXLSX'
 
 export interface ActionPlanFilterState {
-  status: 'all' | 'open' | 'client_responded' | 'verified' | 'closed' | 'overdue'
+  status: 'all' | CARStatus | 'overdue'
   classification: 'all' | 'major_nc' | 'minor_nc' | 'observation'
   search: string
 }
@@ -15,10 +17,7 @@ interface ActionPlanFiltersProps {
 
 const STATUS_OPTIONS: Array<{ value: ActionPlanFilterState['status']; label: string }> = [
   { value: 'all', label: 'Tous statuts' },
-  { value: 'open', label: 'Ouvertes' },
-  { value: 'client_responded', label: 'À vérifier' },
-  { value: 'verified', label: 'Vérifiées' },
-  { value: 'closed', label: 'Clôturées' },
+  ...ACTION_STATUSES.map(({ value, label }) => ({ value, label })),
   { value: 'overdue', label: 'En retard' },
 ]
 

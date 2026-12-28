@@ -7,7 +7,7 @@ import { ClientActionPlanTab } from './tabs/ClientActionPlanTab'
 import { ClientReportsTab } from './tabs/ClientReportsTab'
 import { LoadingSpinner } from '../../../components/ui/LoadingSpinner'
 import { ErrorAlert } from '../../../components/ui/ErrorAlert'
-import { viewOf } from './plan/clientPlan'
+import { needsClient } from './plan/clientPlan'
 import { useClientPlan } from './plan/useClientPlan'
 import { useClientResults } from './results/useClientResults'
 import { CLIENT_TABS, CLIENT_TAB_SLUGS } from '../client-constants'
@@ -34,7 +34,7 @@ export function ClientMissionDetailPage(): JSX.Element {
   const toValidate = mission.asks_decision ? results.results.filter((r) => r.state === 'to_validate').length : 0
 
   const waiting: Partial<Record<ClientTabKey, number>> = {
-    results: toValidate, action_plan: plan.cars.filter((c) => viewOf(c) === 'a-repondre').length,
+    results: toValidate, action_plan: plan.cars.filter(needsClient).length,
   }
 
   return (

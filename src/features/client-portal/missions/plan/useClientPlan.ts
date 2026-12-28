@@ -17,7 +17,7 @@ export interface ClientPlanApi {
   error: boolean
   refetch: () => void
   /** Range l'action envoyée sans attendre la relecture. */
-  markAnswered: (id: string) => void
+  markSent: (id: string) => void
 }
 
 async function loadPlan(missionId: string, clientId: string | null, signal: AbortSignal): Promise<{ cars: ActionPlanCAR[]; contacts: PlanContact[] }> {
@@ -48,8 +48,8 @@ export function useClientPlan(missionId: string | undefined, clientId: string | 
   const [refreshKey, setRefreshKey] = useState(0)
   const refetch = useCallback(() => setRefreshKey((k) => k + 1), [])
 
-  const markAnswered = useCallback((id: string) => setPlan((prev) => ({
-    ...prev, cars: prev.cars.map((c) => (c.id === id ? { ...c, status: 'client_responded' } : c)),
+  const markSent = useCallback((id: string) => setPlan((prev) => ({
+    ...prev, cars: prev.cars.map((c) => (c.id === id ? { ...c, status: c.status === 'in_progress' ? 'proof_submitted' : 'client_responded' } : c)),
   })), [])
 
   useEffect(() => {
@@ -67,5 +67,5 @@ export function useClientPlan(missionId: string | undefined, clientId: string | 
     return () => ac.abort()
   }, [missionId, clientId, refreshKey])
 
-  return { ...plan, loading, error, refetch, markAnswered }
+  return { ...plan, loading, error, refetch, markSent }
 }
