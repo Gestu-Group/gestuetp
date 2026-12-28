@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react'
+import { PENDING_ACTION_STATUSES } from '../missions/action-plan/actionStatus'
 import { supabase } from '../../lib/supabase'
 import { fetchAllRows } from '../../lib/fetchAllRows'
 import { useAuth } from '../../hooks/useAuth'
@@ -144,7 +145,7 @@ export function useEntityDetail(entityId: string | undefined): EntityDetailData 
         .select('id, mission_id')
         .in('mission_id', missionIds)
         .eq('finding_classification', 'major_nc')
-        .in('status', ['open', 'client_responded'])
+        .in('status', PENDING_ACTION_STATUSES)
       const { data: carsRaw } = await (signal ? carsQuery.abortSignal(signal) : carsQuery)
       if (signal?.aborted) return
       const cars = (carsRaw ?? []) as unknown as CarRow[]

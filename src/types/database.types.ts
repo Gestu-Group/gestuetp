@@ -624,7 +624,8 @@ export interface ControlAssessmentInsert {
 }
 
 export type FindingClassification = 'major_nc' | 'minor_nc' | 'observation' | 'strength'
-export type CARStatus = 'open' | 'client_responded' | 'verified' | 'closed'
+/** in_progress : plan accepté, action à réaliser. proof_submitted : preuve à vérifier. Migration 00408. */
+export type CARStatus = 'open' | 'client_responded' | 'in_progress' | 'proof_submitted' | 'verified' | 'closed'
 export type CARVerification = 'pending' | 'accepted' | 'rejected'
 export type AuditConclusion = 'conformant' | 'partially_conformant' | 'non_conformant'
 
@@ -675,13 +676,25 @@ export interface CorrectiveActionEvent {
   id: string
   action_id: string
   mission_id: string
-  kind: 'responded' | 'precision' | 'rejected' | 'accepted'
+  kind: 'responded' | 'precision' | 'rejected' | 'accepted' | 'proof_submitted' | 'proof_accepted' | 'proof_rejected' | 'closed_without_proof'
   body: string | null
   target_date: string | null
   delay_reason: string | null
   author_id: string | null
   /** Copié à l'écriture : le client ne lit pas les profils de l'équipe, et inversement. */
   author_name: string | null
+  created_at: string
+}
+
+/** Fichier joint à la preuve d'une action corrective, dans le dossier « action-proofs ». Migration 00408. */
+export interface CorrectiveActionProof {
+  id: string
+  event_id: string
+  action_id: string
+  mission_id: string
+  file_path: string
+  file_name: string
+  file_size: number
   created_at: string
 }
 
@@ -2079,6 +2092,12 @@ export interface Database {
       }
       corrective_action_events: {
         Row: CorrectiveActionEvent & Rec
+        Insert: never & Rec
+        Update: never & Rec
+        Relationships: []
+      }
+      corrective_action_proofs: {
+        Row: CorrectiveActionProof & Rec
         Insert: never & Rec
         Update: never & Rec
         Relationships: []

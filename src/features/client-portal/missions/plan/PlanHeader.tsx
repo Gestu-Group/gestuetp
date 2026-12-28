@@ -12,12 +12,15 @@ interface Props {
 
 export function PlanHeader({ counts, canContribute, exporting, onExport }: Props): JSX.Element {
   const toAnswer = counts['a-repondre']
+  const toDo = counts['a-realiser']
   const title = toAnswer > 0
     ? `${plural(toAnswer, 'réponse attendue', 'réponses attendues')}${counts.late > 0 ? `, dont ${counts.late} en retard` : ''}`
-    : counts['en-examen'] > 0 ? 'Vos réponses sont chez l\'équipe d\'audit' : 'Toutes vos réponses sont acceptées'
-  const text = toAnswer === 0
-    ? counts['en-examen'] > 0 ? 'Vous serez prévenu dès qu\'elle les aura acceptées ou aura demandé une précision.' : 'Vous n\'avez plus rien à faire ici.'
-    : canContribute ? 'Dites à l\'équipe d\'audit ce que vous comptez faire et pour quand. Elle accepte votre réponse ou demande une précision.'
+    : toDo > 0 ? `${plural(toDo, 'action à réaliser', 'actions à réaliser')}${counts.urgent > 0 ? `, dont ${counts.urgent} en retard ou à compléter` : ''}`
+      : counts['en-examen'] > 0 ? 'Vos envois sont chez l\'équipe d\'audit' : 'Toutes vos actions sont terminées'
+  const text = toAnswer + toDo === 0
+    ? counts['en-examen'] > 0 ? 'Vous serez prévenu dès qu\'elle aura pris une décision.' : 'Vous n\'avez plus rien à faire ici.'
+    : canContribute ? toAnswer === 0 ? 'L\'équipe d\'audit a accepté votre plan. Réalisez chaque action, puis envoyez la preuve.'
+      : 'Dites à l\'équipe d\'audit ce que vous comptez faire et pour quand. Une fois votre plan accepté, vous réalisez l\'action et vous envoyez la preuve.'
       : 'Une personne Contributeur ou Approbateur répond pour votre organisation. Vous pouvez suivre l\'avancement.'
   return (
     <section className="bg-white border border-gray-200 rounded-xl p-5 flex items-start justify-between gap-4 flex-wrap">
@@ -29,7 +32,7 @@ export function PlanHeader({ counts, canContribute, exporting, onExport }: Props
         </div>
         <div className="flex items-center gap-1.5 text-[12.5px] text-gray-600 mt-2">
           {plural(counts.terminees, 'action terminée', 'actions terminées')} sur {counts.total}
-          <InfoPopover text="Une action est terminée quand l'équipe d'audit a accepté votre réponse." />
+          <InfoPopover text="Une action est terminée quand l'équipe d'audit a vérifié votre preuve, ou l'a close elle-même." />
         </div>
       </div>
       <button type="button" onClick={onExport} disabled={exporting}

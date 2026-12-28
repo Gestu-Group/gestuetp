@@ -1,8 +1,8 @@
 import { ChevronRight } from 'lucide-react'
 import type { ActionPlanCAR } from '../../../reports/generateActionPlanXLSX'
-import { actionDueDate } from '../../../missions/action-plan/actionState'
+import { actionDueDate, isActionLate } from '../../../missions/action-plan/actionState'
 import { formatDate } from '../results/clientResults'
-import { actionRequest, actionTitle, classificationLabel, isAnswerLate, isSentBack, viewOf } from './clientPlan'
+import { actionRequest, actionTitle, classificationLabel, isAnswerLate, isProofBack, isSentBack, viewOf } from './clientPlan'
 
 function timing(car: ActionPlanCAR): string | null {
   const due = actionDueDate(car)
@@ -10,7 +10,10 @@ function timing(car: ActionPlanCAR): string | null {
     case 'a-repondre':
       if (car.response_due_date) return `${isAnswerLate(car) ? 'En retard : réponse attendue' : 'Réponse attendue'} le ${formatDate(car.response_due_date)}`
       return due && `Échéance de l'action : ${formatDate(due)}`
-    case 'en-examen': return car.client_target_date && `Vous avez proposé le ${formatDate(car.client_target_date)}`
+    case 'a-realiser': return due && `${isActionLate(car) ? 'En retard : à terminer' : 'À terminer'} au plus tard le ${formatDate(due)}`
+    case 'en-examen':
+      if (car.status === 'proof_submitted') return 'Preuve envoyée, en cours de vérification'
+      return car.client_target_date && `Vous avez proposé le ${formatDate(car.client_target_date)}`
     case 'terminees': return due && `Date prévue : ${formatDate(due)}`
   }
 }
@@ -22,8 +25,12 @@ interface Props {
 }
 
 export function ActionRow({ car, canContribute, onOpen }: Props): JSX.Element {
-  const back = isSentBack(car)
-  const verb = viewOf(car) !== 'a-repondre' || !canContribute ? 'Consulter' : back ? 'Compléter' : 'Répondre'
+  const view = viewOf(car)
+  const proofBack = isProofBack(car)
+  const back = isSentBack(car) || proofBack
+  const toDo = view === 'a-repondre' ? 'Répondre' : view === 'a-realiser' ? 'Terminer' : null
+  const verb = !toDo || !canContribute ? 'Consulter' : back ? 'Compléter' : toDo
+  const late = isAnswerLate(car) || (view === 'a-realiser' && isActionLate(car))
   const when = timing(car)
   return (
     <li>
@@ -35,13 +42,13 @@ export function ActionRow({ car, canContribute, onOpen }: Props): JSX.Element {
             <span className="text-[12px] text-gray-600">{classificationLabel(car)}</span>
             {back && (
               <span className="text-[12px] font-semibold text-[#7A5C10] bg-gold-50 rounded-full px-2 py-0.5">
-                {car.verification_status === 'rejected' ? 'Réponse non retenue' : 'Précision demandée'}
+                {proofBack ? 'Preuve à compléter' : car.verification_status === 'rejected' ? 'Réponse non retenue' : 'Précision demandée'}
               </span>
             )}
           </span>
           <span className="block text-[13.5px] font-medium text-gray-900 break-words">{actionTitle(car)}</span>
           <span className="text-[13px] text-gray-600 break-words line-clamp-2">{actionRequest(car)}</span>
-          {when && <span className={`block text-[12.5px] mt-0.5 ${isAnswerLate(car) ? 'font-semibold text-[#A93226]' : 'text-gray-600'}`}>{when}</span>}
+          {when && <span className={`block text-[12.5px] mt-0.5 ${late ? 'font-semibold text-[#A93226]' : 'text-gray-600'}`}>{when}</span>}
         </span>
         <span className="inline-flex items-center gap-1 text-[13px] font-semibold text-forest-700 shrink-0">{verb} <ChevronRight size={14} aria-hidden="true" /></span>
       </button>

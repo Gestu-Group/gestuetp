@@ -1,16 +1,10 @@
 import { actionDueDate, isActionLate } from './actionState'
+import { actionStatus } from './actionStatus'
 import { getEffectiveClassification, type ActionPlanCAR } from '../../reports/generateActionPlanXLSX'
 
 interface ActionPlanListProps {
   cars: ActionPlanCAR[]
   onSelect: (car: ActionPlanCAR) => void
-}
-
-const STATUS_BADGES: Record<string, { label: string; color: string }> = {
-  open: { label: 'Ouvert', color: 'text-amber-700 bg-amber-50' },
-  client_responded: { label: 'À vérifier', color: 'text-blue-700 bg-blue-50' },
-  verified: { label: 'Vérifié', color: 'text-green-700 bg-green-50' },
-  closed: { label: 'Clôturé', color: 'text-gray-500 bg-gray-100' },
 }
 
 const CLASS_BADGES: Record<string, { label: string; color: string }> = {
@@ -52,7 +46,7 @@ export function ActionPlanList({ cars, onSelect }: ActionPlanListProps): JSX.Ele
           {cars.map((car) => {
             const classKey = getEffectiveClassification(car) ?? car.finding_classification
             const cls = CLASS_BADGES[classKey] ?? { label: classKey, color: 'text-gray-500 bg-gray-50' }
-            const st = STATUS_BADGES[car.status] ?? STATUS_BADGES.open
+            const st = actionStatus(car.status)
             const overdue = isActionLate(car)
             const due = actionDueDate(car)
             return (

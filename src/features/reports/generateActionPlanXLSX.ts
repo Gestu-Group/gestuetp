@@ -1,4 +1,5 @@
 import { actionDueDate } from '../missions/action-plan/actionState'
+import { actionStatus } from '../missions/action-plan/actionStatus'
 import type { AssessmentFinding, CorrectiveActionRequest, FindingClassification } from '../../types/database.types'
 
 export interface ActionPlanCAR extends CorrectiveActionRequest {
@@ -35,19 +36,6 @@ const CLASS_LABEL: Record<string, string> = {
   major_nc: 'NC majeure',
   minor_nc: 'NC mineure',
   observation: 'Observation',
-}
-
-const STATUS_LABEL: Record<string, string> = {
-  open: 'Ouvert',
-  client_responded: 'Répondu',
-  verified: 'Vérifié',
-  closed: 'Clôturé',
-}
-
-const VERIF_LABEL: Record<string, string> = {
-  pending: 'En attente',
-  accepted: 'Acceptée',
-  rejected: 'Rejetée',
 }
 
 function hexToArgb(hex: string, alpha = 'FF'): string {
@@ -103,9 +91,9 @@ export async function generateActionPlanXLSX(data: ActionPlanXLSXData): Promise<
     'Description du constat',
     'Cause racine (client)',
     'Action prévue (client)',
-    'Échéance',
+    'Date à tenir',
     'Statut',
-    'Vérification',
+    'Dernier message de l\'équipe d\'audit',
   ]
   const headerRow = ws.addRow(headers)
   headerRow.eachCell((cell) => {
@@ -136,15 +124,15 @@ export async function generateActionPlanXLSX(data: ActionPlanXLSXData): Promise<
       car.client_root_cause ?? '',
       car.client_action ?? '',
       formatDate(actionDueDate(car)),
-      STATUS_LABEL[car.status] ?? car.status,
-      VERIF_LABEL[car.verification_status] ?? car.verification_status,
+      actionStatus(car.status).label,
+      car.verification_comment ?? '',
     ])
 
     row.eachCell((cell, colNumber) => {
       cell.font = { name: 'Calibri', size: 10 }
       cell.alignment = {
         vertical: 'top',
-        horizontal: colNumber === 1 || colNumber === 4 || colNumber === 8 || colNumber === 9 || colNumber === 10 ? 'center' : 'left',
+        horizontal: colNumber === 1 || colNumber === 4 || colNumber === 8 || colNumber === 9 ? 'center' : 'left',
         wrapText: true,
       }
       cell.border = {
@@ -173,7 +161,7 @@ export async function generateActionPlanXLSX(data: ActionPlanXLSXData): Promise<
   }
 
   // Largeurs de colonnes
-  const widths = [12, 24, 32, 14, 50, 36, 36, 14, 14, 14]
+  const widths = [12, 24, 32, 14, 50, 36, 36, 14, 20, 40]
   widths.forEach((w, i) => { ws.getColumn(i + 1).width = w })
 
   // Filtres auto sur la ligne d'en-tête
