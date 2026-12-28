@@ -201,6 +201,7 @@ begin
       values (m.id, a[1], 'TEST-' || v_who, 'minor_nc', 'Test', current_date, case v_who when 'repondue' then 'client_responded' else 'open' end, pg_temp.id('chef'))
       returning id into v_id;
     insert into ids values ('car_' || v_who, v_id);
+    insert into public.corrective_action_events (action_id, mission_id, kind, body) values (v_id, m.id, 'responded', 'Test');
   end loop;
   insert into public.client_action_items (mission_id, title, due_date, created_by) values (m.id, 'Test', current_date, pg_temp.id('chef')) returning id into v_id;
   insert into ids values ('recommandation', v_id);
@@ -247,12 +248,29 @@ insert into essais (qui, quoi, attendu, sql) values
   ('approbateur', 'enregistrer une validation', 'refus', $q$insert into public.assessment_validations (assessment_id, stage, decision, validated_by) values (pg_temp.id('soumis'), 'client_review', 'approved', pg_temp.id('approbateur'))$q$),
   ('approbateur', 'modifier une évaluation', 'refus', $q$update public.control_assessments set status = 'approved' where id = pg_temp.id('soumis')$q$),
   -- Portail client (00400) : le client répond, il ne décide pas à la place de l'équipe
-  ('approbateur', 'répondre à une action corrective', 'permis', $q$update public.corrective_action_requests set client_action = 'x', client_root_cause = 'x', client_target_date = current_date, client_responsible_id = pg_temp.id('contact'), status = 'client_responded' where id = pg_temp.id('car_a_repondre')$q$),
+  ('approbateur', 'répondre à une action sans passer par le serveur', 'refus', $q$update public.corrective_action_requests set client_action = 'x', client_root_cause = 'x', client_target_date = current_date, client_responsible_id = pg_temp.id('contact'), status = 'client_responded' where id = pg_temp.id('car_a_repondre')$q$),
   ('approbateur', 'accepter sa propre action corrective', 'refus', $q$update public.corrective_action_requests set status = 'verified', verification_status = 'accepted' where id = pg_temp.id('car_repondue')$q$),
   ('approbateur', 'terminer une action par le seul statut', 'refus', $q$update public.corrective_action_requests set status = 'closed' where id = pg_temp.id('car_a_repondre')$q$),
   ('approbateur', 'répondre en repoussant l''échéance', 'refus', $q$update public.corrective_action_requests set client_action = 'x', status = 'client_responded', deadline = current_date + 90 where id = pg_temp.id('car_a_repondre')$q$),
   ('approbateur', 'changer sa réponse pendant l''examen', 'refus', $q$update public.corrective_action_requests set client_action = 'y' where id = pg_temp.id('car_repondue')$q$),
-  ('auditeur', 'modifier une action corrective', 'permis', $q$update public.corrective_action_requests set deadline = current_date + 90 where id = pg_temp.id('car_a_repondre')$q$),
+  ('auditeur', 'lire une action corrective', 'permis', $q$select 1 from public.corrective_action_requests where id = pg_temp.id('car_a_repondre')$q$),
+  ('auditeur', 'accepter une réponse sans passer par le serveur', 'refus', $q$update public.corrective_action_requests set status = 'verified', verification_status = 'accepted' where id = pg_temp.id('car_repondue')$q$),
+  ('chef', 'supprimer une action et ses échanges', 'refus', $q$delete from public.corrective_action_requests where id = pg_temp.id('car_repondue')$q$),
+  ('auditeur', 'modifier une action corrective', 'refus', $q$update public.corrective_action_requests set deadline = current_date + 90 where id = pg_temp.id('car_a_repondre')$q$),
+  -- Plan d'action (00405) : échanges en ajout seul, écrits par le serveur
+  ('approbateur', 'repousser sa date limite de réponse', 'refus', $q$update public.corrective_action_requests set response_due_date = current_date + 90 where id = pg_temp.id('car_a_repondre')$q$),
+  ('approbateur', 'lire l''historique d''une action', 'permis', $q$select 1 from public.corrective_action_events where action_id = pg_temp.id('car_repondue')$q$),
+  ('approbateur', 'écrire dans l''historique', 'refus', $q$insert into public.corrective_action_events (action_id, mission_id, kind) values (pg_temp.id('car_repondue'), pg_temp.id('mission'), 'accepted')$q$),
+  ('approbateur', 'effacer un échange', 'refus', $q$delete from public.corrective_action_events where action_id = pg_temp.id('car_repondue')$q$),
+  ('approbateur', 'répondre par la fonction du serveur', 'refus', $q$select public.respond_to_action(pg_temp.id('car_a_repondre'), pg_temp.id('approbateur'), 'x', 'x', null, current_date, null, null)$q$),
+  ('auditeur', 'lire l''historique d''une action', 'permis', $q$select 1 from public.corrective_action_events where action_id = pg_temp.id('car_repondue')$q$),
+  ('auditeur', 'réécrire un échange', 'refus', $q$update public.corrective_action_events set body = 'x' where action_id = pg_temp.id('car_repondue')$q$),
+  ('chef', 'décider par la fonction du serveur', 'refus', $q$select public.decide_action(pg_temp.id('car_repondue'), pg_temp.id('chef'), 'x', 'accepted', null, 15, null)$q$),
+  ('serveur', 'enregistrer une réponse du client', 'permis', $q$select 1 where public.respond_to_action(pg_temp.id('car_a_repondre'), pg_temp.id('approbateur'), 'x', 'x', null, current_date, null, null)$q$),
+  ('serveur', 'répondre deux fois', 'refus', $q$select 1 where public.respond_to_action(pg_temp.id('car_repondue'), pg_temp.id('approbateur'), 'x', 'x', null, current_date, null, null)$q$),
+  ('serveur', 'demander une précision', 'permis', $q$select 1 where public.decide_action(pg_temp.id('car_repondue'), pg_temp.id('chef'), 'x', 'precision', 'x', 15, (select updated_at from public.corrective_action_requests where id = pg_temp.id('car_repondue')))$q$),
+  ('serveur', 'accepter une réponse remplacée depuis', 'refus', $q$select 1 where public.decide_action(pg_temp.id('car_repondue'), pg_temp.id('chef'), 'x', 'accepted', null, 15, '2020-01-01')$q$),
+  ('serveur', 'décider sans réponse du client', 'refus', $q$select 1 where public.decide_action(pg_temp.id('car_a_repondre'), pg_temp.id('chef'), 'x', 'accepted', null, 15, null)$q$),
   ('approbateur', 'avancer une recommandation', 'permis', $q$update public.client_action_items set status = 'done' where id = pg_temp.id('recommandation')$q$),
   ('approbateur', 'repousser la date d''une recommandation', 'refus', $q$update public.client_action_items set due_date = current_date + 90 where id = pg_temp.id('recommandation')$q$),
   ('auditeur', 'modifier une recommandation', 'permis', $q$update public.client_action_items set due_date = current_date + 90 where id = pg_temp.id('recommandation')$q$),

@@ -18,6 +18,8 @@ const MUTATIONS: Mutation[] = [
   { label: 'équipe non vérifiée', file: '_shared/mission-team.ts', from: 'return (data ?? []).length > 0', to: 'return true', fns: 'request-evidence', expect: 'hors équipe' },
   { label: 'secret de tâche ignoré', file: '_shared/reminders.ts', from: 'timingSafeEqual(received, expected)', to: 'true', fns: 'review-reminders', expect: 'mauvais secret' },
   { label: 'rappel envoyé deux fois', file: '_shared/reminders.ts', from: "if (error.code === '23505') return false", to: "if (error.code === '23505') return true", fns: 'evidence-reminders', expect: 'déjà envoyé' },
+  { label: 'réponse à une action sans rôle sur la mission', file: 'respond-car/index.ts', from: '!(await hasMissionRole(admin, caller.id, mission, ACTION_ROLES))', to: 'false', fns: 'respond-car', expect: 'collègue sans droit' },
+  { label: 'décision sur une action par un simple membre', file: 'verify-car/index.ts', from: 'mission.lead_auditor_id !== caller.id && mission.associate_id !== caller.id', to: 'false', fns: 'verify-car', expect: 'membre de la mission' },
   { label: 'envoi au client sans approbateur', file: 'send-to-client-review/index.ts', from: 'approvers.length === 0 && !mission.is_demo', to: 'false', fns: 'send-to-client-review', expect: 'aucun approbateur' },
   { label: 'secret envoyé à l\'IA', file: '_shared/ai-doc-exposure.ts', from: "if ((doc.ai_secret_count ?? 0) > 0) return 'blocked'", to: '', fns: 'ai-documents,smart-analyse', expect: 'avec secret' },
   { label: 'accord du client ignoré', file: '_shared/ai-doc-exposure.ts', from: "return hasConsent ? null : 'consent_required'", to: 'return null', fns: 'smart-analyse', expect: 'accord retiré' },

@@ -7,8 +7,8 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { corsHeaders } from '../_shared/cors.ts'
 import { mfaRefusal } from '../_shared/mfa.ts'
-import { sendEmail } from '../_shared/resend.ts'
-import { buildEmailFrom, loadCabinetEmailBranding } from '../_shared/email-branding.ts'
+import { DEFAULT_RESPONSE_DAYS, informClientOfActions } from '../_shared/client-actions.ts'
+import { refuse } from '../_shared/mission-steps.ts'
 
 interface AssessmentRow {
   id: string
@@ -36,15 +36,7 @@ interface MissionRow {
   client_id: string | null
 }
 
-const CLASS_LABEL: Record<string, string> = {
-  major_nc: 'NC majeure',
-  minor_nc: 'NC mineure',
-  observation: 'Observation',
-}
-
-function escapeHtml(s: string): string {
-  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')
-}
+const MAX_RESPONSE_DAYS = 90
 
 const DEADLINE_DAYS: Record<string, number> = {
   major_nc: 90,
@@ -103,12 +95,16 @@ Deno.serve(async (req) => {
       )
     }
 
-    const { mission_id } = await req.json()
+    const { mission_id, response_days = DEFAULT_RESPONSE_DAYS } = await req.json()
     if (!mission_id) {
       return new Response(
         JSON.stringify({ error: 'mission_id requis' }),
         { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       )
+    }
+
+    if (!Number.isInteger(response_days) || response_days < 1 || response_days > MAX_RESPONSE_DAYS) {
+      return refuse(`Le délai de réponse va de 1 à ${MAX_RESPONSE_DAYS} jours.`, 400)
     }
 
     const { data: mission } = await supabaseAdmin
@@ -212,6 +208,7 @@ Deno.serve(async (req) => {
 
     const toCreate = candidates.filter((f) => !existingByFindingId.has(f.id))
 
+    const responseDue = addDays(new Date().toISOString().slice(0, 10), response_days)
     let created = 0
     const inserted: { id: string; code: string }[] = []
 
@@ -244,6 +241,7 @@ Deno.serve(async (req) => {
           description,
           normative_reference: normRef,
           deadline,
+          response_due_date: responseDue,
           status: 'open',
           verification_status: 'pending',
           created_by: callerProfile.id,
@@ -263,85 +261,8 @@ Deno.serve(async (req) => {
 
     const skipped = candidates.length - toCreate.length
 
-    // Email recap au RSSI client (best-effort, non bloquant)
     if (created > 0 && mission.client_id) {
-      try {
-        const [{ data: org }, { data: clientOrg }, { data: branding }, { data: contacts }] = await Promise.all([
-          supabaseAdmin.from('organizations').select('name').eq('id', mission.cabinet_id).single(),
-          supabaseAdmin.from('organizations').select('name').eq('id', mission.client_id).single(),
-          supabaseAdmin.from('organization_branding').select('primary_color').eq('organization_id', mission.cabinet_id).maybeSingle(),
-          supabaseAdmin
-            .from('client_portal_contacts')
-            .select('email')
-            .eq('client_org_id', mission.client_id) // RFC 0007 P2 : org auditée unifiée
-            .order('created_at', { ascending: true })
-            .limit(1),
-        ])
-
-        const cabinetName = (org as { name: string } | null)?.name ?? 'Gestu Comply'
-        const clientName = (clientOrg as { name: string } | null)?.name ?? 'Client'
-        const primary = (branding as { primary_color: string | null } | null)?.primary_color ?? '#1B4332'
-        const recipientEmail = ((contacts ?? []) as unknown as Array<{ email: string }>)[0]?.email ?? null
-        const portalUrl = Deno.env.get('CLIENT_PORTAL_URL') ?? 'https://app.gestugroup.com/portal'
-
-        if (recipientEmail) {
-          const carIds = inserted.map((i) => i.id)
-          const { data: createdCars } = await supabaseAdmin
-            .from('corrective_action_requests')
-            .select('code, finding_classification, control_code, control_name, deadline')
-            .in('id', carIds)
-            .order('code', { ascending: true })
-
-          const rows = ((createdCars ?? []) as unknown as Array<{
-            code: string; finding_classification: string; control_code: string | null;
-            control_name: string | null; deadline: string | null;
-          }>).map((c) => `
-            <tr>
-              <td style="padding:8px 10px; border-bottom:1px solid #E5E7EB; font-family:monospace; font-weight:700; color:${escapeHtml(primary)};">${escapeHtml(c.code)}</td>
-              <td style="padding:8px 10px; border-bottom:1px solid #E5E7EB;">${escapeHtml(c.control_code ?? '')}</td>
-              <td style="padding:8px 10px; border-bottom:1px solid #E5E7EB;">${escapeHtml(CLASS_LABEL[c.finding_classification] ?? c.finding_classification)}</td>
-              <td style="padding:8px 10px; border-bottom:1px solid #E5E7EB;">${escapeHtml(c.deadline ?? '-')}</td>
-            </tr>`).join('')
-
-          const html = `<!DOCTYPE html><html><body style="margin:0; font-family:'Helvetica Neue',Arial,sans-serif; background:#F5F4F0;">
-            <table role="presentation" width="100%" style="background:#F5F4F0;"><tr><td align="center" style="padding:24px 12px;">
-              <table role="presentation" width="640" style="max-width:640px; background:white; border-radius:12px; overflow:hidden;">
-                <tr><td style="background:${escapeHtml(primary)}; color:white; padding:22px 28px; font-weight:700; font-size:15px;">${escapeHtml(cabinetName)}</td></tr>
-                <tr><td style="padding:28px; font-size:14px; color:#1F2937; line-height:1.6;">
-                  <h1 style="margin:0 0 8px; font-size:18px; color:${escapeHtml(primary)};">Plan d'action : ${escapeHtml(mission.name)}</h1>
-                  <p>Suite a la cloture de l'audit, ${created} action${created > 1 ? 's' : ''} corrective${created > 1 ? 's' : ''} vous ${created > 1 ? 'sont' : 'est'} adressee${created > 1 ? 's' : ''}. Merci de repondre dans le portail dans les delais indiques.</p>
-                  <table role="presentation" width="100%" style="border-collapse:collapse; margin-top:16px; font-size:13px;">
-                    <thead><tr style="background:#F9FAFB;">
-                      <th style="text-align:left; padding:8px 10px; border-bottom:2px solid #E5E7EB; color:#6B7280;">Code</th>
-                      <th style="text-align:left; padding:8px 10px; border-bottom:2px solid #E5E7EB; color:#6B7280;">Controle</th>
-                      <th style="text-align:left; padding:8px 10px; border-bottom:2px solid #E5E7EB; color:#6B7280;">Type</th>
-                      <th style="text-align:left; padding:8px 10px; border-bottom:2px solid #E5E7EB; color:#6B7280;">Echeance</th>
-                    </tr></thead>
-                    <tbody>${rows}</tbody>
-                  </table>
-                  <div style="margin-top:24px;">
-                    <a href="${escapeHtml(portalUrl)}" style="display:inline-block; background:${escapeHtml(primary)}; color:white; padding:12px 24px; border-radius:8px; text-decoration:none; font-weight:600; font-size:13px;">Acceder au portail</a>
-                  </div>
-                </td></tr>
-                <tr><td style="background:#FAFAF8; border-top:1px solid #E5E7EB; padding:16px 28px; font-size:11px; color:#6B7280;">
-                  ${escapeHtml(cabinetName)} · ${escapeHtml(mission.name)} (${escapeHtml(clientName)})
-                </td></tr>
-              </table>
-            </td></tr></table>
-          </body></html>`
-
-          const emailBranding = await loadCabinetEmailBranding(supabaseAdmin, mission.cabinet_id)
-          await sendEmail({
-            to: recipientEmail,
-            subject: `[${cabinetName}] Plan d'action : ${mission.name}`,
-            html,
-            from: buildEmailFrom(emailBranding),
-            replyTo: emailBranding?.supportEmail ?? undefined,
-          })
-        }
-      } catch (mailErr) {
-        console.error('generate-action-plan email (non bloquant):', mailErr)
-      }
+      await informClientOfActions(supabaseAdmin, { ...mission, client_id: mission.client_id }, { kind: 'created', count: created })
     }
 
     return new Response(

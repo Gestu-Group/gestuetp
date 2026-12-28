@@ -117,6 +117,7 @@ export const RULES: Record<string, Rule> = {
   'request-evidence': right({ mission_id: 'm', evidence_catalog_ids: ['c'] }),
   'reset-user-password': right({ user_id: 'v', new_password: 'a' }),
   'respond-evidence-decline': right({ evidence_request_id: 'e', action: 'accept' }),
+  'respond-car': portal({ car_id: 'c', action: 'Former les équipes', target_date: '2099-01-31', delay_reason: 'Budget' }),
   'return-to-fieldwork': right(),
   'review-assessment': right({ assessment_id: 'a', decision: 'approved' }, { setup: { row: { auditor_id: 'autre' } } }),
   'send-to-client-review': right({ mission_id: 'm' }, { setup: { row: { kind: 'audit' } } }),

@@ -1,5 +1,6 @@
 import { X, ArrowUpCircle, CheckCircle2, RotateCcw, ExternalLink } from 'lucide-react'
-import { actionLabel, isActionOverdue, useManualAction, type TrackedAction } from './useActionTracking'
+import { actionLabel, useManualAction, type TrackedAction } from './useActionTracking'
+import { actionDueDate, isActionLate } from '../missions/action-plan/actionState'
 import { useToast } from '../../hooks/useToast'
 import { useCabinetPermissions } from '../../hooks/useCabinetPermissions'
 
@@ -34,7 +35,7 @@ export function ActionDetailDrawer({ action: a, onEscalate, onOpenMission, onCha
           <div className="flex items-center gap-2 flex-wrap">
             <span className="font-semibold text-gray-900">{a.code}</span>
             <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${isManual ? 'bg-violet-50 text-violet-700' : 'bg-forest-50 text-forest-700'}`}>{isManual ? 'Manuel' : 'Mission'}</span>
-            {isActionOverdue(a) && <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">En retard</span>}
+            {isActionLate(a) && <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">En retard</span>}
             {a.escalated && <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-red-50 text-red-700">Escaladée</span>}
           </div>
           <button onClick={onClose} className="text-gray-400 hover:text-gray-600"><X size={18} /></button>
@@ -60,7 +61,7 @@ export function ActionDetailDrawer({ action: a, onEscalate, onOpenMission, onCha
             {a.mission_name && <Meta label="Mission" value={a.mission_name} />}
             <Meta label="Gravité" value={CLASS_LABEL[a.finding_classification] ?? a.finding_classification} />
             <Meta label="Statut" value={STATUS_LABEL[a.status] ?? a.status} />
-            <Meta label="Échéance" value={fmt(a.client_target_date ?? a.deadline)} />
+            <Meta label="Échéance" value={fmt(actionDueDate(a))} />
           </div>
         </div>
 

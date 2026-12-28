@@ -17,6 +17,11 @@ describe('resolveNotificationLink', () => {
     expect(resolveNotificationLink({ type: 'client_review', link: '/client/missions/m?onglet=resultats&resultat=a', metadata: {} }, false)).toBe('/client/missions/m?onglet=resultats&resultat=a')
     expect(resolveNotificationLink({ type: 'car', link: '/client/missions/m', metadata: {} }, false)).toBe('/client/missions/m?onglet=plan-action')
   })
+  it('ouvre l’action corrective concernée côté équipe', () => {
+    const car = { type: 'car' as const, link: '/missions/m', metadata: { mission_id: 'm', action_id: 'c' } }
+    expect(resolveNotificationLink(car, false)).toBe('/missions/m?tab=action_plan&action=c')
+    expect(resolveNotificationLink(car, true)).toBe('/controles/m?tab=action_plan&action=c')
+  })
   it('laisse les autres liens intacts', () => {
     expect(resolveNotificationLink({ type: 'support', link: '/aide', metadata: {} }, true)).toBe('/aide')
     expect(resolveNotificationLink({ type: 'support', link: null, metadata: {} }, true)).toBeNull()

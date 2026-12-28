@@ -3,7 +3,8 @@ import { useNavigate } from 'react-router-dom'
 import { Plus, AlertTriangle } from 'lucide-react'
 import { useCabinetPermissions } from '../../hooks/useCabinetPermissions'
 import { useSubsidiaries } from '../group-module/useSubsidiaries'
-import { useActionTracking, isActionOverdue, actionLabel, type TrackedAction } from './useActionTracking'
+import { useActionTracking, actionLabel, type TrackedAction } from './useActionTracking'
+import { isActionLate } from '../missions/action-plan/actionState'
 import { ActionTrackingRow } from './ActionTrackingRow'
 import { ActionDetailDrawer } from './ActionDetailDrawer'
 import { ManualActionModal } from './ManualActionModal'
@@ -50,14 +51,14 @@ export function RegulActionTrackingVolet(): JSX.Element {
       if (filters.values.classification && a.finding_classification !== filters.values.classification) return false
       if (filters.values.status && a.status !== filters.values.status) return false
       if (filters.values.source && a.source !== filters.values.source) return false
-      if (filters.values.overdue === true && !isActionOverdue(a)) return false
+      if (filters.values.overdue === true && !isActionLate(a)) return false
       if (q && !`${a.code} ${a.control_code ?? ''} ${a.control_name ?? ''} ${a.description} ${a.entity_name}`.toLowerCase().includes(q)) return false
       return true
     })
   }, [actions, filters.values, search])
 
   const pageRows = pageSlice(filtered, page, PAGE_SIZE)
-  const overdueTotal = useMemo(() => actions.filter(isActionOverdue).length, [actions])
+  const overdueTotal = useMemo(() => actions.filter(isActionLate).length, [actions])
   const defaultEntity = typeof filters.values.entity === 'string' ? filters.values.entity : undefined
 
   if (loading) return <LoadingSpinner />

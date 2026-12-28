@@ -172,7 +172,7 @@ async function fetchUpcomingInterviews(missionId: string, headers: Headers, base
 
 async function fetchPendingCARs(missionId: string, headers: Headers, baseUrl: string, signal?: AbortSignal): Promise<number> {
   const res = await fetch(
-    `${baseUrl}/rest/v1/corrective_action_requests?mission_id=eq.${missionId}&status=eq.sent_to_client&select=id`,
+    `${baseUrl}/rest/v1/corrective_action_requests?mission_id=eq.${missionId}&status=eq.open&select=id`,
     { headers, signal }
   )
   if (!res.ok) return 0

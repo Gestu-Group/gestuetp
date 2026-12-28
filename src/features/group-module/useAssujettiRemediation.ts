@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import { fetchAllRows } from '../../lib/fetchAllRows'
+import { isActionLate } from '../missions/action-plan/actionState'
 
 export interface FindingRow {
   id: string
@@ -18,7 +19,7 @@ export interface CarRow {
   description: string
   status: string
   verificationStatus: string
-  due: string | null
+  isLate: boolean
 }
 
 /**
@@ -73,7 +74,7 @@ export function useAssujettiRemediation(missionIds: string[], entityId: string |
       for (const c of raw) {
         if (seen.has(c.id)) continue
         seen.add(c.id)
-        carRows.push({ id: c.id, code: c.code, classification: c.finding_classification, controlCode: c.control_code, description: c.description, status: c.status, verificationStatus: c.verification_status, due: c.client_target_date ?? c.deadline })
+        carRows.push({ id: c.id, code: c.code, classification: c.finding_classification, controlCode: c.control_code, description: c.description, status: c.status, verificationStatus: c.verification_status, isLate: isActionLate(c) })
       }
 
       setFindings(findingRows)

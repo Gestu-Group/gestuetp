@@ -1,4 +1,4 @@
-import { isOverdue } from './ActionPlanKPIs'
+import { actionDueDate, isActionLate } from './actionState'
 import { getEffectiveClassification, type ActionPlanCAR } from '../../reports/generateActionPlanXLSX'
 
 interface ActionPlanListProps {
@@ -53,8 +53,8 @@ export function ActionPlanList({ cars, onSelect }: ActionPlanListProps): JSX.Ele
             const classKey = getEffectiveClassification(car) ?? car.finding_classification
             const cls = CLASS_BADGES[classKey] ?? { label: classKey, color: 'text-gray-500 bg-gray-50' }
             const st = STATUS_BADGES[car.status] ?? STATUS_BADGES.open
-            const overdue = isOverdue(car)
-            const due = car.client_target_date ?? car.deadline
+            const overdue = isActionLate(car)
+            const due = actionDueDate(car)
             return (
               <tr key={car.id} onClick={() => onSelect(car)} className="cursor-pointer hover:bg-gray-50 transition-colors">
                 <td className="px-4 py-3 font-mono text-xs font-bold text-forest-700">{car.code}</td>

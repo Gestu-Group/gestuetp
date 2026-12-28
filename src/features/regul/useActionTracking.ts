@@ -67,15 +67,6 @@ export function useActionTracking(entityId: string | null): {
   return { actions, loading, refetch }
 }
 
-/** Une action est en retard si sa date cible (client sinon echeance auditeur) est
- *  passee et qu'elle n'est ni verifiee ni cloturee. */
-export function isActionOverdue(a: TrackedAction): boolean {
-  if (a.status === 'verified' || a.status === 'closed') return false
-  const target = a.client_target_date ?? a.deadline
-  if (!target) return false
-  return new Date(target) < new Date()
-}
-
 /** Texte de l'action a mener. Mission : la recommandation du constat (repli sur le
  *  constat si vide). Manuel : la description saisie EST l'action. */
 export function actionLabel(a: TrackedAction): string {
