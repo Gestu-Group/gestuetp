@@ -69,7 +69,7 @@ export function isConformityCoherent(
   return level === 'na' || level === 'c'
 }
 
-const CONFORMITY_LABELS: Record<ConformityLevel, string> = {
+export const CONFORMITY_LABELS: Record<ConformityLevel, string> = {
   c: 'Conforme',
   lc: 'Largement conforme',
   pc: 'Partiellement conforme',

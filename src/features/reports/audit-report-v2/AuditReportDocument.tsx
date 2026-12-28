@@ -6,6 +6,7 @@ import { SECTION_CATALOG, resolveOptions } from './section-catalog'
 import { CoverSection, ExecutiveLetterSection, SommaireSection } from './front-matter'
 import { ReportPage } from './components'
 import { CustomSection } from '../report-kit/components'
+import { withRequiredSections } from '../report-kit/requiredSections'
 
 const page = StyleSheet.create({ cover: { padding: 0 } })
 
@@ -13,7 +14,7 @@ const page = StyleSheet.create({ cover: { padding: 0 } })
 // deviendra pilote par template (D-REP-2). Les sections 2b/2c s'ajoutent ici.
 const DEFAULT_ORDER: string[] = [
   'context', 'methodology', 'synthesis', 'domains', 'nc_fiches', 'recommendations',
-  'action_plan', 'conclusion',
+  'action_plan', 'client_reserves', 'conclusion',
   'annex_glossary', 'annex_evidence', 'annex_references', 'annex_distribution',
 ]
 
@@ -22,9 +23,12 @@ export function AuditReportDocument({ data: raw }: { data: AuditReportData }): J
   const theme = buildTheme(data)
   // Ordre/visibilite : template resolu (RFC 0021 Lot 3) sinon ordre integre par defaut.
   // Entrees resolues : sections du catalogue ET sections libres (A2), dans l'ordre.
-  const entries = data.templateSections && data.templateSections.length > 0
-    ? data.templateSections.filter((x) => x.visible)
+  const ordered = data.templateSections && data.templateSections.length > 0
+    ? data.templateSections
     : DEFAULT_ORDER.map((key) => ({ key, visible: true } as NonNullable<AuditReportData['templateSections']>[number]))
+  const hasReserves = (data.clientReserves ?? []).length > 0
+  const entries = withRequiredSections(ordered, SECTION_CATALOG)
+    .filter((x) => x.visible && (x.key !== 'client_reserves' || hasReserves))
   // Numerotation derivee de la POSITION : contenu 01,02,... et annexes A,B,...
   const texts = data.templateTexts ?? null
   const leadOf = (k: string): string => SECTION_CATALOG.find((c) => c.key === k)?.lead ?? ''
