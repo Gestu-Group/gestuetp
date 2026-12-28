@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from 'react'
+import { useState, useCallback, useEffect, useMemo } from 'react'
 import { Star } from 'lucide-react'
 import { useAuth } from '../../../hooks/useAuth'
 import { supabase } from '../../../lib/supabase'
@@ -16,9 +16,11 @@ import { ScopingDocumentsTab } from './ScopingDocumentsTab'
 import { ScopingRisksTab } from './ScopingRisksTab'
 import { ScopingActorsTab } from './ScopingActorsTab'
 import { useMissionActors } from './useMissionActors'
-import { isStepEnabled } from '../mission-constants'
+import { hasClientReviewPhase, isStepEnabled } from '../mission-constants'
 import { ScopingProgressSidebar } from './ScopingProgressSidebar'
 import { PortalInviteModal } from './PortalInviteModal'
+import { AssujettiInviteModal } from '../../regul/AssujettiInviteModal'
+import { useEdition } from '../../edition/EditionContext'
 import { LoadingSpinner } from '../../../components/ui/LoadingSpinner'
 import { ErrorAlert } from '../../../components/ui/ErrorAlert'
 import type { MissionDetail, MissionMemberRow } from '../useMissionDetail'
@@ -37,6 +39,11 @@ type ScopingTab = 'scope' | 'questionnaire' | 'documents' | 'risks' | 'actors'
 
 export function MissionScopingTab({ mission, members, domains, client, onRefetch }: MissionScopingTabProps) {
   const { profile } = useAuth()
+  const { hasCapability } = useEdition()
+  const portalMissions = useMemo(
+    () => [{ id: mission.id, name: mission.name, hasClientReview: hasClientReviewPhase(mission) }],
+    [mission],
+  )
   const { lead, associate } = useReviewLabels()
   const { canAssignTeam } = useCabinetPermissions()
   const canValidateScoping = canAssignTeam || (!!profile && (profile.id === mission.lead_auditor_id || profile.id === mission.associate_id))
@@ -271,15 +278,24 @@ export function MissionScopingTab({ mission, members, domains, client, onRefetch
         />
       </div>
 
-      {/* Portal invite modal */}
-      {showPortalModal && client && (
+      {/* L'assujetti d'un régulateur n'a pas de fiche client : il a sa propre fenêtre d'invitation. */}
+      {showPortalModal && (hasCapability('supervision') ? (
+        <AssujettiInviteModal
+          entityOrgId={mission.client_id}
+          entityName={mission.client?.name ?? ''}
+          missions={portalMissions}
+          onClose={() => setShowPortalModal(false)}
+          onSuccess={() => setActionSuccess('Invitation envoyée avec succès.')}
+        />
+      ) : (
         <PortalInviteModal
           missionId={mission.id}
-          cabinetClientId={client.id}
+          cabinetId={mission.cabinet_id}
+          clientOrgId={mission.client_id}
           onClose={() => setShowPortalModal(false)}
-          onSuccess={() => setActionSuccess('Invitation envoy\u00e9e avec succ\u00e8s.')}
+          onSuccess={() => setActionSuccess('Invitation envoyée avec succès.')}
         />
-      )}
+      ))}
     </div>
   )
 }

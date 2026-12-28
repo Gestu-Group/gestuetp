@@ -106,7 +106,7 @@ export function useMissionControls(missionId: string | undefined): UseMissionCon
         .from('control_assessments')
         .select('id, control_id, conformity_level, status')
         .eq('mission_id', missionId)
-        .in('status', ['submitted', 'in_review', 'approved'])
+        .in('status', ['in_review', 'approved'])
         .abortSignal(controller.signal)
 
       if (controller.signal.aborted) return

@@ -106,6 +106,11 @@ export function getMissionPhases(mission: MissionEngineInput): MissionPhase[] {
   return disabled.length === 0 ? base : base.filter((p) => !disabled.includes(p.key))
 }
 
+/** Le client se prononce-t-il sur les résultats de cette mission ? */
+export function hasClientReviewPhase(mission: MissionEngineInput): boolean {
+  return getMissionPhases(mission).some((p) => p.key === 'client_review')
+}
+
 /** Source UNIQUE des libellés de statut de mission (badge + listes). */
 export const MISSION_STATUS_LABELS: Record<MissionStatus, string> = {
   initialization: 'Initialisation',

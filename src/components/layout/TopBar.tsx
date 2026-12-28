@@ -5,6 +5,8 @@ import { Breadcrumb } from './Breadcrumb'
 import { BellIcon } from '../icons/NavIcons'
 import { Badge } from '../ui/Badge'
 import { useNotifications } from '../../features/notifications/useNotifications'
+import { resolveNotificationLink } from '../../features/notifications/notificationLink'
+import { useEdition } from '../../features/edition/EditionContext'
 import type { NotificationType } from '../../types/database.types'
 
 interface TopBarProps {
@@ -35,6 +37,7 @@ function timeAgo(dateStr: string): string {
 
 export function TopBar({ onMenuToggle }: TopBarProps) {
   const navigate = useNavigate()
+  const { hasCapability } = useEdition()
   const { notifications, unreadCount, markAsRead } = useNotifications()
   const [panelOpen, setPanelOpen] = useState(false)
   const panelRef = useRef<HTMLDivElement>(null)
@@ -55,7 +58,7 @@ export function TopBar({ onMenuToggle }: TopBarProps) {
   const handleClick = async (id: string, link: string | null, isRead: boolean) => {
     if (!isRead) await markAsRead(id)
     setPanelOpen(false)
-    if (link) navigate(link)
+    if (link) navigate(resolveNotificationLink(link, hasCapability('supervision')))
   }
 
   return (

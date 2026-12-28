@@ -1819,6 +1819,12 @@ export interface Database {
         Update: OrganizationUpdate & Rec
         Relationships: []
       }
+      client_mission_access: {
+        Row: ClientMissionAccess & Rec
+        Insert: Partial<ClientMissionAccess> & Rec
+        Update: Partial<ClientMissionAccess> & Rec
+        Relationships: []
+      }
       organization_workflow_templates: {
         Row: OrganizationWorkflowTemplate & Rec
         Insert: OrganizationWorkflowTemplateInsert & Rec
