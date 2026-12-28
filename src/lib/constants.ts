@@ -566,3 +566,7 @@ export const POLICY_EVIDENCE_WEIGHT: Record<PolicyEvidenceStrength, number> = { 
 
 // Poids du facteur de maturité de gouvernance (Policy) dans le coefficient conservateur.
 export const POLICY_MATURITY_WEIGHT = 0.15
+
+/** Délai laissé au client pour répondre à une action corrective, en jours (generate-action-plan accepte 1 à 90). */
+export const ACTION_RESPONSE_DAYS = [7, 10, 15, 21, 30] as const
+export const ACTION_RESPONSE_DAYS_DEFAULT = 15

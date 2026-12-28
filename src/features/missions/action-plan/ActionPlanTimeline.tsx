@@ -1,4 +1,4 @@
-import { isOverdue } from './ActionPlanKPIs'
+import { actionDueDate, isActionLate } from './actionState'
 import { getEffectiveClassification, type ActionPlanCAR } from '../../reports/generateActionPlanXLSX'
 
 interface ActionPlanTimelineProps {
@@ -25,7 +25,7 @@ function formatDay(d: string): string {
 export function ActionPlanTimeline({ cars, onSelect }: ActionPlanTimelineProps): JSX.Element {
   // Filtrer + trier par échéance
   const withDeadline = cars
-    .map((c) => ({ car: c, due: c.client_target_date ?? c.deadline }))
+    .map((c) => ({ car: c, due: actionDueDate(c) }))
     .filter((x): x is { car: ActionPlanCAR; due: string } => !!x.due)
     .sort((a, b) => new Date(a.due).getTime() - new Date(b.due).getTime())
 
@@ -55,7 +55,7 @@ export function ActionPlanTimeline({ cars, onSelect }: ActionPlanTimelineProps):
           </h4>
           <div className="space-y-2">
             {items.map(({ car, due }) => {
-              const overdue = isOverdue(car)
+              const overdue = isActionLate(car)
               const classKey = getEffectiveClassification(car) ?? car.finding_classification
               const colorClass = CLASS_COLORS[classKey] ?? 'border-gray-200 bg-gray-50'
               return (

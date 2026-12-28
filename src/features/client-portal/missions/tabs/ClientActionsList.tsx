@@ -59,7 +59,7 @@ export function ClientActionsList({
     document: 'exchanges',
     validation: 'results',
     interview: 'exchanges',
-    car: 'results',
+    car: 'action_plan',
   }
 
   const buttonLabelMap: Record<string, string> = {

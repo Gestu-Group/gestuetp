@@ -1,3 +1,4 @@
+import { isActionLate } from './actionState'
 import type { ActionPlanCAR } from '../../reports/generateActionPlanXLSX'
 
 interface ActionPlanKPIsProps {
@@ -11,22 +12,13 @@ interface KPI {
   bg: string
 }
 
-function isOverdue(car: ActionPlanCAR): boolean {
-  if (car.status === 'verified' || car.status === 'closed') return false
-  const due = car.client_target_date ?? car.deadline
-  if (!due) return false
-  const d = new Date(due)
-  if (Number.isNaN(d.getTime())) return false
-  return d.getTime() < Date.now()
-}
-
 export function ActionPlanKPIs({ cars }: ActionPlanKPIsProps): JSX.Element {
   const total = cars.length
   const open = cars.filter((c) => c.status === 'open').length
   const toVerify = cars.filter((c) => c.status === 'client_responded').length
   const accepted = cars.filter((c) => c.verification_status === 'accepted').length
   const rejected = cars.filter((c) => c.verification_status === 'rejected').length
-  const overdue = cars.filter(isOverdue).length
+  const overdue = cars.filter(isActionLate).length
 
   const kpis: KPI[] = [
     { label: 'Total', value: total, color: 'text-gray-900', bg: 'bg-white border-gray-200' },
@@ -38,7 +30,7 @@ export function ActionPlanKPIs({ cars }: ActionPlanKPIsProps): JSX.Element {
   ]
 
   return (
-    <div className="grid grid-cols-6 gap-3">
+    <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3">
       {kpis.map((k) => (
         <div key={k.label} className={`rounded-xl border p-4 text-center ${k.bg}`}>
           <p className={`text-3xl font-bold ${k.color}`}>{k.value}</p>
@@ -48,5 +40,3 @@ export function ActionPlanKPIs({ cars }: ActionPlanKPIsProps): JSX.Element {
     </div>
   )
 }
-
-export { isOverdue }

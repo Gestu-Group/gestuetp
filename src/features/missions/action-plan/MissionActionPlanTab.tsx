@@ -8,9 +8,9 @@ import { ActionPlanKPIs } from './ActionPlanKPIs'
 import { ActionPlanList } from './ActionPlanList'
 import { ActionPlanTimeline } from './ActionPlanTimeline'
 import { ActionPlanFilters, applyFilters, type ActionPlanFilterState } from './ActionPlanFilters'
+import { useOpenAction } from './useOpenAction'
 import { EmptyState } from '../../../components/ui/EmptyState'
 import type { MissionDetail } from '../useMissionDetail'
-import type { ActionPlanCAR } from '../../reports/generateActionPlanXLSX'
 
 interface MissionActionPlanTabProps {
   mission: MissionDetail
@@ -22,7 +22,7 @@ export function MissionActionPlanTab({ mission }: MissionActionPlanTabProps): JS
   const userRole = useMissionUserRole(mission)
   const actionPlan = useActionPlan(mission)
   const [view, setView] = useState<ViewMode>('list')
-  const [selected, setSelected] = useState<ActionPlanCAR | null>(null)
+  const [selected, setSelected] = useOpenAction(actionPlan.cars, actionPlan.reload)
   const [filters, setFilters] = useState<ActionPlanFilterState>({ status: 'all', classification: 'all', search: '' })
 
   const filtered = useMemo(() => applyFilters(actionPlan.cars, filters), [actionPlan.cars, filters])
@@ -115,9 +115,9 @@ export function MissionActionPlanTab({ mission }: MissionActionPlanTabProps): JS
         onConfirm={actionPlan.confirmGeneration}
       />
       <CARVerificationDialog
+        key={selected?.id ?? 'aucune'}
         car={selected}
         canVerify={userRole.isPrivileged}
-        userNames={actionPlan.userNames}
         contactNames={actionPlan.contactNames}
         onClose={() => setSelected(null)}
         onChanged={actionPlan.reload}

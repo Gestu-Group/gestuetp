@@ -1,4 +1,5 @@
 import { Search } from 'lucide-react'
+import { isActionLate } from './actionState'
 import { getEffectiveClassification, type ActionPlanCAR } from '../../reports/generateActionPlanXLSX'
 
 export interface ActionPlanFilterState {
@@ -64,9 +65,7 @@ export function applyFilters<T extends ActionPlanCAR>(cars: T[], state: ActionPl
   return cars.filter((c) => {
     if (state.classification !== 'all' && getEffectiveClassification(c) !== state.classification) return false
     if (state.status === 'overdue') {
-      if (c.status === 'verified' || c.status === 'closed') return false
-      const due = c.client_target_date ?? c.deadline
-      if (!due || new Date(due).getTime() >= Date.now()) return false
+      if (!isActionLate(c)) return false
     } else if (state.status !== 'all' && c.status !== state.status) return false
     if (q) {
       const hay = `${c.code} ${c.control_code ?? ''} ${c.control_name ?? ''} ${c.description ?? ''}`.toLowerCase()
