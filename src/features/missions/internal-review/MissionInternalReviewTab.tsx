@@ -11,7 +11,7 @@ import { readInvokeError } from '../../../lib/edgeError'
 import { useAuth } from '../../../hooks/useAuth'
 import { useToast } from '../../../hooks/useToast'
 import { useInternalReviewData } from './useInternalReviewData'
-import { getMissionPhases, isStepEnabled } from '../mission-constants'
+import { hasClientReviewPhase, isStepEnabled } from '../mission-constants'
 import { ObservationsConsultationPanel } from '../observations/ObservationsConsultationPanel'
 import { ValidationTimeline } from './ValidationTimeline'
 import { ReviewQualityCallout } from './ReviewQualityCallout'
@@ -40,7 +40,7 @@ export function MissionInternalReviewTab({ mission, onStatusChange }: MissionInt
   const isControle = mission.workflow_version === 'controle'
   // Parcours sans « Validation client » (contrôle/supervision, ou étape désélectionnée
   // par le template RFC 0009) → pas d'envoi au client, la Revue mène droit à la clôture.
-  const skipClientReview = !getMissionPhases(mission).some((p) => p.key === 'client_review')
+  const skipClientReview = !hasClientReviewPhase(mission)
   const allApproved = review.approvedControls === review.totalControls && review.totalControls > 0
 
   const handleSendToClient = useCallback(async () => {

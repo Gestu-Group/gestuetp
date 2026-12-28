@@ -7,55 +7,67 @@ import type { ClientPortalContact, ClientPermission } from '../../../types/datab
 
 interface PortalInviteModalProps {
   missionId: string
-  cabinetClientId: string
+  cabinetId: string
+  clientOrgId: string
+  /** Pré-remplissage (ex. invitation depuis un Acteur du cadrage). */
+  prefill?: { name: string; email: string; jobTitle?: string }
+  /** Appelé quand un NOUVEAU contact est créé depuis le formulaire, pour le
+   *  répercuter côté « Acteurs » de la mission (le parent gère le dédoublonnage). */
+  onContactCreated?: (contact: { name: string; email: string; jobTitle?: string }) => void
   onClose: () => void
   onSuccess: () => void
 }
 
-export function PortalInviteModal({ missionId, cabinetClientId, onClose, onSuccess }: PortalInviteModalProps): JSX.Element {
+export function PortalInviteModal({ missionId, cabinetId, clientOrgId, prefill, onContactCreated, onClose, onSuccess }: PortalInviteModalProps): JSX.Element {
   const { profile } = useAuth()
+  const [cabinetClientId, setCabinetClientId] = useState<string | null>(null)
+  const [ficheMissing, setFicheMissing] = useState(false)
   const [contacts, setContacts] = useState<ClientPortalContact[]>([])
   const [accessList, setAccessList] = useState<{ contact_id: string; permission: string }[]>([])
   const [loading, setLoading] = useState(true)
   const [inviting, setInviting] = useState(false)
+  const [savingPerm, setSavingPerm] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState<string | null>(null)
 
-  // New contact form
-  const [showForm, setShowForm] = useState(false)
-  const [name, setName] = useState('')
-  const [email, setEmail] = useState('')
-  const [jobTitle, setJobTitle] = useState('')
+  // New contact form (pré-rempli si invitation depuis un Acteur).
+  const [showForm, setShowForm] = useState(!!prefill)
+  const [name, setName] = useState(prefill?.name ?? '')
+  const [email, setEmail] = useState(prefill?.email ?? '')
+  const [jobTitle, setJobTitle] = useState(prefill?.jobTitle ?? '')
   const [, setPhone] = useState('')
   const [permission, setPermission] = useState<ClientPermission>('contributor')
 
   const fetchData = useCallback(async (signal?: AbortSignal): Promise<void> => {
     setLoading(true)
+    const sig = signal ?? new AbortController().signal
 
-    // Fetch existing portal contacts for the audited org (RFC 0007 P2 : cpc.client_org_id).
+    // Résout la fiche client directement depuis la mission (cabinet + org auditée),
+    // au lieu de dépendre d'un état parent qui peut être null (sinon le bouton restait
+    // muet). Si aucune fiche ne correspond, on le signale explicitement (ficheMissing).
     const { data: fiche } = await supabase
-      .from('cabinet_clients').select('client_org_id').eq('id', cabinetClientId).maybeSingle()
-    const clientOrgId = (fiche as { client_org_id: string | null } | null)?.client_org_id ?? null
-    const { data: contactsData } = clientOrgId
-      ? await supabase
-          .from('client_portal_contacts')
-          .select('*')
-          .eq('client_org_id', clientOrgId)
-          .order('created_at')
-          .abortSignal(signal ?? new AbortController().signal)
-      : { data: [] }
+      .from('cabinet_clients')
+      .select('id')
+      .eq('cabinet_id', cabinetId)
+      .eq('client_org_id', clientOrgId)
+      .limit(1)
+      .abortSignal(sig)
+      .maybeSingle()
+    if (sig.aborted) return
+    const ficheId = (fiche as { id: string } | null)?.id ?? null
+    setCabinetClientId(ficheId)
+    if (!ficheId) { setFicheMissing(true); setLoading(false); return }
 
-    // Fetch existing access for this mission
+    const { data: contactsData } = await supabase
+      .from('client_portal_contacts').select('*').eq('client_org_id', clientOrgId).order('created_at').abortSignal(sig)
     const { data: accessData } = await supabase
-      .from('client_mission_access')
-      .select('contact_id, permission')
-      .eq('mission_id', missionId)
-      .abortSignal(signal ?? new AbortController().signal)
+      .from('client_mission_access').select('contact_id, permission').eq('mission_id', missionId).abortSignal(sig)
+    if (sig.aborted) return
 
     setContacts((contactsData ?? []) as unknown as ClientPortalContact[])
     setAccessList((accessData ?? []) as { contact_id: string; permission: string }[])
     setLoading(false)
-  }, [cabinetClientId, missionId])
+  }, [cabinetId, clientOrgId, missionId])
 
   useEffect(() => {
     const ac = new AbortController()
@@ -63,8 +75,8 @@ export function PortalInviteModal({ missionId, cabinetClientId, onClose, onSucce
     return () => ac.abort()
   }, [fetchData])
 
-  const handleInvite = async (_contactId: string, contactName: string, contactEmail: string): Promise<void> => {
-    if (!profile) return
+  const handleInvite = async (_contactId: string, contactName: string, contactEmail: string): Promise<boolean> => {
+    if (!profile || !cabinetClientId) return false
     setInviting(true)
     setError(null)
 
@@ -89,23 +101,24 @@ export function PortalInviteModal({ missionId, cabinetClientId, onClose, onSucce
     } catch {
       setError('Erreur r\u00e9seau. V\u00e9rifiez votre connexion.')
       setInviting(false)
-      return
+      return false
     }
 
     if (!res.ok) {
       const body = await res.json().catch(() => ({ error: 'Erreur inconnue' }))
       setError((body as { error: string }).error)
       setInviting(false)
-      return
+      return false
     }
 
     const result = await res.json() as { email_sent?: boolean }
     setSuccess(result.email_sent
       ? `${contactName} invit\u00e9(e) avec succ\u00e8s. Un email de d\u00e9finition de mot de passe a \u00e9t\u00e9 envoy\u00e9.`
-      : `${contactName} invit\u00e9(e). L'email n'a pas pu \u00eatre envoy\u00e9 \u2014 le contact peut utiliser \u00ab Mot de passe oubli\u00e9 \u00bb depuis la page de connexion.`)
+      : `${contactName} invit\u00e9(e). L'email n'a pas pu \u00eatre envoy\u00e9 : le contact peut utiliser \u00ab Mot de passe oubli\u00e9 \u00bb depuis la page de connexion.`)
     setInviting(false)
     fetchData()
     onSuccess()
+    return true
   }
 
   const handleCreateAndInvite = async (): Promise<void> => {
@@ -113,7 +126,10 @@ export function PortalInviteModal({ missionId, cabinetClientId, onClose, onSucce
       setError('Nom et email requis')
       return
     }
-    await handleInvite('', name.trim(), email.trim())
+    const ok = await handleInvite('', name.trim(), email.trim())
+    if (!ok) return
+    // R\u00e9percute le nouveau contact dans la liste des \u00ab Acteurs \u00bb de la mission.
+    onContactCreated?.({ name: name.trim(), email: email.trim(), jobTitle: jobTitle.trim() || undefined })
     setShowForm(false)
     setName('')
     setEmail('')
@@ -122,6 +138,18 @@ export function PortalInviteModal({ missionId, cabinetClientId, onClose, onSucce
   }
 
   const hasAccess = (contactId: string): boolean => accessList.some((a) => a.contact_id === contactId)
+  const permFor = (contactId: string): string => accessList.find((a) => a.contact_id === contactId)?.permission ?? 'contributor'
+
+  // Modifie le rôle d'un contact déjà invité (update direct, RLS cma_update_team).
+  const updatePermission = async (contactId: string, perm: ClientPermission): Promise<void> => {
+    setSavingPerm(contactId); setError(null)
+    const { data: updated, error: upErr } = await supabase
+      .from('client_mission_access').update({ permission: perm }).eq('contact_id', contactId).eq('mission_id', missionId).select('contact_id')
+    setSavingPerm(null)
+    if (upErr) { console.error('[PortalInviteModal] update permission:', upErr.message); setError('Impossible de modifier le rôle.'); return }
+    if ((updated ?? []).length === 0) { setError('Vous n’avez pas le droit de modifier ce rôle sur cette mission.'); return }
+    setAccessList((prev) => prev.map((a) => (a.contact_id === contactId ? { ...a, permission: perm } : a)))
+  }
 
   return (
     <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50" onClick={onClose}>
@@ -141,6 +169,10 @@ export function PortalInviteModal({ missionId, cabinetClientId, onClose, onSucce
           {/* Existing contacts */}
           {loading ? (
             <p className="text-xs text-gray-400 text-center py-8">Chargement...</p>
+          ) : ficheMissing ? (
+            <div className="p-3 bg-gold-50 border border-gold-200 rounded-lg text-xs text-gold-800">
+              Fiche client introuvable pour cette mission. Vérifiez que ce client dispose d&apos;une fiche (menu Clients) avant d&apos;inviter un contact au portail.
+            </div>
           ) : (
             <>
               {contacts.length > 0 && (
@@ -159,7 +191,18 @@ export function PortalInviteModal({ missionId, cabinetClientId, onClose, onSucce
                             <p className="text-[10px] text-gray-300 truncate">{c.email}{c.job_title ? ` \u2022 ${c.job_title}` : ''}</p>
                           </div>
                           {alreadyInvited ? (
-                            <span className="text-[10px] font-medium text-green-600 bg-green-50 px-2 py-0.5 rounded-full shrink-0">{'\u2713'} Acc{'\u00e8'}s</span>
+                            <select
+                              value={permFor(c.id)}
+                              onChange={(e) => void updatePermission(c.id, e.target.value as ClientPermission)}
+                              disabled={savingPerm === c.id}
+                              title="Rôle sur cette mission"
+                              aria-label={`Rôle de ${c.contact_name}`}
+                              className="!w-32 text-xs border border-gray-200 rounded-lg px-2 py-1 bg-white outline-none focus:border-forest-500 shrink-0 disabled:opacity-50"
+                            >
+                              <option value="approver">{PERMISSION_LABELS.approver}</option>
+                              <option value="contributor">{PERMISSION_LABELS.contributor}</option>
+                              <option value="viewer">{PERMISSION_LABELS.viewer}</option>
+                            </select>
                           ) : (
                             <button
                               onClick={() => handleInvite(c.id, c.contact_name, c.email)}

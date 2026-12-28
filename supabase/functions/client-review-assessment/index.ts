@@ -2,6 +2,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2'
 import { corsHeaders } from '../_shared/cors.ts'
 import { CHANGED_MEANWHILE, refuse } from '../_shared/mission-steps.ts'
 import { mfaRefusal } from '../_shared/mfa.ts'
+import { notifyMany } from '../_shared/notify.ts'
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
@@ -93,7 +94,7 @@ Deno.serve(async (req) => {
     // Verifier que l'appelant est du côté client de la mission
     const { data: mission } = await supabaseAdmin
       .from('missions')
-      .select('id, cabinet_id, client_id, status')
+      .select('id, cabinet_id, client_id, status, lead_auditor_id, associate_id')
       .eq('id', assessment.mission_id)
       .single()
 
