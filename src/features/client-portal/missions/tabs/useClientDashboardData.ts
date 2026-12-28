@@ -141,17 +141,15 @@ async function fetchDocsCounts(missionId: string, headers: Headers, baseUrl: str
 }
 
 async function fetchPendingFindings(missionId: string, headers: Headers, baseUrl: string, signal?: AbortSignal): Promise<number> {
-  // Count observations posted by client that haven't been responded to yet.
-  // Replaces the old "pending validations" concept.
-  const res = await fetch(
-    `${baseUrl}/rest/v1/control_assessments?mission_id=eq.${missionId}&select=id`,
-    { headers, signal }
-  )
+  // Questions du client auxquelles l'équipe n'a pas encore répondu.
+  const res = await fetch(`${baseUrl}/rest/v1/rpc/client_mission_results`, {
+    method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ p_mission: missionId }), signal,
+  })
   if (!res.ok) return 0
-  const assessments = await res.json() as { id: string }[]
-  if (!assessments.length) return 0
+  const results = await res.json() as { assessment_id: string }[]
+  if (!results.length) return 0
 
-  const ids = assessments.map((a) => a.id)
+  const ids = results.map((r) => r.assessment_id)
   const obsRes = await fetch(
     `${baseUrl}/rest/v1/assessment_observations?assessment_id=in.(${ids.join(',')})&response_text=is.null&select=id`,
     { headers, signal }

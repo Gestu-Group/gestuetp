@@ -1,5 +1,4 @@
-import { useState } from 'react'
-import { useParams, useNavigate } from 'react-router-dom'
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom'
 import { useClientMissionDetail } from './useClientMissionDetail'
 import { ClientMissionDashboardTab } from './tabs/ClientMissionDashboardTab'
 import { ClientExchangesTab } from './tabs/ClientExchangesTab'
@@ -8,14 +7,19 @@ import { ClientActionPlanTab } from './tabs/ClientActionPlanTab'
 import { ClientReportsTab } from './tabs/ClientReportsTab'
 import { LoadingSpinner } from '../../../components/ui/LoadingSpinner'
 import { ErrorAlert } from '../../../components/ui/ErrorAlert'
-import { CLIENT_TABS } from '../client-constants'
+import { useClientResults } from './results/useClientResults'
+import { CLIENT_TABS, CLIENT_TAB_SLUGS } from '../client-constants'
 import type { ClientTabKey } from '../client-constants'
 
 export function ClientMissionDetailPage(): JSX.Element {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const { mission, permission, loading, error, refetch } = useClientMissionDetail(id)
-  const [activeTab, setActiveTab] = useState<ClientTabKey>('dashboard')
+  const [params, setParams] = useSearchParams()
+  const activeTab: ClientTabKey = CLIENT_TABS.find((t) => CLIENT_TAB_SLUGS[t.key] === params.get('onglet'))?.key ?? 'dashboard'
+  const setActiveTab = (tab: ClientTabKey): void => setParams({ onglet: CLIENT_TAB_SLUGS[tab] })
+  // Une seule lecture pour l'onglet et son compteur.
+  const results = useClientResults(mission?.id, mission?.framework_id, mission?.status === 'client_review' || mission?.status === 'closure')
 
   if (loading) return <LoadingSpinner />
   if (error) return <ErrorAlert message={error} />
@@ -24,6 +28,7 @@ export function ClientMissionDetailPage(): JSX.Element {
   // approver hérite de tous les droits contributor → canContribute capture les deux
   const canContribute = permission === 'contributor' || permission === 'approver'
   const canApprove = permission === 'approver'
+  const toValidate = mission.asks_decision ? results.results.filter((r) => r.state === 'to_validate').length : 0
 
   return (
     <div>
@@ -33,33 +38,33 @@ export function ClientMissionDetailPage(): JSX.Element {
       </button>
 
       {/* Header */}
-      <div className="flex items-start justify-between mb-5">
+      <div className="flex items-start justify-between gap-3 mb-5">
         <div>
           <h1 className="text-lg font-bold">{mission.name}</h1>
-          <div className="flex gap-3 mt-1 text-xs text-gray-300">
-            {mission.cabinet_name && <span>{'\uD83C\uDFE2'} {mission.cabinet_name}</span>}
-            {mission.framework_name && <span>{'\uD83D\uDCC4'} {mission.framework_name}</span>}
-            {mission.start_date && <span>{'\uD83D\uDCC5'} {formatDate(mission.start_date)}{mission.end_date ? ` \u2192 ${formatDate(mission.end_date)}` : ''}</span>}
+          <div className="flex gap-x-3 gap-y-1 flex-wrap mt-1 text-[13px] text-gray-600">
+            {mission.cabinet_name && <span>{mission.cabinet_name}</span>}
+            {mission.framework_name && <span>{mission.framework_name}</span>}
+            {mission.start_date && <span>{formatDate(mission.start_date)}{mission.end_date ? ` au ${formatDate(mission.end_date)}` : ''}</span>}
           </div>
         </div>
-        <span className="text-[11px] font-medium px-2.5 py-1 rounded-full bg-forest-50 text-forest-700">
+        <span className="text-[12px] font-medium px-2.5 py-1 rounded-full bg-forest-50 text-forest-700 shrink-0">
           {mission.status_label}
         </span>
       </div>
 
       {/* Tabs */}
-      <div className="flex gap-1 mb-5">
+      <div className="flex gap-1 mb-5 flex-wrap">
         {CLIENT_TABS.map((tab) => (
           <button
             key={tab.key}
             onClick={() => setActiveTab(tab.key)}
-            className={`px-4 py-2 rounded-lg text-xs font-medium border transition-colors ${
+            className={`px-4 py-2 rounded-lg text-[13px] font-medium border transition-colors ${
               activeTab === tab.key
                 ? 'bg-forest-700 text-white border-forest-700'
-                : 'bg-white text-gray-500 border-gray-200 hover:border-forest-300'
+                : 'bg-white text-gray-600 border-gray-300 hover:border-forest-300'
             }`}
           >
-            {tab.label}
+            {tab.label}{tab.key === 'results' && toValidate > 0 && ` (${toValidate})`}
           </button>
         ))}
       </div>
@@ -72,7 +77,7 @@ export function ClientMissionDetailPage(): JSX.Element {
         <ClientExchangesTab mission={mission} canContribute={canContribute} onRefetch={refetch} />
       )}
       {activeTab === 'results' && (
-        <ClientResultsTab mission={mission} canContribute={canContribute} canApprove={canApprove} onRefetch={refetch} onTabChange={(t) => setActiveTab(t as ClientTabKey)} />
+        <ClientResultsTab mission={mission} data={results} canContribute={canContribute} canApprove={canApprove} />
       )}
       {activeTab === 'action_plan' && (
         <ClientActionPlanTab mission={mission} canContribute={canContribute} />

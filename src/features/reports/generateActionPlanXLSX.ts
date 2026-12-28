@@ -3,7 +3,7 @@ import type { AssessmentFinding, CorrectiveActionRequest, FindingClassification 
 export interface ActionPlanCAR extends CorrectiveActionRequest {
   domain_name?: string | null
   /** Finding source de verite (resolu via finding_id). null pour les CARs legacy. */
-  finding?: AssessmentFinding | null
+  finding?: Pick<AssessmentFinding, 'classification' | 'risk' | 'recommendation'> | null
 }
 
 /**

@@ -85,6 +85,7 @@ export const RULES: Record<string, Rule> = {
   'ai-policy-draft': right({ title: 't' }, OWN),
   'assign-controls': right({ mission_id: 'm', assignments: [{ control_id: 'k', auditor_id: 'v' }] }),
   'assign-role': right({ user_id: 'v', role_id: 'r' }),
+  'client-approve-results': { ...portal({ mission_id: 'm', assessment_ids: ['a'] }), setup: { missionEntity: 'org', row: { status: 'client_review', client_org_id: 'org' } } },
   'client-review-assessment': { ...portal({ assessment_id: 'a', decision: 'approved' }), setup: { missionEntity: 'org', row: { status: 'client_review', client_org_id: 'org' } } },
   'close-cycle': right({ cycle_id: 'c' }),
   'close-mission': right(),

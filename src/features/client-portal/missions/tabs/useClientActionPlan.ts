@@ -3,7 +3,9 @@ import { supabase } from '../../../../lib/supabase'
 import { useToast } from '../../../../hooks/useToast'
 import { generateActionPlanXLSX, type ActionPlanCAR } from '../../../reports/generateActionPlanXLSX'
 import type { ClientMissionDetail } from '../useClientMissionDetail'
-import type { AssessmentFinding, CorrectiveActionRequest } from '../../../../types/database.types'
+import { fetchClientResultRows } from '../results/useClientResults'
+import type { ClientFinding, ClientResultRow } from '../results/clientResults'
+import type { CorrectiveActionRequest } from '../../../../types/database.types'
 
 interface ClientContact {
   id: string
@@ -91,29 +93,20 @@ export function useClientActionPlan(mission: ClientMissionDetail): UseClientActi
     }
 
     // 4. Enrichir CAR avec domain_name (via assessment.control_id)
-    const assessIds = carRows.map((c) => c.assessment_id).filter((id): id is string => !!id)
+    // et le constat via finding_id (source de verite pour la classification)
     const ctrlByAssess = new Map<string, string>()
-    if (assessIds.length > 0) {
-      const { data: aRows } = await supabase
-        .from('control_assessments')
-        .select('id, control_id')
-        .in('id', assessIds)
+    const findingById = new Map<string, ClientFinding>()
+    if (carRows.length > 0) {
+      let rows: ClientResultRow[] = []
+      try {
+        rows = await fetchClientResultRows(mission.id, signal)
+      } catch (err) {
+        if (!signal?.aborted) console.error('useClientActionPlan results:', err instanceof Error ? err.message : err)
+      }
       if (signal?.aborted) return
-      for (const a of (aRows ?? []) as Array<{ id: string; control_id: string }>) ctrlByAssess.set(a.id, a.control_id)
-    }
-    // 4b. Resoudre les findings via finding_id (source de verite pour la classification)
-    const findingIds = carRows
-      .map((c) => c.finding_id)
-      .filter((id): id is string => !!id)
-    const findingById = new Map<string, AssessmentFinding>()
-    if (findingIds.length > 0) {
-      const { data: fRows } = await supabase
-        .from('assessment_findings')
-        .select('*')
-        .in('id', findingIds)
-      if (signal?.aborted) return
-      for (const f of (fRows ?? []) as AssessmentFinding[]) {
-        findingById.set(f.id, f)
+      for (const r of rows) {
+        ctrlByAssess.set(r.assessment_id, r.control_id)
+        for (const f of r.findings) findingById.set(f.id, f)
       }
     }
 
