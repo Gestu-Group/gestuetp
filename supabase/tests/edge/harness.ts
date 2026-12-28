@@ -32,7 +32,7 @@ export interface Persona {
   /** Le résultat n'attend plus le client : une autre personne vient de répondre. */
   changed?: boolean
   /** Fichiers reçus dans un dossier de stockage, tels que Supabase les liste. */
-  received?: { name: string; metadata: { size: number } }[]
+  received?: { name: string; created_at?: string; metadata: { size: number } }[]
   /** Contenu du fichier stocké. */
   stored?: string
   /** Réponse de ai-documents quand une autre fonction lui demande un contrôle. */

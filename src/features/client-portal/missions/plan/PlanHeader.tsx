@@ -15,7 +15,7 @@ export function PlanHeader({ counts, canContribute, exporting, onExport }: Props
   const toDo = counts['a-realiser']
   const title = toAnswer > 0
     ? `${plural(toAnswer, 'réponse attendue', 'réponses attendues')}${counts.late > 0 ? `, dont ${counts.late} en retard` : ''}`
-    : toDo > 0 ? plural(toDo, 'action à réaliser', 'actions à réaliser')
+    : toDo > 0 ? `${plural(toDo, 'action à réaliser', 'actions à réaliser')}${counts.urgent > 0 ? `, dont ${counts.urgent} en retard ou à compléter` : ''}`
       : counts['en-examen'] > 0 ? 'Vos envois sont chez l\'équipe d\'audit' : 'Toutes vos actions sont terminées'
   const text = toAnswer + toDo === 0
     ? counts['en-examen'] > 0 ? 'Vous serez prévenu dès qu\'elle aura pris une décision.' : 'Vous n\'avez plus rien à faire ici.'

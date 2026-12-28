@@ -10,7 +10,7 @@ function timing(car: ActionPlanCAR): string | null {
     case 'a-repondre':
       if (car.response_due_date) return `${isAnswerLate(car) ? 'En retard : réponse attendue' : 'Réponse attendue'} le ${formatDate(car.response_due_date)}`
       return due && `Échéance de l'action : ${formatDate(due)}`
-    case 'a-realiser': return due && `${isActionLate(car) ? 'En retard : à terminer' : 'À terminer'} avant le ${formatDate(due)}`
+    case 'a-realiser': return due && `${isActionLate(car) ? 'En retard : à terminer' : 'À terminer'} au plus tard le ${formatDate(due)}`
     case 'en-examen':
       if (car.status === 'proof_submitted') return 'Preuve envoyée, en cours de vérification'
       return car.client_target_date && `Vous avez proposé le ${formatDate(car.client_target_date)}`

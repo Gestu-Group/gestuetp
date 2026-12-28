@@ -12,6 +12,9 @@ const NOT_FOUND = "Cette action n'est pas ouverte à votre réponse."
 const NOT_WAITING = "Cette action n'attend pas de preuve. Rechargez la page."
 const BAD_FILES = 'Joignez de 1 à 5 fichiers : PDF, Word, Excel, CSV, texte ou image, 32 Mo au plus chacun.'
 
+/** Fichiers envoyés mais pas encore déclarés, par personne et par action. */
+const MAX_LOOSE_FILES = 20
+
 const done = (body: Record<string, unknown>): Response =>
   new Response(JSON.stringify(body), { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
 
@@ -22,6 +25,26 @@ async function prepareUploads(admin: SupabaseClient, folder: string, names: stri
     if (error) throw new Error(`envoi: ${error.message}`)
     return { path: data.path, token: data.token }
   }))
+}
+
+/**
+ * Retire les fichiers déposés il y a plus d'une heure et jamais joints à une preuve.
+ * Faux si le dossier reste trop plein : une personne ne peut pas le remplir sans fin.
+ */
+async function makeRoom(admin: SupabaseClient, folder: string, actionId: string): Promise<boolean> {
+  const [{ data: objects, error: listError }, { data: proofs, error: proofsError }] = await Promise.all([
+    admin.storage.from(PROOF_BUCKET).list(folder, { limit: 100 }),
+    admin.from('corrective_action_proofs').select('file_path').eq('action_id', actionId),
+  ])
+  if (listError || proofsError) throw new Error(`dossier: ${(listError ?? proofsError)?.message}`)
+  const kept = new Set((proofs ?? []).map((p) => p.file_path))
+  const loose = objects.filter((o) => !kept.has(`${folder}/${o.name}`))
+  const expired = loose.filter((o) => o.created_at !== null && Date.parse(o.created_at) < Date.now() - 3_600_000)
+  if (expired.length > 0) {
+    const { error } = await admin.storage.from(PROOF_BUCKET).remove(expired.map((o) => `${folder}/${o.name}`))
+    if (error) console.error('submit-car-proof nettoyage:', error.message)
+  }
+  return loose.length - expired.length < MAX_LOOSE_FILES
 }
 
 /**
@@ -54,7 +77,10 @@ Deno.serve(async (req) => {
     const names = readNames(files)
     if (!names) return refuse(BAD_FILES, 400)
     const folder = proofFolder(mission.id, car.id, caller.id)
-    if (step === 'prepare') return done({ uploads: await prepareUploads(admin, folder, names) })
+    if (step === 'prepare') {
+      if (!(await makeRoom(admin, folder, car.id))) return refuse("Trop d'envois en cours pour cette action. Réessayez dans une heure.", 409)
+      return done({ uploads: await prepareUploads(admin, folder, names) })
+    }
 
     const comment = typeof raw === 'string' ? raw.trim() : ''
     if (comment.length > MAX_TEXT) return refuse(`Votre texte dépasse ${MAX_TEXT} caractères.`, 400)

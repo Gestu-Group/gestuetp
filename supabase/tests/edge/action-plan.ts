@@ -10,7 +10,7 @@ const answer = (more: Record<string, unknown> = {}): Call => ({ body: { car_id: 
 const lead: Partial<Persona> = {
   team: true, perms: ['*'], mail: 'ok', row: { name: 'Audit 2026' }, tables: { corrective_action_requests: car, client_mission_access: contact },
 }
-const decide = (action: string, comment?: string): Call => ({ body: { car_id: 'x', action, comment } })
+const decide = (action: string, comment?: string): Call => ({ body: { car_id: 'x', action, comment, seen_at: '2026-12-28T10:00:00Z' } })
 const generate = (more: Record<string, unknown> = {}): Call => ({ body: { mission_id: 'm', ...more } })
 const findings: Partial<Persona> = {
   ...lead, tables: { ...lead.tables, corrective_action_requests: { ...car, finding_id: 'autre' }, assessment_findings: { id: 'f1', assessment_id: 'x', classification: 'minor_nc', description: 'Constat interne', proposed_deadline: '2098-01-01', systemic_group_id: null } },
@@ -54,6 +54,10 @@ export const ACTION_PLAN: Scenario[] = [
   { fn: 'submit-car-proof', label: 'taille lue au stockage', persona: prover, call: prove({ files: [{ ...file, size: 999 }] }), want: 'fait', stores: '"size":10' },
   { fn: 'submit-car-proof', label: 'inscrite dans la piste d’audit', persona: prover, call: prove(), want: 'fait', stores: '"action":"action_plan.proof_submitted"' },
   { fn: 'submit-car-proof', label: 'droit d’envoi, sans écriture', persona: prover, call: prepare('a.pdf', 'b.png'), want: 'essai' },
+  { fn: 'verify-car', label: 'sans la version lue', persona: lead, call: { body: { car_id: 'x', action: 'accept_proof' } }, want: 'invalide' },
+  { fn: 'submit-car-proof', label: 'nom qui déguise son extension', persona: prover, call: prepare('facture\u202Efdp.xls'), want: 'invalide' },
+  { fn: 'submit-car-proof', label: 'dossier trop plein', persona: { ...prover, received: Array.from({ length: 20 }, (_, i) => ({ name: `${i}.pdf`, created_at: new Date().toISOString(), metadata: { size: 1 } })) }, call: prepare('a.pdf'), want: 'conflit' },
+  { fn: 'submit-car-proof', label: 'fichiers abandonnés retirés', persona: { ...prover, received: [{ name: 'vieux.pdf', created_at: '2020-01-01T00:00:00Z', metadata: { size: 1 } }] }, call: prepare('a.pdf'), want: 'fait', stores: '"prefixes":["x/x/u/vieux.pdf"]' },
   { fn: 'submit-car-proof', label: 'format non accepté', persona: prover, call: prepare('a.html'), want: 'invalide' },
   { fn: 'submit-car-proof', label: 'nom qui change de dossier', persona: prover, call: prepare('../a.pdf'), want: 'invalide' },
   { fn: 'submit-car-proof', label: 'sans fichier', persona: prover, call: prove({ files: [] }), want: 'invalide' },

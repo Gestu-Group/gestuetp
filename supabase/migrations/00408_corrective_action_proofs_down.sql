@@ -22,7 +22,10 @@ begin
   return true;
 end $$;
 
-update public.corrective_action_requests set verification_status = 'pending',
+update public.corrective_action_requests set
+  -- « accepted » : l'ancien écran n'y voit pas une précision demandée. Nouveau délai pour répondre.
+  verification_status = case status when 'in_progress' then 'accepted' else 'pending' end,
+  response_due_date = case status when 'in_progress' then current_date + 15 else response_due_date end,
   status = case status when 'in_progress' then 'open' else 'client_responded' end
 where status in ('in_progress', 'proof_submitted');
 alter table public.corrective_action_requests drop constraint chk_car_status;

@@ -128,7 +128,7 @@ export const RULES: Record<string, Rule> = {
   'update-cabinet-settings': right({}, OWN),
   'update-client': right(),
   'upload-org-logo': right({}, OWN),
-  'verify-car': right({ car_id: 'c', action: 'accept' }),
+  'verify-car': right({ car_id: 'c', action: 'accept', seen_at: '2026-12-28T10:00:00Z' }),
 
   'ai-documents': right({ action: 'upload', document_id: 'd' }),
   'extract-document-metadata': right({ document_id: 'd' }),

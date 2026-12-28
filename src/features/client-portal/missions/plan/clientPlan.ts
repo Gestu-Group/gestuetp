@@ -22,21 +22,22 @@ export const isProofBack = (car: Pick<ActionPlanCAR, 'status' | 'verification_st
   car.status === 'in_progress' && car.verification_status === 'rejected'
 
 /** Le client a quelque chose à faire maintenant : répondre, compléter une preuve ou rattraper un retard. */
-export const needsClient = (car: ActionPlanCAR): boolean =>
+export const needsClient = (car: Pick<ActionPlanCAR, 'status' | 'verification_status' | 'deadline' | 'client_target_date'>): boolean =>
   viewOf(car) === 'a-repondre' || isProofBack(car) || (viewOf(car) === 'a-realiser' && isActionLate(car))
 
 export const isAnswerLate = (car: Pick<ActionPlanCAR, 'status' | 'response_due_date'>): boolean =>
   viewOf(car) === 'a-repondre' && car.response_due_date !== null && car.response_due_date < todayIso()
 
-export function countPlan(cars: ActionPlanCAR[]): Record<PlanView, number> & { total: number; late: number } {
+export function countPlan(cars: ActionPlanCAR[]): Record<PlanView, number> & { total: number; late: number; urgent: number } {
   const n = (view: PlanView): number => cars.filter((c) => viewOf(c) === view).length
-  return { 'a-repondre': n('a-repondre'), 'a-realiser': n('a-realiser'), 'en-examen': n('en-examen'), terminees: n('terminees'), total: cars.length, late: cars.filter(isAnswerLate).length }
+  return { 'a-repondre': n('a-repondre'), 'a-realiser': n('a-realiser'), 'en-examen': n('en-examen'), terminees: n('terminees'), total: cars.length, late: cars.filter(isAnswerLate).length, urgent: cars.filter((c) => viewOf(c) === 'a-realiser' && needsClient(c)).length }
 }
 
-/** La plus urgente en premier : date limite de réponse, puis échéance de l'action. */
+/** La plus urgente en premier : date limite de réponse tant qu'elle est attendue, puis date à tenir. */
 export function byUrgency(a: ActionPlanCAR, b: ActionPlanCAR): number {
   const last = '9999-12-31'
-  return (a.response_due_date ?? last).localeCompare(b.response_due_date ?? last)
+  const answerBy = (c: ActionPlanCAR): string => (viewOf(c) === 'a-repondre' ? c.response_due_date : null) ?? last
+  return answerBy(a).localeCompare(answerBy(b))
     || (actionDueDate(a) ?? last).localeCompare(actionDueDate(b) ?? last)
     || a.code.localeCompare(b.code)
 }

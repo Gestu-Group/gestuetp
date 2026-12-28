@@ -34,7 +34,7 @@ export function ClientActionPlanTab({ mission, data, canContribute }: Props): JS
 
   if (loading && cars.length === 0) return <LoadingSpinner />
   if (error) {
-    return <EmptyState title="Le plan d'action ne se charge pas" description="Vos envois sont enregistrées. Des actions attendent peut-être votre réponse."
+    return <EmptyState title="Le plan d'action ne se charge pas" description="Vos envois sont enregistrés. Des actions attendent peut-être votre réponse."
       action={<button type="button" onClick={refetch} className="px-4 py-2 rounded-lg bg-forest-700 text-white text-[13px] font-semibold hover:bg-forest-900">Réessayer</button>} />
   }
   if (cars.length === 0) {

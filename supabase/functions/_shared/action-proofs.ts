@@ -18,10 +18,9 @@ const extensionOf = (name: string): string => (name.split('.').pop() ?? '').toLo
 /** Noms annoncés par le navigateur, ou null si l'un d'eux n'est pas acceptable. */
 export function readNames(raw: unknown): string[] | null {
   if (!Array.isArray(raw) || raw.length === 0 || raw.length > MAX_PROOF_FILES) return null
-  // Caractères de contrôle refusés : le nom est affiché et sert au téléchargement.
+  // Caractères de contrôle et caractères invisibles refusés : ils peuvent déguiser l'extension affichée.
   const names = raw.map((f) => isRecord(f) && typeof f.name === 'string' ? f.name.trim() : '')
-  // deno-lint-ignore no-control-regex
-  return names.every((n) => n.length > 0 && n.length <= 255 && !/[\u0000-\u001f\u007f/\\]/.test(n) && PROOF_EXTENSIONS.includes(extensionOf(n))) ? names : null
+  return names.every((n) => n.length > 0 && n.length <= 255 && !/[\p{Cc}\p{Cf}/\\]/u.test(n) && PROOF_EXTENSIONS.includes(extensionOf(n))) ? names : null
 }
 
 /** Dossier propre à une action et à la personne qui envoie. */

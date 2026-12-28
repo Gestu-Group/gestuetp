@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ActionPlanCAR } from '../../reports/generateActionPlanXLSX'
 import type { VerifyAction } from './useCARVerification'
 
@@ -39,13 +39,16 @@ export function ActionDecisions({ status, busy, onDecide }: Props): JSX.Element 
   const [asking, setAsking] = useState<Choice | null>(null)
   const [comment, setComment] = useState('')
   const choices = CHOICES[status]
+  // « Annuler » rend le clavier au bouton d'où l'on vient.
+  const from = useRef<VerifyAction | null>(null)
+  useEffect(() => { if (!asking && from.current) document.getElementById(`decision-${from.current}`)?.focus() }, [asking])
   if (!choices) return null
 
   if (!asking) {
     return (
       <div className="flex flex-wrap gap-2 pt-2">
         {choices.map((c) => (
-          <button key={c.action} type="button" disabled={busy} onClick={() => { if (c.ask) setAsking(c); else void onDecide(c.action) }}
+          <button key={c.action} id={`decision-${c.action}`} type="button" disabled={busy} onClick={() => { from.current = c.action; if (c.ask) setAsking(c); else void onDecide(c.action) }}
             className={`px-3 py-2 text-[13px] font-semibold rounded-lg disabled:opacity-50 ${c.tone}`}>{c.label}</button>
         ))}
       </div>

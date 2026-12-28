@@ -58,7 +58,7 @@ export function ActionExam({ car, contacts, canContribute, onBack, onSent }: Pro
         )}
         {view === 'a-realiser' && due && (
           <p className={`text-[13px] mt-1 ${isActionLate(car) ? 'font-semibold text-[#A93226]' : 'text-gray-600'}`}>
-            {isActionLate(car) ? 'En retard : à terminer' : 'À terminer'} avant le {formatDate(due)}
+            {isActionLate(car) ? 'En retard : à terminer' : 'À terminer'} au plus tard le {formatDate(due)}
           </p>
         )}
       </header>

@@ -26,7 +26,7 @@ function whereItStands(car: ActionPlanCAR, canVerify: boolean): string {
   switch (car.status) {
     case 'open': return `En attente de la réponse du client${car.response_due_date ? `, demandée pour le ${formatDate(car.response_due_date)}` : ''}.`
     case 'client_responded': return canVerify ? 'Si vous acceptez ce plan, le client réalise l\'action puis envoie une preuve.' : 'Le chef de mission ou l\'associé se prononce sur cette réponse.'
-    case 'in_progress': return `Plan accepté. Le client doit réaliser l'action${actionDueDate(car) ? ` avant le ${formatDate(actionDueDate(car))}` : ''}, puis envoyer une preuve.`
+    case 'in_progress': return `Plan accepté. Le client doit réaliser l'action${actionDueDate(car) ? ` au plus tard le ${formatDate(actionDueDate(car))}` : ''}, puis envoyer une preuve.`
     case 'proof_submitted': return canVerify ? 'Le client déclare l\'action terminée. Vérifiez sa preuve.' : 'Le chef de mission ou l\'associé vérifie cette preuve.'
     case 'verified': return 'Action terminée.'
     case 'closed': return car.verification_comment ? `Action close sans preuve : ${car.verification_comment}` : 'Action clôturée.'

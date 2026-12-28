@@ -28,8 +28,10 @@ async function sendProof(carId: string, files: File[], comment: string): Promise
   const uploads = data?.uploads ?? []
   if (uploads.length !== files.length) return UNREACHABLE
   for (const [i, file] of files.entries()) {
+    // Le type part avec le fichier lui-même : l'option contentType est ignorée pour un File.
+    const typed = new File([file], file.name, { type: proofType(file.name) })
     const { error: failure } = await supabase.storage.from('action-proofs')
-      .uploadToSignedUrl(uploads[i].path, uploads[i].token, file, { contentType: proofType(file.name) })
+      .uploadToSignedUrl(uploads[i].path, uploads[i].token, typed)
     if (failure) {
       console.error('useActionProof fichier:', failure.message)
       return `Le fichier « ${file.name} » n'a pas pu être envoyé.`
