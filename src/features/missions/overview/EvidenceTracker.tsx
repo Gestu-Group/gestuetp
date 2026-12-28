@@ -4,13 +4,23 @@ import { Badge } from '../../../components/ui/Badge'
 import { useMissionEvidenceRequests } from '../useMissionEvidenceRequests'
 import { useEvidenceCatalog } from '../useEvidenceCatalog'
 import { useMissionEvidenceOverrides } from '../useMissionEvidenceOverrides'
+import { useToast } from '../../../hooks/useToast'
+import { combinedStatus, dayLabel, isAwaited, isPast } from '../evidenceStatus'
+import { ResponseDaysSelect } from '../ResponseDaysSelect'
+import { ReissueDocumentModal } from '../scoping/ReissueDocumentModal'
+import { DOCUMENT_RESPONSE_DAYS_DEFAULT } from '../../../lib/constants'
 import type { DomainWithControls } from '../../frameworks/useFrameworkDetail'
-import type { Document } from '../../../types/database.types'
+import type { Document, EvidenceRequestStatus, MissionEvidenceRequest } from '../../../types/database.types'
 
 interface EvidenceTrackerProps {
   missionId: string
   domains: DomainWithControls[]
   documents: Document[]
+}
+
+const REQUEST_LABELS: Record<EvidenceRequestStatus, string> = {
+  pending: 'En attente', uploaded: 'Reçu', reissued: 'Autre version attendue',
+  declined_by_client: 'Déclaré indisponible', accepted: 'Absence acceptée', escalated_to_finding: 'Constat ouvert',
 }
 
 type FilterKey = 'requested' | 'all' | 'received' | 'pending'
@@ -26,28 +36,26 @@ interface CatalogRow {
   domainCode: string
   domainName: string
   requested: boolean
+  /** Demandes couvertes par cette ligne. */
+  requests: MissionEvidenceRequest[]
+  status: EvidenceRequestStatus | null
   received: boolean
   fileName: string | null
 }
 
 export function EvidenceTracker({ missionId, domains, documents }: EvidenceTrackerProps): JSX.Element {
   const { evidenceByControl, loading: catLoading } = useEvidenceCatalog(domains)
-  const { requestedIds, requestEvidence, requesting, refetch: refetchRequests } = useMissionEvidenceRequests(missionId)
+  const { requests, requestedIds, requestEvidence, requesting, respondToDecline, responding } = useMissionEvidenceRequests(missionId)
   const { isEssential, toggleOverride, saving: savingOverride } = useMissionEvidenceOverrides(missionId)
   const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [responseDays, setResponseDays] = useState<number>(DOCUMENT_RESPONSE_DAYS_DEFAULT)
+  const [reissuing, setReissuing] = useState<CatalogRow | null>(null)
+  const toast = useToast()
   const [filter, setFilter] = useState<FilterKey>('requested')
   const [search, setSearch] = useState('')
   const [expandedDomains, setExpandedDomains] = useState<Set<string>>(new Set())
 
-  // Build uploaded evidence names from documents
-  const uploadedNames = useMemo(() => {
-    const names = new Set<string>()
-    for (const doc of documents) {
-      const match = doc.description?.match(/\[EVIDENCE:(.+?)\]/)
-      if (match) names.add(match[1])
-    }
-    return names
-  }, [documents])
+  const requestsById = useMemo(() => new Map(requests.map((r) => [r.evidence_catalog_id, r])), [requests])
 
   const fileByEvidence = useMemo(() => {
     const map = new Map<string, string>()
@@ -81,7 +89,9 @@ export function EvidenceTracker({ missionId, domains, documents }: EvidenceTrack
             domainCode: item.domainCode,
             domainName: item.domainName,
             requested: requestedIds.has(ev.id),
-            received: uploadedNames.has(ev.name),
+            requests: [],
+            status: null,
+            received: false,
             fileName: fileByEvidence.get(ev.name) ?? null,
           })
         }
@@ -91,9 +101,12 @@ export function EvidenceTracker({ missionId, domains, documents }: EvidenceTrack
     for (const row of groups.values()) {
       row.isRequired = isEssential(row.name, row.isRequired)
       row.controlCodes.sort()
+      row.requests = row.evidenceIds.flatMap((id) => requestsById.get(id) ?? [])
+      row.status = row.requests.length > 0 ? combinedStatus(row.requests.map((r) => r.status)) : null
+      row.received = row.status === 'uploaded'
     }
     return [...groups.values()]
-  }, [evidenceByControl, requestedIds, uploadedNames, fileByEvidence, isEssential])
+  }, [evidenceByControl, requestedIds, requestsById, fileByEvidence, isEssential])
 
   // Catalog default `is_required` value per evidence name (any catalog entry that is required → true)
   const catalogIsRequiredByName = useMemo(() => {
@@ -110,7 +123,7 @@ export function EvidenceTracker({ missionId, domains, documents }: EvidenceTrack
   // Counts
   const requestedCount = allRows.filter((r) => r.requested).length
   const receivedCount = allRows.filter((r) => r.requested && r.received).length
-  const pendingCount = allRows.filter((r) => r.requested && !r.received).length
+  const pendingCount = allRows.filter((r) => r.status && isAwaited(r.status)).length
   const notRequestedCount = allRows.filter((r) => !r.requested).length
 
   // Filter + search
@@ -118,7 +131,7 @@ export function EvidenceTracker({ missionId, domains, documents }: EvidenceTrack
     let rows = allRows
     if (filter === 'requested') rows = rows.filter((r) => r.requested)
     else if (filter === 'received') rows = rows.filter((r) => r.requested && r.received)
-    else if (filter === 'pending') rows = rows.filter((r) => r.requested && !r.received)
+    else if (filter === 'pending') rows = rows.filter((r) => r.status && isAwaited(r.status))
     // 'all' shows everything
 
     if (search.trim()) {
@@ -178,11 +191,22 @@ export function EvidenceTracker({ missionId, domains, documents }: EvidenceTrack
 
   const handleSubmitRequest = async (): Promise<void> => {
     if (selected.size === 0) return
-    const ok = await requestEvidence(missionId, Array.from(selected))
+    const { ok, count } = await requestEvidence(missionId, Array.from(selected), responseDays)
     if (ok) {
       setSelected(new Set())
-      refetchRequests()
+      if (count === 0) toast.info('Rien de nouveau à demander', { description: 'Ces documents ont déjà été demandés.' })
     }
+  }
+
+  const handleReissue = async (reason: string): Promise<string | null> => {
+    // Un même document peut répondre à plusieurs demandes : toutes attendent la nouvelle version.
+    for (const r of (reissuing?.requests ?? []).filter((x) => x.status === 'uploaded')) {
+      const { ok, error } = await respondToDecline({ evidence_request_id: r.id, action: 'reissue', response_text: reason })
+      if (!ok) return error ?? 'Demande impossible'
+    }
+    toast.success('Autre version demandée')
+    setReissuing(null)
+    return null
   }
 
   if (catLoading) return <></>
@@ -306,6 +330,7 @@ export function EvidenceTracker({ missionId, domains, documents }: EvidenceTrack
                         onToggle={() => {}}
                         onToggleEssential={() => toggleOverride(row.name, catalogIsRequiredByName.get(row.name) ?? false)}
                         savingOverride={savingOverride}
+                        onReissue={() => setReissuing(row)}
                       />
                     ))}
 
@@ -343,6 +368,7 @@ export function EvidenceTracker({ missionId, domains, documents }: EvidenceTrack
           <span className="text-[12px] text-gray-500">
             <span className="font-bold text-forest-700">{selected.size}</span> preuve{selected.size > 1 ? 's' : ''} s{'\u00e9'}lectionn{'\u00e9'}e{selected.size > 1 ? 's' : ''}
           </span>
+          <ResponseDaysSelect value={responseDays} disabled={requesting} onChange={setResponseDays} />
           <button
             onClick={handleSubmitRequest}
             disabled={requesting}
@@ -359,11 +385,14 @@ export function EvidenceTracker({ missionId, domains, documents }: EvidenceTrack
           </button>
         </div>
       )}
+      {reissuing && (
+        <ReissueDocumentModal documentName={reissuing.name} busy={responding} onClose={() => setReissuing(null)} onConfirm={handleReissue} />
+      )}
     </div>
   )
 }
 
-function EvidenceRow({ row, showCheckbox, checked, onToggle, dimmed, onToggleEssential, savingOverride }: {
+function EvidenceRow({ row, showCheckbox, checked, onToggle, dimmed, onToggleEssential, savingOverride, onReissue }: {
   row: CatalogRow
   showCheckbox: boolean
   checked: boolean
@@ -371,7 +400,9 @@ function EvidenceRow({ row, showCheckbox, checked, onToggle, dimmed, onToggleEss
   dimmed?: boolean
   onToggleEssential?: () => void
   savingOverride?: boolean
+  onReissue?: () => void
 }): JSX.Element {
+  const due = row.status && isAwaited(row.status) ? row.requests.map((r) => r.due_date).filter((d): d is string => Boolean(d)).sort()[0] : undefined
   return (
     <div className={`flex items-center gap-2.5 px-5 py-2 border-b border-gray-50 last:border-b-0 ${
       row.received ? 'bg-green-50/40' : dimmed ? 'opacity-50' : ''
@@ -429,7 +460,11 @@ function EvidenceRow({ row, showCheckbox, checked, onToggle, dimmed, onToggleEss
 
       {/* Status badge */}
       {row.received && <span className="text-[9px] font-medium text-green-600 bg-green-50 px-2 py-0.5 rounded-full shrink-0">Re&ccedil;u</span>}
-      {row.requested && !row.received && <span className="text-[9px] font-medium text-gold-600 bg-gold-50 px-2 py-0.5 rounded-full shrink-0">En attente</span>}
+      {row.received && onReissue && (
+        <button type="button" onClick={onReissue} className="text-[11px] font-medium text-forest-700 hover:underline shrink-0">Demander une autre version</button>
+      )}
+      {due && <span className={`text-[11px] shrink-0 ${isPast(due) ? 'font-semibold text-red-700' : 'text-gray-600'}`}>{isPast(due) ? 'En retard, ' : ''}avant le {dayLabel(due)}</span>}
+      {row.status && !row.received && <span className="text-[11px] font-medium text-amber-800 bg-amber-50 px-2 py-0.5 rounded-full shrink-0">{REQUEST_LABELS[row.status]}</span>}
 
       {/* Essential star (toggle for cabinet, info-only otherwise) */}
       {onToggleEssential ? (

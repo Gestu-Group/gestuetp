@@ -1,6 +1,9 @@
 import { useState } from 'react'
 import { Modal } from '../../../components/ui/Modal'
 import { ErrorAlert } from '../../../components/ui/ErrorAlert'
+import { INTERVIEW_DURATION_DEFAULT } from '../../../lib/constants'
+import { editNotice, isNewSlot, type ClientNotice } from './interviewNotice'
+import { InterviewTimeFields, type InterviewTime } from './InterviewTimeFields'
 import { generateCompteRendu } from './interviewHelpers'
 import { PvEditor } from './PvEditor'
 import type { ClientContact, InterviewScheduleUpdate, PvNotes } from '../../../types/database.types'
@@ -14,7 +17,7 @@ interface InterviewEditModalProps {
   actors: ClientContact[]
   topics: AuditTopicWithControls[]
   missionName: string
-  onUpdate: (id: string, data: InterviewScheduleUpdate) => Promise<boolean>
+  onUpdate: (id: string, data: InterviewScheduleUpdate, notice?: ClientNotice | null) => Promise<boolean>
   onSyncTopics: (interviewId: string, topicIds: string[]) => Promise<boolean>
   onSyncActors: (interviewId: string, actorIds: string[]) => Promise<boolean>
   onClose: () => void
@@ -29,9 +32,11 @@ export function InterviewEditModal({
   const [title, setTitle] = useState(interview.title)
   const [auditorId, setAuditorId] = useState(interview.auditor_id)
   const [date, setDate] = useState(interview.scheduled_date)
-  const [time, setTime] = useState(interview.scheduled_time.slice(0, 5))
-  const [duration, setDuration] = useState(interview.duration_minutes)
-  const [location, setLocation] = useState(interview.location ?? '')
+  const [slot, setSlot] = useState<InterviewTime>({
+    time: (interview.scheduled_time ?? '').slice(0, 5), duration: interview.duration_minutes ?? INTERVIEW_DURATION_DEFAULT, location: interview.location ?? '',
+  })
+  /** Entretien reporté : l'équipe garde la même date et la confirme au client. */
+  const [confirmed, setConfirmed] = useState(false)
   const [notes, setNotes] = useState(interview.notes ?? '')
   const [pvNotes, setPvNotes] = useState<PvNotes | null>(interview.pv_notes ?? null)
   const [selectedTopicIds, setSelectedTopicIds] = useState<Set<string>>(new Set(interview.topic_ids))
@@ -39,17 +44,20 @@ export function InterviewEditModal({
 
   const auditorMembers = members.filter((m) => m.role === 'auditor' || m.role === 'lead_auditor')
 
+  const when = { scheduled_date: date, scheduled_time: slot.time, duration_minutes: slot.duration, location: slot.location.trim() || null }
+  const newSlot = isNewSlot(interview, when)
+
   const handleSave = async (): Promise<void> => {
+    const notice = editNotice(interview, when, confirmed)
     const ok = await onUpdate(interview.id, {
       title,
       auditor_id: auditorId,
-      scheduled_date: date,
-      scheduled_time: time,
-      duration_minutes: duration,
-      location: location || null,
+      ...when,
+      // Une nouvelle date remet l'entretien reporté au calendrier du client.
+      ...(notice && interview.status === 'rescheduled' ? { status: 'scheduled' as const } : {}),
       notes: notes || null,
       pv_notes: pvNotes,
-    })
+    }, notice)
     if (!ok) return
     const topicsOk = await onSyncTopics(interview.id, Array.from(selectedTopicIds))
     const actorsOk = await onSyncActors(interview.id, Array.from(selectedActorIds))
@@ -101,26 +109,18 @@ export function InterviewEditModal({
             className="w-full px-3 py-2 border border-gray-200 rounded-lg text-[13px] outline-none focus:border-forest-500" />
         </Field>
 
-        <div className="grid grid-cols-3 gap-3">
-          <Field label="Date">
-            <input type="date" value={date} onChange={(e) => setDate(e.target.value)}
-              className="w-full px-3 py-2 border border-gray-200 rounded-lg text-[13px] outline-none focus:border-forest-500" />
-          </Field>
-          <Field label="Heure">
-            <input type="time" value={time} onChange={(e) => setTime(e.target.value)}
-              className="w-full px-3 py-2 border border-gray-200 rounded-lg text-[13px] outline-none focus:border-forest-500" />
-          </Field>
-          <Field label="Dur&eacute;e">
-            <select value={duration} onChange={(e) => setDuration(Number(e.target.value))}
-              className="w-full px-3 py-2 border border-gray-200 rounded-lg text-[13px] outline-none focus:border-forest-500">
-              <option value={30}>30 min</option>
-              <option value={60}>1h</option>
-              <option value={90}>1h30</option>
-              <option value={120}>2h</option>
-              <option value={180}>3h</option>
-            </select>
-          </Field>
-        </div>
+        <Field label="Date">
+          <input type="date" value={date} onChange={(e) => setDate(e.target.value)}
+            className="w-full px-3 py-2 border border-gray-200 rounded-lg text-[13px] outline-none focus:border-forest-500" />
+        </Field>
+
+        <InterviewTimeFields value={slot} onChange={setSlot} />
+        {interview.status === 'rescheduled' && (
+          <label className="flex items-start gap-2 text-[13px] text-gray-900">
+            <input type="checkbox" checked={confirmed || newSlot} disabled={newSlot} onChange={(e) => setConfirmed(e.target.checked)} className="mt-0.5 accent-forest-700" />
+            Confirmer cette date et prévenir le client. Sinon, l&apos;entretien reste reporté.
+          </label>
+        )}
 
         <Field label="Auditeur">
           <select value={auditorId} onChange={(e) => setAuditorId(e.target.value)}
@@ -131,12 +131,7 @@ export function InterviewEditModal({
           </select>
         </Field>
 
-        <Field label="Lieu">
-          <input type="text" value={location} onChange={(e) => setLocation(e.target.value)} placeholder="Salle, visio..."
-            className="w-full px-3 py-2 border border-gray-200 rounded-lg text-[13px] outline-none focus:border-forest-500" />
-        </Field>
-
-        {/* Acteurs convoqu&eacute;s */}
+        {/* Acteurs convoqués */}
         <div>
           <label className="block text-xs font-medium text-gray-700 mb-1.5">
             Acteurs convoqu&eacute;s <span className="text-gray-300">({selectedActorIds.size})</span>
@@ -213,7 +208,7 @@ export function InterviewEditModal({
 
         <div className="flex justify-end gap-3 pt-2">
           <button onClick={onClose} className="px-4 py-2 border border-gray-200 rounded-lg text-[13px] text-gray-500 hover:bg-gray-50">Annuler</button>
-          <button onClick={() => void handleSave()} disabled={saving || !title.trim()}
+          <button onClick={() => void handleSave()} disabled={saving || !title.trim() || !date || !slot.time}
             className="px-5 py-2 bg-forest-700 text-white rounded-lg text-[13px] font-semibold hover:bg-forest-900 disabled:opacity-50 transition-colors">
             {saving ? 'Sauvegarde...' : 'Enregistrer'}
           </button>

@@ -102,7 +102,7 @@ export function SmartConversation({ questions, instanceId, userId, readOnly, onA
       </div>
 
       {/* Mini sidebar */}
-      <div className="w-44 shrink-0">
+      <div className="hidden w-44 shrink-0 sm:block">
         <div className="bg-white border border-gray-200 rounded-xl p-3">
           <p className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 mb-2">Progression</p>
           <p className="text-xs text-gray-700 font-medium">{remaining} question{remaining > 1 ? 's' : ''} restante{remaining > 1 ? 's' : ''}</p>

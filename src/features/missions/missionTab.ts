@@ -20,3 +20,9 @@ export function clientResponseTab(assessment: TargetAssessment | undefined, user
   const toCorrect = assessment?.status === 'draft' || assessment?.status === 'rejected'
   return toCorrect && assessment?.auditor_id === userId ? 'fieldwork' : 'client_review'
 }
+
+const SCOPING_TABS = ['scope', 'questionnaire', 'documents', 'risks', 'actors'] as const
+export type ScopingTab = (typeof SCOPING_TABS)[number]
+
+/** Sous-onglet du cadrage demandé par une notification (`sub`). */
+export const parseScopingTab = (value: string | null): ScopingTab | undefined => SCOPING_TABS.find((t) => t === value)

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, useCallback } from 'react'
 import { supabase } from '../../lib/supabase'
 import { readInvokeError } from '../../lib/edgeError'
+import { useToast } from '../../hooks/useToast'
 import type { MissionEvidenceRequest } from '../../types/database.types'
 
 export type DeclineDecisionAction = 'accept' | 'reissue' | 'escalate'
@@ -12,12 +13,12 @@ interface RespondToDeclineParams {
   finding_classification?: 'major_nc' | 'minor_nc' | 'observation'
 }
 
-interface UseMissionEvidenceRequestsResult {
+export interface UseMissionEvidenceRequestsResult {
   requests: MissionEvidenceRequest[]
   requestedIds: Set<string>
   loading: boolean
   error: string | null
-  requestEvidence: (missionId: string, evidenceCatalogIds: string[]) => Promise<boolean>
+  requestEvidence: (missionId: string, evidenceCatalogIds: string[], responseDays: number) => Promise<{ ok: boolean; count: number }>
   requesting: boolean
   respondToDecline: (params: RespondToDeclineParams) => Promise<{ ok: boolean; error?: string; assessment_id?: string }>
   responding: boolean
@@ -25,6 +26,7 @@ interface UseMissionEvidenceRequestsResult {
 }
 
 export function useMissionEvidenceRequests(missionId: string | undefined): UseMissionEvidenceRequestsResult {
+  const toast = useToast()
   const [requests, setRequests] = useState<MissionEvidenceRequest[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -62,30 +64,35 @@ export function useMissionEvidenceRequests(missionId: string | undefined): UseMi
     return () => abortController.abort()
   }, [missionId, refreshKey])
 
-  const requestEvidence = useCallback(async (mId: string, evidenceCatalogIds: string[]): Promise<boolean> => {
+  const requestEvidence = useCallback(async (mId: string, evidenceCatalogIds: string[], responseDays: number): Promise<{ ok: boolean; count: number }> => {
     setRequesting(true)
 
     const { data, error: fnError } = await supabase.functions.invoke('request-evidence', {
-      body: { mission_id: mId, evidence_catalog_ids: evidenceCatalogIds },
+      body: { mission_id: mId, evidence_catalog_ids: evidenceCatalogIds, response_days: responseDays },
     })
 
     if (fnError) {
       const detail = await readInvokeError(fnError, data, 'Demande de preuves impossible')
       console.error('requestEvidence:', detail)
+      toast.error(detail)
       setRequesting(false)
-      return false
+      return { ok: false, count: 0 }
     }
 
     if (data?.error) {
       console.error('requestEvidence:', data.error)
+      toast.error(String(data.error))
       setRequesting(false)
-      return false
+      return { ok: false, count: 0 }
     }
 
     setRequesting(false)
     refetch()
-    return true
-  }, [refetch])
+    // count = nombre de demandes canoniques réellement créées côté serveur (une preuve
+    // mutualisée = une demande couvrant plusieurs contrôles), pas le nombre de lignes
+    // de catalogue sélectionnées.
+    return { ok: true, count: typeof data?.count === 'number' ? data.count : 0 }
+  }, [refetch, toast])
 
   const respondToDecline = useCallback(async (
     params: RespondToDeclineParams,

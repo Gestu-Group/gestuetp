@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { Modal } from '../../../components/ui/Modal'
 import { ErrorAlert } from '../../../components/ui/ErrorAlert'
+import { INTERVIEW_DURATION_DEFAULT } from '../../../lib/constants'
+import { InterviewTimeFields, type InterviewTime } from './InterviewTimeFields'
 import type { MissionMemberRow } from '../useMissionDetail'
 import type { ClientContact } from '../../../types/database.types'
 import type { AuditTopicWithControls } from './useAuditTopics'
@@ -21,19 +23,18 @@ interface InterviewFormModalProps {
   error: string | null
 }
 
+// L'heure, la durée et le lieu sont saisis : le client les reçoit.
 export function InterviewFormModal({ missionId, members, actors, topics, onCreateInterview, onClose, saving, error }: InterviewFormModalProps) {
   const [title, setTitle] = useState('')
   const [auditorId, setAuditorId] = useState('')
   const [date, setDate] = useState('')
-  const [time, setTime] = useState('09:00')
-  const [duration, setDuration] = useState(60)
-  const [location, setLocation] = useState('')
+  const [slot, setSlot] = useState<InterviewTime>({ time: '09:00', duration: INTERVIEW_DURATION_DEFAULT, location: '' })
   const [notes, setNotes] = useState('')
   const [selectedActorIds, setSelectedActorIds] = useState<Set<string>>(new Set())
   const [selectedTopicIds, setSelectedTopicIds] = useState<Set<string>>(new Set())
 
   const auditorMembers = members.filter((m) => m.role === 'auditor' || m.role === 'lead_auditor')
-  const canSubmit = title.trim().length > 0 && auditorId && date
+  const canSubmit = title.trim().length > 0 && auditorId !== '' && date !== '' && slot.time !== ''
 
   const toggleActor = (id: string) => {
     setSelectedActorIds((prev) => {
@@ -58,9 +59,9 @@ export function InterviewFormModal({ missionId, members, actors, topics, onCreat
       title,
       auditor_id: auditorId,
       scheduled_date: date,
-      scheduled_time: time,
-      duration_minutes: duration,
-      location,
+      scheduled_time: slot.time,
+      duration_minutes: slot.duration,
+      location: slot.location.trim(),
       notes,
       topic_ids: Array.from(selectedTopicIds),
       actor_ids: Array.from(selectedActorIds),
@@ -80,29 +81,13 @@ export function InterviewFormModal({ missionId, members, actors, topics, onCreat
             className="w-full px-3 py-2 border border-gray-200 rounded-lg text-[13px] outline-none focus:border-forest-500" />
         </div>
 
-        <div className="grid grid-cols-3 gap-3">
-          <div>
-            <label className="block text-xs font-medium text-gray-700 mb-1">Date <span className="text-red-500">*</span></label>
-            <input type="date" value={date} onChange={(e) => setDate(e.target.value)}
-              className="w-full px-3 py-2 border border-gray-200 rounded-lg text-[13px] outline-none focus:border-forest-500" />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-gray-700 mb-1">Heure</label>
-            <input type="time" value={time} onChange={(e) => setTime(e.target.value)}
-              className="w-full px-3 py-2 border border-gray-200 rounded-lg text-[13px] outline-none focus:border-forest-500" />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-gray-700 mb-1">Dur&eacute;e</label>
-            <select value={duration} onChange={(e) => setDuration(Number(e.target.value))}
-              className="w-full px-3 py-2 border border-gray-200 rounded-lg text-[13px] outline-none focus:border-forest-500">
-              <option value={30}>30 min</option>
-              <option value={60}>1h</option>
-              <option value={90}>1h30</option>
-              <option value={120}>2h</option>
-              <option value={180}>3h</option>
-            </select>
-          </div>
+        <div>
+          <label className="block text-xs font-medium text-gray-700 mb-1">Date <span className="text-red-500">*</span></label>
+          <input type="date" value={date} onChange={(e) => setDate(e.target.value)}
+            className="w-full px-3 py-2 border border-gray-200 rounded-lg text-[13px] outline-none focus:border-forest-500" />
         </div>
+
+        <InterviewTimeFields value={slot} onChange={setSlot} />
 
         <div>
           <label className="block text-xs font-medium text-gray-700 mb-1">Auditeur <span className="text-red-500">*</span></label>
@@ -157,13 +142,6 @@ export function InterviewFormModal({ missionId, members, actors, topics, onCreat
               ))}
             </div>
           )}
-        </div>
-
-        <div>
-          <label className="block text-xs font-medium text-gray-700 mb-1">Lieu</label>
-          <input type="text" value={location} onChange={(e) => setLocation(e.target.value)}
-            placeholder="Salle, visio, bureau..."
-            className="w-full px-3 py-2 border border-gray-200 rounded-lg text-[13px] outline-none focus:border-forest-500" />
         </div>
 
         <div>
