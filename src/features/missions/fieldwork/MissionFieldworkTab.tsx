@@ -43,9 +43,11 @@ interface MissionFieldworkTabProps {
   members: MissionMemberRow[]
   assignments: ControlAssignmentRow[]
   onRefetch: () => void
+  /** Contrôle affiché à l'ouverture. */
+  initialControlId?: string | null
 }
 
-export function MissionFieldworkTab({ mission, domains, members, assignments, onRefetch }: MissionFieldworkTabProps) {
+export function MissionFieldworkTab({ mission, domains, members, assignments, onRefetch, initialControlId }: MissionFieldworkTabProps) {
   const { profile } = useAuth()
   const { assessments: myAssessments, loading, error, refetch, patchLocal } = useAuditorAssessments(mission.id)
   const { assessments: allSubmitted, refetch: refetchReview } = useReviewAssessments(mission.id)
@@ -78,7 +80,7 @@ export function MissionFieldworkTab({ mission, domains, members, assignments, on
     const returns = statusEvents.filter((e) => e.event_type === 'returned_to_fieldwork')
     return returns.length > 0 ? returns[returns.length - 1] : null
   }, [statusEvents])
-  const state = useFieldworkState(assessments, refetchAll, patchLocal)
+  const state = useFieldworkState(assessments, refetchAll, patchLocal, initialControlId)
   const [reviewTransition, setReviewTransition] = useState<string | null>(null)
   const [confirmLaunch, setConfirmLaunch] = useState(false)
   const [launching, setLaunching] = useState(false)

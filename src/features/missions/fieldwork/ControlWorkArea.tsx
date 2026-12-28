@@ -11,6 +11,8 @@ import { useAssessmentDeclineSource } from './useAssessmentDeclineSource'
 import { useAssessmentFindings } from './findings/useAssessmentFindings'
 import { ControlReviewView } from './ControlReviewView'
 import { ControlReviewActions } from './ControlReviewActions'
+import { ContestResponseCard } from './ContestResponseCard'
+import { useContestResponse } from './useContestResponse'
 import { ControlAuthoringFooter } from './ControlAuthoringFooter'
 import { InterControlProvider } from './interControl'
 import { CoherenceBannerConnected } from './CoherenceBanner'
@@ -37,7 +39,7 @@ interface ControlWorkAreaProps {
   onToggleAutoAdvance: () => void
   actionsRef: RefObject<ControlFormActions | null>
   onSave: SaveControlForm
-  onSubmit: (id: string, conformity_override_reason?: string | null) => Promise<boolean>
+  onSubmit: (id: string, conformity_override_reason?: string | null, contestResponse?: string) => Promise<boolean>
   onApprove?: (id: string, comment: string, stage?: string) => Promise<boolean>
   onReject?: (id: string, comment: string, stage?: string) => Promise<boolean>
 }
@@ -68,6 +70,8 @@ function ControlWorkForm({ assessment, actionsRef, autoAdvance, saving, saveErro
   // désormais géré dans l'onglet Preuves du rail (ControlEvidenceTab).
   const { documents } = useMissionDocuments(assessment.mission_id, canReview ? undefined : assessment.control_id)
 
+  const contestResponse = useContestResponse(assessment.id)
+  const { contest, text: contestText, clearDraft } = contestResponse
   const declineSource = useAssessmentDeclineSource(assessment.id)
   const status = ASSESSMENT_STATUS_CONFIG[assessment.status]
   const findingsCount = findingsHook.findings.length
@@ -89,14 +93,19 @@ function ControlWorkForm({ assessment, actionsRef, autoAdvance, saving, saveErro
   const doSubmit = useCallback(async (reason: string | null) => {
     const saved = await onSave(assessment.id, formData)
     if (!saved) return
-    const submitted = await onSubmit(assessment.id, reason)
+    const submitted = await onSubmit(assessment.id, reason, contest ? contestText.trim() : undefined)
     if (submitted) {
+      clearDraft()
       toast.success('Travaux soumis pour revue', { description: `${assessment.control.code} · transmis au chef de mission` })
       setJustificationOpen(false)
     }
-  }, [assessment.id, assessment.control.code, formData, onSave, onSubmit, toast])
+  }, [assessment.id, assessment.control.code, formData, onSave, onSubmit, toast, contest, contestText, clearDraft])
 
   const handleSubmit = useCallback(async () => {
+    if (contest && !contestText.trim()) {
+      toast.warn('Répondez au client', { description: 'Il a contesté ce résultat : votre réponse est obligatoire pour soumettre.' })
+      return
+    }
     let currentFindings = findingsHook.findings
     if (currentFindings.length === 0) {
       if (conformityLevel === 'c') {
@@ -137,7 +146,7 @@ function ControlWorkForm({ assessment, actionsRef, autoAdvance, saving, saveErro
       return
     }
     await doSubmit(null)
-  }, [findingsHook, conformityLevel, doSubmit, toast])
+  }, [findingsHook, conformityLevel, doSubmit, toast, contest, contestText])
 
   useEffect(() => {
     if (readOnly || saving) return
@@ -175,6 +184,8 @@ function ControlWorkForm({ assessment, actionsRef, autoAdvance, saving, saveErro
           readOnly={readOnly}
         />
       )}
+
+      <ContestResponseCard api={contestResponse} readOnly={readOnly} />
 
       {assessment.status === 'rejected' && (
         <div className="mx-6 mt-4 p-3 bg-red-50 border border-red-200 rounded-lg flex items-start gap-2.5">

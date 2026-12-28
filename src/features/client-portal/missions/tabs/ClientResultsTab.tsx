@@ -1,141 +1,89 @@
 import { useState } from 'react'
-import { BarChart3, List, ArrowRight } from 'lucide-react'
-import { useMissionControls } from '../useMissionControls'
-import { ControlSyntheseView } from '../ControlSyntheseView'
-import { ControlListView } from '../ControlListView'
-import { ControlDetailDrawer } from '../ControlDetailDrawer'
-import { useClientActionItems } from './useClientActionItems'
+import { useSearchParams } from 'react-router-dom'
+import { EmptyState } from '../../../../components/ui/EmptyState'
+import { LoadingSpinner } from '../../../../components/ui/LoadingSpinner'
+import { useToast } from '../../../../hooks/useToast'
+import { ApproveAllDialog } from '../results/ApproveAllDialog'
+import { DomainScores } from '../results/DomainScores'
+import { ResultExam } from '../results/ResultExam'
+import { ResultsHeader } from '../results/ResultsHeader'
+import { ResultsList } from '../results/ResultsList'
+import { countResults, inView, isResultsView, needsExam, plural, returnedFirst, type ResultsView } from '../results/clientResults'
+import { useResultDecision } from '../results/useResultDecision'
+import type { ClientResultsApi } from '../results/useClientResults'
 import type { ClientMissionDetail } from '../useClientMissionDetail'
-import type { ControlWithAssessment } from '../useMissionControls'
 
 interface Props {
   mission: ClientMissionDetail
+  data: ClientResultsApi
   canContribute: boolean
   canApprove: boolean
-  onRefetch: () => void
-  onTabChange?: (tab: string) => void
 }
 
-type ViewMode = 'synthese' | 'liste'
+const button = 'px-4 py-2 rounded-lg bg-forest-700 text-white text-[13px] font-semibold hover:bg-forest-900'
 
-export function ClientResultsTab({ mission, canContribute, canApprove, onTabChange }: Props): JSX.Element {
-  const [view, setView] = useState<ViewMode>('synthese')
-  const [selectedControl, setSelectedControl] = useState<ControlWithAssessment | null>(null)
+/** Résultats transmis au client : liste, ou un résultat ouvert (« resultat » dans l'adresse). */
+export function ClientResultsTab({ mission, data, canContribute, canApprove }: Props): JSX.Element {
+  const [params, setParams] = useSearchParams()
+  const [confirming, setConfirming] = useState(false)
+  const toast = useToast()
+  const api = useResultDecision()
+  const { results, loading, error, refetch } = data
 
-  const data = useMissionControls(mission.id)
-  const { items, loading: aLoading } = useClientActionItems(mission.id)
-
-  // Compute prev/next based on the currently filtered list (only evaluated controls)
-  const evaluated = data.controls.filter((c) => c.assessmentId !== null)
-  const currentIndex = selectedControl ? evaluated.findIndex((c) => c.controlId === selectedControl.controlId) : -1
-
-  const handlePrev = (): void => {
-    if (currentIndex > 0) setSelectedControl(evaluated[currentIndex - 1])
+  if (mission.status !== 'client_review' && mission.status !== 'closure') {
+    return <EmptyState title="Les résultats ne sont pas encore disponibles" description="Vous serez prévenu dès que l'équipe d'audit vous les transmettra." />
   }
-  const handleNext = (): void => {
-    if (currentIndex >= 0 && currentIndex < evaluated.length - 1) setSelectedControl(evaluated[currentIndex + 1])
+  if (loading && results.length === 0) return <LoadingSpinner />
+  if (error) {
+    return <EmptyState title="Les résultats n'ont pas pu être chargés" description="Vos décisions déjà envoyées sont conservées."
+      action={<button type="button" onClick={refetch} className={button}>Réessayer</button>} />
+  }
+  if (results.length === 0) return <EmptyState title="Aucun résultat transmis" description="L'équipe d'audit n'a pas transmis de résultat pour cette mission." />
+
+  const counts = countResults(results)
+  const wanted = params.get('vue')
+  const view: ResultsView = !mission.asks_decision ? 'tous'
+    : isResultsView(wanted) ? wanted : counts.toValidate > 0 ? 'a-valider' : counts.contested > 0 ? 'contestes' : 'tous'
+  const go = (changes: Record<string, string | null>): void => setParams((prev) => {
+    const next = new URLSearchParams(prev)
+    for (const [key, value] of Object.entries(changes)) { if (value === null) next.delete(key); else next.set(key, value) }
+    return next
+  })
+  const canDecide = canApprove && mission.status === 'client_review'
+
+  const current = results.find((r) => r.id === params.get('resultat'))
+  if (current) {
+    const listed = results.filter((r) => r.id === current.id || (inView(r, view) && (view !== 'a-valider' || needsExam(r))))
+    const siblings = view === 'a-valider' ? listed.sort(returnedFirst) : listed
+    const decided = (message: string): void => {
+      toast.success(message)
+      const at = siblings.findIndex((r) => r.id === current.id)
+      const next = [...siblings.slice(at + 1), ...siblings.slice(0, at)].find((r) => r.state === 'to_validate')
+      go({ resultat: next?.id ?? null, vue: next ? view : null })
+      refetch()
+    }
+    return <ResultExam result={current} siblings={siblings} asksDecision={mission.asks_decision} canContribute={canContribute} canApprove={canDecide}
+      api={api} onOpen={(id) => { api.clearError(); go({ resultat: id, vue: view }) }} onBack={() => { api.clearError(); go({ resultat: null }) }} onDecided={decided} />
   }
 
-  if (data.loading) {
-    return (
-      <div className="flex items-center justify-center py-16">
-        <div className="w-6 h-6 border-2 border-forest-300 border-t-forest-700 rounded-full animate-spin" />
-      </div>
-    )
+  const group = results.filter((r) => r.state === 'to_validate' && !needsExam(r))
+  const approveAll = async (): Promise<void> => {
+    const done = await api.approveAll(mission.id, group.map((r) => r.id))
+    if (!done) return
+    setConfirming(false)
+    toast.success(plural(done.approved, 'résultat validé', 'résultats validés'),
+      done.skipped > 0 ? { description: `${plural(done.skipped, 'résultat a', 'résultats ont')} changé entre-temps et ${done.skipped > 1 ? 'restent' : 'reste'} à examiner.` } : undefined)
+    refetch()
   }
 
   return (
-    <div className="space-y-6">
-      {/* View switcher */}
-      <div className="flex items-center justify-between">
-        <div className="flex gap-1 bg-gray-100 rounded-lg p-1 w-fit">
-          <button
-            onClick={() => setView('synthese')}
-            className={`flex items-center gap-1.5 px-4 py-2 rounded-md text-[12px] font-semibold transition-colors ${
-              view === 'synthese' ? 'bg-white text-forest-700 shadow-sm' : 'text-gray-500 hover:text-gray-700'
-            }`}
-          >
-            <BarChart3 size={13} />
-            Synth{'è'}se
-          </button>
-          <button
-            onClick={() => setView('liste')}
-            className={`flex items-center gap-1.5 px-4 py-2 rounded-md text-[12px] font-semibold transition-colors ${
-              view === 'liste' ? 'bg-white text-forest-700 shadow-sm' : 'text-gray-500 hover:text-gray-700'
-            }`}
-          >
-            <List size={13} />
-            Liste compl{'è'}te
-          </button>
-        </div>
-      </div>
-
-      {/* Content */}
-      {view === 'synthese' ? (
-        <ControlSyntheseView
-          globalScore={data.globalScore}
-          totalControls={data.totalControls}
-          conformesCount={data.conformesCount}
-          observationsCount={data.observationsCount}
-          minorNcCount={data.minorNcCount}
-          majorNcCount={data.majorNcCount}
-          strengthsCount={data.strengthsCount}
-          myObservationsCount={data.myObservationsCount}
-          domainSummaries={data.domainSummaries}
-          onSwitchToList={() => setView('liste')}
-        />
-      ) : (
-        <ControlListView
-          controls={data.controls}
-          domainSummaries={data.domainSummaries}
-          conformesCount={data.conformesCount}
-          observationsCount={data.observationsCount}
-          minorNcCount={data.minorNcCount}
-          majorNcCount={data.majorNcCount}
-          strengthsCount={data.strengthsCount}
-          myObservationsCount={data.myObservationsCount}
-          onControlClick={setSelectedControl}
-        />
-      )}
-
-      {/* Plan d'action : résumé compact. Le détail actionnable (réponses, export) est dans l'onglet dédié. */}
-      <section>
-        <div className="bg-white border border-gray-200 rounded-xl p-4 flex items-center justify-between gap-4 flex-wrap">
-          <div>
-            <h3 className="text-sm font-bold">Plan d{'’'}action</h3>
-            {aLoading ? (
-              <p className="text-xs text-gray-400 mt-0.5">Chargement...</p>
-            ) : items.length > 0 ? (
-              <p className="text-xs text-gray-500 mt-0.5">
-                {items.filter((i) => i.status !== 'done').length} action(s) à traiter sur {items.length}.
-              </p>
-            ) : (
-              <p className="text-xs text-gray-400 mt-0.5">Les recommandations seront disponibles après la validation des constats.</p>
-            )}
-          </div>
-          {items.length > 0 && onTabChange && (
-            <button type="button" onClick={() => onTabChange('action_plan')}
-              className="inline-flex items-center gap-1.5 bg-forest-700 text-white px-4 py-2 rounded-lg text-[13px] font-semibold hover:bg-forest-900 transition-colors shrink-0">
-              Ouvrir le plan d{'’'}action <ArrowRight size={14} />
-            </button>
-          )}
-        </div>
-      </section>
-
-      {/* Drawer */}
-      {selectedControl && (
-        <ControlDetailDrawer
-          control={selectedControl}
-          canContribute={canContribute}
-          canApprove={canApprove}
-          onClose={() => setSelectedControl(null)}
-          onPrev={handlePrev}
-          onNext={handleNext}
-          hasPrev={currentIndex > 0}
-          hasNext={currentIndex >= 0 && currentIndex < evaluated.length - 1}
-          onObservationSubmitted={data.refetch}
-        />
-      )}
+    <div className="space-y-4">
+      <ResultsHeader results={results} counts={counts} asksDecision={mission.asks_decision} canApprove={canApprove} />
+      <ResultsList results={results} counts={counts} view={view} asksDecision={mission.asks_decision} canApprove={canDecide}
+        onView={(v) => go({ vue: v })} onOpen={(id) => go({ resultat: id, vue: view })} onApproveAll={() => { api.clearError(); setConfirming(true) }} />
+      <DomainScores results={results} />
+      <ApproveAllDialog open={confirming} results={group} remaining={counts.toValidate - group.length} sending={api.sending} error={api.error}
+        onConfirm={() => void approveAll()} onClose={() => setConfirming(false)} />
     </div>
   )
 }

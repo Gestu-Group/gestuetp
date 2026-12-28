@@ -29,6 +29,8 @@ export interface Persona {
   mail?: 'ok' | 'panne'
   /** Tables où toute insertion est refusée comme doublon. */
   duplicates?: string[]
+  /** Le résultat n'attend plus le client : une autre personne vient de répondre. */
+  changed?: boolean
   /** Contenu du fichier stocké. */
   stored?: string
   /** Réponse de ai-documents quand une autre fonction lui demande un contrôle. */
@@ -106,6 +108,8 @@ function answer(p: Persona, url: URL, body: string): unknown[] | Record<string, 
   if (path.includes('/rpc/create_activity_seal')) {
     return { id: 1, sealed_at: '2026-01-01T02:00:00Z', intact: true, prev_hash: '', seal_hash: 'h', entries: {} }
   }
+  if (path.includes('/rpc/decide_client_result')) return p.changed !== true
+  if (path.includes('/rpc/approve_client_results')) return p.changed ? [] : (JSON.parse(body) as { p_ids: string[] }).p_ids.slice(0, 2)
   if (path.includes('/rpc/entitlement_allows')) return true
   if (path.includes('/rpc/ai_usage_gate')) return p.aiGate ?? 'ok'
   if (path.includes('/rpc/')) return null
@@ -175,6 +179,7 @@ function fakeSupabase(p: Persona, writes: string[], stored: string[], sent: stri
       writes.push(`${req.method} ${path.split('/').pop()}`)
       stored.push(body)
     }
+    if (path.includes('/rpc/decide_client_result')) stored.push(body)
     if (path.startsWith('/auth/v1/admin/')) writes.push(`${req.method} ${path}`)
     if (p.broken?.includes(path.split('/').pop() ?? '')) return Response.json({ message: 'panne' }, { status: 500 })
     if (req.method === 'POST' && p.duplicates?.includes(path.split('/').pop() ?? '')) return Response.json({ code: '23505', message: 'doublon' }, { status: 409 })

@@ -36,6 +36,42 @@ export async function findClientApprovers(admin: SupabaseClient, mission: Client
   return [...new Map(rows.map((r) => [r.client_portal_contacts.users.id, r.client_portal_contacts.users])).values()]
 }
 
+/** L'appelant est-il approbateur de cette mission, au nom de son client ? */
+export async function isMissionApprover(admin: SupabaseClient, userId: string, mission: { id: string; client_id: string }): Promise<boolean> {
+  const { data, error } = await admin
+    .from('client_mission_access')
+    .select('permission, client_portal_contacts!inner(user_id, client_org_id)')
+    .eq('mission_id', mission.id)
+    .eq('client_portal_contacts.user_id', userId)
+    .eq('client_portal_contacts.client_org_id', mission.client_id)
+    .eq('permission', 'approver')
+    .limit(1)
+  if (error) console.error('[client-approvers] droits:', error.message)
+  return (data ?? []).length > 0
+}
+
+/** Inscrit « validé par le client » au suivi de la mission quand plus aucun résultat n'attend. */
+export async function recordClientValidated(admin: SupabaseClient, mission: { id: string; cabinet_id: string }, userId: string): Promise<void> {
+  const { data: remaining, error } = await admin
+    .from('control_assessments')
+    .select('id')
+    .eq('mission_id', mission.id)
+    .neq('status', 'approved')
+    .limit(1)
+  if (error) console.error('[client-approvers] reste à valider:', error.message)
+  if (!remaining || remaining.length > 0) return
+  const { error: eventError } = await admin.from('mission_status_events').insert({
+    mission_id: mission.id,
+    organization_id: mission.cabinet_id,
+    event_type: 'client_validated',
+    actor_user_id: userId,
+  })
+  if (eventError) console.error('[client-approvers] suivi:', eventError.message)
+}
+
+/** Adresse de l'onglet Résultats du portail. */
+export const clientResultsPath = (missionId: string): string => `/client/missions/${missionId}?onglet=resultats`
+
 /**
  * Prévient les approbateurs dans l'application et par e-mail. Ne jette jamais : l'action est déjà faite.
  * Un seul e-mail par personne, mission, sujet et jour, même si plusieurs résultats reviennent à la suite.
@@ -54,7 +90,7 @@ export async function informClientApprovers(
     body: returned
       ? 'Un résultat que vous aviez contesté vous est renvoyé pour décision.'
       : `${message.count} résultat${message.count > 1 ? 's vous ont été transmis' : ' vous a été transmis'} pour validation.`,
-    link: `/client/missions/${mission.id}`,
+    link: clientResultsPath(mission.id),
     metadata: { mission_id: mission.id },
   })
   try {
@@ -63,7 +99,7 @@ export async function informClientApprovers(
       resolveCabinetSiteUrl(admin, mission.cabinet_id),
     ])
     const logType = `client_results_${message.kind}_${new Date().toISOString().slice(0, 10)}`
-    const url = `${siteUrl}/client/missions/${mission.id}`
+    const url = `${siteUrl}${clientResultsPath(mission.id)}`
     await Promise.all(approvers.map((person) => emailApprover(admin, mission, person, message, { branding, url, logType })))
   } catch (err) {
     console.error('[client-approvers] e-mail:', err instanceof Error ? err.message : err)

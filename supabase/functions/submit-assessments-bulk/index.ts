@@ -103,6 +103,7 @@ Deno.serve(async (req) => {
 
       const mission = missionById.get(a.mission_id)
       if (!mission) { results.push({ assessment_id: id, ok: false, reason: 'mission introuvable' }); continue }
+      if (mission.status === 'client_review') { results.push({ assessment_id: id, ok: false, reason: 'contesté par le client : répondez-lui depuis le contrôle' }); continue }
       if (mission.status === 'closure') { results.push({ assessment_id: id, ok: false, reason: 'mission clôturée' }); continue }
 
       // Constat auto « Conforme » (cohérent avec le niveau 'c' dans la matrice métier).
