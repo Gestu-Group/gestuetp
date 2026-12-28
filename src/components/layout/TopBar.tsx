@@ -4,6 +4,7 @@ import { Menu } from 'lucide-react'
 import { Breadcrumb } from './Breadcrumb'
 import { BellIcon } from '../icons/NavIcons'
 import { Badge } from '../ui/Badge'
+import type { Notification } from '../../types/database.types'
 import { resolveNotificationLink } from '../../features/notifications/notificationLink'
 import { useEdition } from '../../features/edition/EditionContext'
 import type { UseNotificationsResult } from '../../features/notifications/useNotifications'
@@ -62,10 +63,11 @@ export function TopBar({ onMenuToggle, notifications: notif }: TopBarProps) {
     return () => document.removeEventListener('mousedown', handler)
   }, [panelOpen])
 
-  const handleClick = async (id: string, link: string | null, isRead: boolean) => {
-    if (!isRead) await markAsRead(id)
+  const handleClick = async (n: Notification) => {
+    if (!n.is_read) await markAsRead(n.id)
     setPanelOpen(false)
-    if (link) navigate(resolveNotificationLink(link, hasCapability('supervision')))
+    const link = resolveNotificationLink(n, hasCapability('supervision'))
+    if (link) navigate(link)
   }
 
   return (
@@ -123,7 +125,7 @@ export function TopBar({ onMenuToggle, notifications: notif }: TopBarProps) {
                   return (
                     <button
                       key={n.id}
-                      onClick={() => handleClick(n.id, n.link, n.is_read)}
+                      onClick={() => handleClick(n)}
                       className={`flex w-full items-start gap-3 px-4 py-3 text-left border-b border-gray-50 last:border-b-0 transition-colors ${
                         n.is_read ? 'hover:bg-gray-50' : 'bg-forest-50/40 hover:bg-forest-50'
                       }`}

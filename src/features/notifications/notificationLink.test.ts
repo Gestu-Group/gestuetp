@@ -1,0 +1,24 @@
+import { describe, expect, it } from 'vitest'
+import { resolveNotificationLink } from './notificationLink'
+
+const metadata = { mission_id: 'm', assessment_id: 'a' }
+
+describe('resolveNotificationLink', () => {
+  it('ouvre le contrôle concerné côté équipe', () => {
+    expect(resolveNotificationLink({ type: 'submission', link: '/missions/m', metadata }, false)).toBe('/missions/m?tab=fieldwork&assessment=a')
+    expect(resolveNotificationLink({ type: 'client_response', link: '/missions/m', metadata }, true)).toBe('/controles/m?tab=client_review&assessment=a')
+  })
+  it('ouvre l’onglet quand aucun contrôle n’est précisé', () => {
+    expect(resolveNotificationLink({ type: 'submission', link: '/missions/m', metadata: { mission_id: 'm' } }, false)).toBe('/missions/m?tab=fieldwork')
+    expect(resolveNotificationLink({ type: 'mission_assigned', link: '/missions/m', metadata: {} }, false)).toBe('/missions/m')
+  })
+  it('ouvre le bon onglet du portail et garde un lien déjà précis', () => {
+    expect(resolveNotificationLink({ type: 'client_review', link: '/client/missions/m', metadata: {} }, false)).toBe('/client/missions/m?onglet=resultats')
+    expect(resolveNotificationLink({ type: 'client_review', link: '/client/missions/m?onglet=resultats&resultat=a', metadata: {} }, false)).toBe('/client/missions/m?onglet=resultats&resultat=a')
+    expect(resolveNotificationLink({ type: 'car', link: '/client/missions/m', metadata: {} }, false)).toBe('/client/missions/m?onglet=plan-action')
+  })
+  it('laisse les autres liens intacts', () => {
+    expect(resolveNotificationLink({ type: 'support', link: '/aide', metadata: {} }, true)).toBe('/aide')
+    expect(resolveNotificationLink({ type: 'support', link: null, metadata: {} }, true)).toBeNull()
+  })
+})

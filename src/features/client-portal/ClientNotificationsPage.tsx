@@ -1,5 +1,7 @@
 import { useNavigate } from 'react-router-dom'
 import { useNotifications } from '../notifications/useNotifications'
+import { resolveNotificationLink } from '../notifications/notificationLink'
+import type { Notification } from '../../types/database.types'
 import { LoadingSpinner } from '../../components/ui/LoadingSpinner'
 
 // Portail client : réutilise le hook partagé useNotifications (fetch + temps réel RFC
@@ -10,8 +12,9 @@ export function ClientNotificationsPage(): JSX.Element {
 
   if (loading) return <LoadingSpinner />
 
-  const handleClick = (id: string, link: string | null, isRead: boolean): void => {
-    if (!isRead) void markAsRead(id)
+  const handleClick = (n: Notification): void => {
+    if (!n.is_read) void markAsRead(n.id)
+    const link = resolveNotificationLink(n, false)
     if (link) navigate(link)
   }
 
@@ -31,7 +34,7 @@ export function ClientNotificationsPage(): JSX.Element {
         <div className="space-y-1.5">
           {notifications.map((n) => (
             <div key={n.id}
-              onClick={() => handleClick(n.id, n.link, n.is_read)}
+              onClick={() => handleClick(n)}
               className={`flex gap-3 p-3.5 border rounded-xl cursor-pointer transition-colors ${n.is_read ? 'border-gray-200 bg-white' : 'border-forest-200 bg-forest-50'}`}
             >
               <div className={`w-2 h-2 rounded-full mt-1.5 shrink-0 ${n.is_read ? 'bg-transparent' : 'bg-forest-500'}`} />
