@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { Modal } from '../../../components/ui/Modal'
 import { ErrorAlert } from '../../../components/ui/ErrorAlert'
+import { INTERVIEW_DURATION_DEFAULT } from '../../../lib/constants'
+import { InterviewTimeFields, type InterviewTime } from './InterviewTimeFields'
 import type { MissionMemberRow } from '../useMissionDetail'
 import type { ClientContact } from '../../../types/database.types'
 
@@ -20,17 +22,17 @@ interface InterviewFormModalProps {
 }
 
 // Entretien simplifié (Niveau 1) : titre + auditeur + date + interlocuteurs + notes.
-// Heure/durée/lieu/sujets retirés de l'UI ; les colonnes DB restent dormantes et
-// reçoivent des valeurs par défaut pour ne pas casser le contrat de création.
+// L'heure, la durée et le lieu sont saisis : le client les reçoit. Les sujets restent hors de l'écran.
 export function InterviewFormModal({ missionId, members, actors, onCreateInterview, onClose, saving, error }: InterviewFormModalProps) {
   const [title, setTitle] = useState('')
   const [auditorId, setAuditorId] = useState('')
   const [date, setDate] = useState('')
+  const [slot, setSlot] = useState<InterviewTime>({ time: '09:00', duration: INTERVIEW_DURATION_DEFAULT, location: '' })
   const [notes, setNotes] = useState('')
   const [selectedActorIds, setSelectedActorIds] = useState<Set<string>>(new Set())
 
   const auditorMembers = members.filter((m) => m.role === 'auditor' || m.role === 'lead_auditor')
-  const canSubmit = title.trim().length > 0 && auditorId !== '' && date !== ''
+  const canSubmit = title.trim().length > 0 && auditorId !== '' && date !== '' && slot.time !== ''
 
   const toggleActor = (id: string): void => {
     setSelectedActorIds((prev) => {
@@ -47,9 +49,9 @@ export function InterviewFormModal({ missionId, members, actors, onCreateIntervi
       title,
       auditor_id: auditorId,
       scheduled_date: date,
-      scheduled_time: '09:00',
-      duration_minutes: 60,
-      location: '',
+      scheduled_time: slot.time,
+      duration_minutes: slot.duration,
+      location: slot.location.trim(),
       notes,
       topic_ids: [],
       actor_ids: Array.from(selectedActorIds),
@@ -86,6 +88,8 @@ export function InterviewFormModal({ missionId, members, actors, onCreateIntervi
             </select>
           </div>
         </div>
+
+        <InterviewTimeFields value={slot} onChange={setSlot} />
 
         <div>
           <label className="block text-xs font-medium text-gray-700 mb-1.5">

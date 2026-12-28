@@ -1,5 +1,8 @@
 import { useState, useCallback } from 'react'
 import { supabase } from '../../../lib/supabase'
+import { useToast } from '../../../hooks/useToast'
+import { callPortal } from '../../client-portal/missions/sendClientFiles'
+import type { ClientNotice } from './interviewNotice'
 import type { InterviewScheduleInsert, InterviewScheduleUpdate } from '../../../types/database.types'
 
 // Le client Supabase v2 type emet "never" pour les inserts sur les tables de
@@ -16,7 +19,8 @@ interface CreateRelations {
 
 interface UseInterviewsResult {
   createInterview: (data: InterviewScheduleInsert, relations?: CreateRelations) => Promise<boolean>
-  updateInterview: (id: string, data: InterviewScheduleUpdate) => Promise<boolean>
+  /** `notice` : ce qu'il faut annoncer au client, si le changement le concerne. */
+  updateInterview: (id: string, data: InterviewScheduleUpdate, notice?: ClientNotice | null) => Promise<boolean>
   deleteInterview: (id: string) => Promise<boolean>
   saving: boolean
   error: string | null
@@ -25,6 +29,14 @@ interface UseInterviewsResult {
 export function useInterviews(onSuccess?: () => void): UseInterviewsResult {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const toast = useToast()
+
+  /** L'entretien est déjà enregistré : un avis en échec se signale, sans annuler. */
+  const tellClient = useCallback(async (id: string, event: ClientNotice): Promise<void> => {
+    const { error: failure } = await callPortal('notify-interview', { interview_id: id, event })
+    if (!failure) return
+    toast.error("L'entretien est enregistré, mais le client n'a pas été prévenu. Prévenez-le directement.")
+  }, [toast])
 
   const createInterview = useCallback(async (data: InterviewScheduleInsert, relations?: CreateRelations): Promise<boolean> => {
     setSaving(true)
@@ -52,12 +64,13 @@ export function useInterviews(onSuccess?: () => void): UseInterviewsResult {
       }).insert(relations.actorIds.map((aid) => ({ interview_id: interviewId, actor_id: aid })))
       if (aIns.error) console.error('createInterview actors:', aIns.error.message)
     }
+    await tellClient(interviewId, 'scheduled')
     setSaving(false)
     onSuccess?.()
     return true
-  }, [onSuccess])
+  }, [onSuccess, tellClient])
 
-  const updateInterview = useCallback(async (id: string, data: InterviewScheduleUpdate): Promise<boolean> => {
+  const updateInterview = useCallback(async (id: string, data: InterviewScheduleUpdate, notice?: ClientNotice | null): Promise<boolean> => {
     setSaving(true)
     setError(null)
     const up = await (supabase.from('interview_schedules') as unknown as {
@@ -69,27 +82,26 @@ export function useInterviews(onSuccess?: () => void): UseInterviewsResult {
       setSaving(false)
       return false
     }
+    if (notice) await tellClient(id, notice)
     setSaving(false)
     onSuccess?.()
     return true
-  }, [onSuccess])
+  }, [onSuccess, tellClient])
 
   const deleteInterview = useCallback(async (id: string): Promise<boolean> => {
     setSaving(true)
     setError(null)
-    const del = await (supabase.from('interview_schedules') as unknown as {
-      delete: () => { eq: (col: string, val: string) => Promise<SupaResult> }
-    }).delete().eq('id', id)
-    if (del.error) {
-      console.error('deleteInterview:', del.error.message)
-      setError('Erreur lors de la suppression.')
+    // La suppression et l'avis au client se font ensemble, côté serveur.
+    const { error: failure } = await callPortal('notify-interview', { interview_id: id, event: 'deleted' })
+    if (failure) {
+      toast.error(failure)
       setSaving(false)
       return false
     }
     setSaving(false)
     onSuccess?.()
     return true
-  }, [onSuccess])
+  }, [onSuccess, toast])
 
   return { createInterview, updateInterview, deleteInterview, saving, error }
 }

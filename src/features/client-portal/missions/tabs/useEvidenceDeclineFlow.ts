@@ -16,7 +16,7 @@ export interface EvidenceDeclineApi {
 
 /**
  * Flux de déclaration « document non disponible » côté portail client.
- * Extrait de ClientExchangesTab (CLAUDE.md §2). Comportement inchangé.
+ * Extrait de ClientExchangesTab (CLAUDE.md §2).
  */
 export function useEvidenceDeclineFlow(refetchExpected: () => void): EvidenceDeclineApi {
   const toast = useToast()
@@ -28,7 +28,7 @@ export function useEvidenceDeclineFlow(refetchExpected: () => void): EvidenceDec
     if (!decliningDoc) return
     setDeclineError(null)
     const result = await declineDocument({
-      evidenceRequestIds: decliningDoc.evidenceRequestIds,
+      evidenceRequestIds: decliningDoc.awaitedIds,
       reason,
       justification,
     })
@@ -41,7 +41,7 @@ export function useEvidenceDeclineFlow(refetchExpected: () => void): EvidenceDec
   }, [decliningDoc, declineDocument, toast])
 
   const handleCancelDecline = useCallback(async (doc: ExpectedDocument): Promise<void> => {
-    const result = await cancelDeclaration(doc.evidenceRequestIds)
+    const result = await cancelDeclaration(doc.declinedIds)
     if (!result.ok) {
       toast.error(result.error ?? 'Annulation impossible')
       return

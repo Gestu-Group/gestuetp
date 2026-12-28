@@ -1,16 +1,20 @@
-import { useState, useMemo, useEffect } from 'react'
+import { useState, useMemo } from 'react'
 import { Sparkles, FileText, Send, ChevronDown, ChevronRight, Check, Circle, Star, Paperclip, Search } from 'lucide-react'
 import { useEvidenceCatalog } from '../useEvidenceCatalog'
-import { useMissionEvidenceRequests } from '../useMissionEvidenceRequests'
-import { useMissionDocuments } from '../useMissionDocuments'
+import type { UseMissionEvidenceRequestsResult } from '../useMissionEvidenceRequests'
+import { combinedStatus } from '../evidenceStatus'
+import { ResponseDaysSelect } from '../ResponseDaysSelect'
+import { DOCUMENT_RESPONSE_DAYS_DEFAULT } from '../../../lib/constants'
 import { useMissionEvidenceOverrides } from '../useMissionEvidenceOverrides'
 import { useToast } from '../../../hooks/useToast'
-import { supabase } from '../../../lib/supabase'
+import { EvidenceRowStatus } from './EvidenceRowStatus'
+import { ReissueDocumentModal } from './ReissueDocumentModal'
 import { DeclinedEvidenceSection } from './DeclinedEvidenceSection'
 import type { DomainWithControls } from '../../frameworks/useFrameworkDetail'
-import type { MissionExclusion } from '../../../types/database.types'
+import type { EvidenceRequestStatus, MissionEvidenceRequest, MissionExclusion } from '../../../types/database.types'
 
 interface ScopingDocumentsTabProps {
+  evidence: UseMissionEvidenceRequestsResult
   missionId: string
   /** Portail côté partie auditée disponible : faux → libellés de collecte interne (RFC 0013 F4). */
   showPortal?: boolean
@@ -18,16 +22,16 @@ interface ScopingDocumentsTabProps {
   exclusions: MissionExclusion[]
 }
 
-export function ScopingDocumentsTab({ missionId, domains, exclusions, showPortal = true }: ScopingDocumentsTabProps): JSX.Element {
+export function ScopingDocumentsTab({ evidence, missionId, domains, exclusions, showPortal = true }: ScopingDocumentsTabProps): JSX.Element {
   const { evidenceByControl, loading: catLoading } = useEvidenceCatalog(domains)
   const toast = useToast()
-  const { requests, requestedIds, requestEvidence, requesting, refetch } = useMissionEvidenceRequests(missionId)
-  const { documents } = useMissionDocuments(missionId)
+  const { requests, requestedIds, requestEvidence, requesting, refetch, respondToDecline, responding } = evidence
   const { isEssential, toggleOverride, saving: savingOverride } = useMissionEvidenceOverrides(missionId)
 
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [expandedDomainsState, setExpandedDomainsState] = useState<Set<string>>(new Set())
-  const [requestedNames, setRequestedNames] = useState<Set<string>>(new Set())
+  const [responseDays, setResponseDays] = useState<number>(DOCUMENT_RESPONSE_DAYS_DEFAULT)
+  const [reissuing, setReissuing] = useState<{ name: string; ids: string[] } | null>(null)
   const [search, setSearch] = useState('')
 
   // When search is active, expand all domains automatically
@@ -128,36 +132,16 @@ export function ScopingDocumentsTab({ missionId, domains, exclusions, showPortal
     return result.sort((a, b) => a.domainCode.localeCompare(b.domainCode))
   }, [evidenceInScope, search])
 
-  // Resolve catalog IDs → names for matching against uploaded docs
-  useEffect(() => {
-    if (requestedIds.size === 0) { setRequestedNames(new Set()); return }
-    const ids = [...requestedIds]
-    supabase
-      .from('evidence_catalog')
-      .select('name')
-      .in('id', ids)
-      .then(({ data }) => {
-        setRequestedNames(new Set((data ?? []).map((d) => d.name)))
-      })
-  }, [requestedIds])
-
-  // Map evidence name → uploaded?
-  const uploadedNames = useMemo(() => {
-    const set = new Set<string>()
-    for (const doc of documents) {
-      const m = doc.description?.match(/\[EVIDENCE:(.+?)\]/)
-      if (m) set.add(m[1])
-    }
-    return set
-  }, [documents])
+  // Le statut de chaque demande est tenu par la base à chaque dépôt.
+  const requestById = useMemo(() => new Map(requests.map((r) => [r.evidence_catalog_id, r])), [requests])
+  const requestsOf = (ids: string[]): MissionEvidenceRequest[] => ids.flatMap((id) => requestById.get(id) ?? [])
 
   // Counts
-  const requestedCount = requestedNames.size
-  const receivedCount = [...requestedNames].filter((n) => uploadedNames.has(n)).length
-  const declinedCount = requests.filter((r) => r.status === 'declined_by_client').length
-  const acceptedCount = requests.filter((r) => r.status === 'accepted' || r.status === 'escalated_to_finding').length
-  // Pending = requested but no document received AND not declined/accepted/escalated
-  const pendingCount = Math.max(0, requestedCount - receivedCount - declinedCount - acceptedCount)
+  const count = (...wanted: EvidenceRequestStatus[]): number => requests.filter((r) => wanted.includes(r.status)).length
+  const requestedCount = requests.length
+  const receivedCount = count('uploaded')
+  const declinedCount = count('declined_by_client')
+  const pendingCount = count('pending', 'reissued')
   const essentialNotRequested = essentialEvidence.filter((e) => !e.ids.some((id) => requestedIds.has(id)))
 
   const toggleSelected = (ids: string[]): void => {
@@ -185,16 +169,27 @@ export function ScopingDocumentsTab({ missionId, domains, exclusions, showPortal
 
   const handleSubmit = async (): Promise<void> => {
     if (selected.size === 0) return
-    const { ok, count } = await requestEvidence(missionId, [...selected])
+    const { ok, count: created } = await requestEvidence(missionId, [...selected], responseDays)
     if (ok) {
       setSelected(new Set())
-      refetch()
-      // count = demandes canoniques créées (une preuve mutualisée couvre plusieurs
+      if (created === 0) { toast.info('Rien de nouveau à demander', { description: 'Ces documents ont déjà été demandés.' }); return }
+      // created = demandes canoniques créées (une preuve mutualisée couvre plusieurs
       // contrôles) ; peut être inférieur au nombre de lignes sélectionnées.
       toast.success(showPortal ? 'Demande envoyée au client' : 'Document demandé', {
-        description: `${count} demande${count > 1 ? 's' : ''} de preuve créée${count > 1 ? 's' : ''}.`,
+        description: `${created} demande${created > 1 ? 's' : ''} de preuve créée${created > 1 ? 's' : ''}.`,
       })
     }
+  }
+
+  const handleReissue = async (reason: string): Promise<string | null> => {
+    // Un même document peut répondre à plusieurs demandes : toutes attendent la nouvelle version.
+    for (const r of requestsOf(reissuing?.ids ?? []).filter((x) => x.status === 'uploaded')) {
+      const { ok, error } = await respondToDecline({ evidence_request_id: r.id, action: 'reissue', response_text: reason })
+      if (!ok) return error ?? 'Demande impossible'
+    }
+    toast.success('Autre version demandée au client')
+    setReissuing(null)
+    return null
   }
 
   if (catLoading) {
@@ -251,7 +246,7 @@ export function ScopingDocumentsTab({ missionId, domains, exclusions, showPortal
       </div>
 
       {/* Section ND - décisions auditeur */}
-      <DeclinedEvidenceSection missionId={missionId} />
+      <DeclinedEvidenceSection requests={requests} respondToDecline={respondToDecline} responding={responding} refetch={refetch} />
 
       {/* Essentielles section */}
       {essentialNotRequested.length > 0 && (
@@ -350,7 +345,7 @@ export function ScopingDocumentsTab({ missionId, domains, exclusions, showPortal
                     {group.evidences.map((ev) => {
                       const isRequested = ev.ids.some((id) => requestedIds.has(id))
                       const isSelected = ev.ids.some((id) => selected.has(id))
-                      const isReceived = uploadedNames.has(ev.name)
+                      const isReceived = combinedStatus(requestsOf(ev.ids).map((r) => r.status)) === 'uploaded'
                       const toggleAll = (): void => {
                         if (isRequested) return
                         setSelected((prev) => {
@@ -391,9 +386,7 @@ export function ScopingDocumentsTab({ missionId, domains, exclusions, showPortal
                                 <span className="text-[9px] text-gray-400">+{ev.controlCodes.length - 3}</span>
                               )}
                               {isRequested && (
-                                <span className="text-[9px] font-medium text-forest-700 bg-forest-100 px-2 py-0.5 rounded-full ml-auto">
-                                  {isReceived ? `Re${'ç'}ue` : `Demand${'é'}e`}
-                                </span>
+                                <EvidenceRowStatus requests={requestsOf(ev.ids)} onReissue={showPortal ? () => setReissuing({ name: ev.name, ids: ev.ids }) : undefined} />
                               )}
                             </div>
                             {ev.description && <p className="text-[10px] text-gray-400 mt-0.5">{ev.description}</p>}
@@ -428,7 +421,8 @@ export function ScopingDocumentsTab({ missionId, domains, exclusions, showPortal
           <span className="text-[12px] text-gray-500">
             <span className="font-bold text-forest-700">{selected.size}</span> preuve{selected.size > 1 ? 's' : ''} s{'é'}lectionn{'é'}e{selected.size > 1 ? 's' : ''}
           </span>
-          <div className="ml-auto flex gap-2">
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            <ResponseDaysSelect value={responseDays} disabled={requesting} onChange={setResponseDays} />
             <button
               onClick={() => setSelected(new Set())}
               className="px-3 py-2 text-[12px] text-gray-500 border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors"
@@ -445,6 +439,9 @@ export function ScopingDocumentsTab({ missionId, domains, exclusions, showPortal
             </button>
           </div>
         </div>
+      )}
+      {reissuing && (
+        <ReissueDocumentModal documentName={reissuing.name} busy={responding} onClose={() => setReissuing(null)} onConfirm={handleReissue} />
       )}
     </div>
   )

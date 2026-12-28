@@ -188,7 +188,9 @@ function fakeSupabase(p: Persona, writes: string[], stored: string[], sent: stri
     if (p.broken?.includes(path.split('/').pop() ?? '')) return Response.json({ message: 'panne' }, { status: 500 })
     if (req.method === 'POST' && p.duplicates?.includes(path.split('/').pop() ?? '')) return Response.json({ code: '23505', message: 'doublon' }, { status: 409 })
     const single = (req.headers.get('accept') ?? '').includes('pgrst.object')
-    const data = answer(p, url, body)
+    // Table vide avant l'écriture : la ligne créée est tout de même rendue.
+    const created = req.method === 'POST' && EMPTY_TABLES.includes(path.split('/').pop() ?? '')
+    const data = created ? [{ id: 'x' }] : answer(p, url, body)
     const wantsRow = single && path.startsWith('/rest/') && !path.includes('/rpc/') && Array.isArray(data)
     if (wantsRow && data.length === 0) return Response.json({ code: 'PGRST116', message: 'aucune ligne', details: 'The result contains 0 rows' }, { status: 406 })
     return Response.json(wantsRow ? data[0] : data)

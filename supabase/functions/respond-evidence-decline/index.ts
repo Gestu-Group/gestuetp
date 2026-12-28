@@ -1,5 +1,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { corsHeaders } from '../_shared/cors.ts'
+import { logActivity } from '../_shared/audit-log.ts'
+import { DEFAULT_DOCUMENT_DAYS, dueIn, informClientOfExchange } from '../_shared/client-exchanges.ts'
 import { CHANGED_MEANWHILE, CHECK_FAILED, isEditable, MISSION_CLOSED, noNewControl } from '../_shared/mission-steps.ts'
 import { isInMissionTeam, NOT_IN_TEAM } from '../_shared/mission-team.ts'
 import { mfaRefusal } from '../_shared/mfa.ts'
@@ -11,15 +13,15 @@ import { mfaRefusal } from '../_shared/mfa.ts'
  * déclaration cliente. Trois actions possibles :
  *
  *  - 'accept'  → status='accepted'  (la déclaration est entérinée, sort du périmètre)
- *  - 'reissue' → status='reissued'  (l'auditeur insiste, repasse en file d'attente
- *                                    avec un commentaire qui notifie le client)
+ *  - 'reissue' → status='reissued'  (l'équipe insiste après une déclaration, ou demande une autre version
+ *                                    d'un document reçu ; le client est prévenu, avec le motif)
  *  - 'escalate' → status='escalated_to_finding'
  *                + crée un control_assessment en draft sur le contrôle lié,
  *                  pré-rempli à partir du motif et de la justification client.
  *
  * Sécurité :
  *  - caller actif, membre du cabinet de la mission
- *  - demande en statut 'declined_by_client' (sinon 409)
+ *  - demande en statut 'declined_by_client', ou 'uploaded' pour 'reissue' (sinon 409)
  *  - response_text obligatoire pour 'reissue'
  */
 
@@ -32,6 +34,8 @@ interface Payload {
 }
 
 const VALID_ACTIONS = new Set(['accept', 'reissue', 'escalate'])
+const MAX_TEXT = 2000
+const REQUEST_CHANGED = 'Cette demande vient de changer. Rechargez la page.'
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
@@ -63,7 +67,8 @@ Deno.serve(async (req) => {
 
     const body = await req.json() as Payload
     const { evidence_request_id, action } = body
-    const responseText = (body.response_text ?? '').trim()
+    const responseText = typeof body.response_text === 'string' ? body.response_text.trim() : ''
+    if (responseText.length > MAX_TEXT) return jsonResponse({ error: `Votre message dépasse ${MAX_TEXT} caractères.` }, 400)
 
     if (!evidence_request_id || !action) {
       return jsonResponse({ error: 'evidence_request_id et action requis' }, 400)
@@ -80,9 +85,9 @@ Deno.serve(async (req) => {
     const { data: requestData } = await (admin
       .from('mission_evidence_requests') as any)
       .select(`
-        id, mission_id, status, decline_reason, decline_justification,
+        id, mission_id, status, due_date, decline_reason, decline_justification,
         evidence_catalog:evidence_catalog!inner(id, name, control_id),
-        mission:missions!inner(id, cabinet_id, lead_auditor_id, associate_id, status)
+        mission:missions!inner(id, name, client_id, cabinet_id, lead_auditor_id, associate_id, status)
       `)
       .eq('id', evidence_request_id)
       .single()
@@ -91,10 +96,11 @@ Deno.serve(async (req) => {
       id: string
       mission_id: string
       status: string
+      due_date: string | null
       decline_reason: string | null
       decline_justification: string | null
       evidence_catalog: { id: string; name: string; control_id: string }
-      mission: { id: string; cabinet_id: string; lead_auditor_id: string | null; associate_id: string | null; status: string }
+      mission: { id: string; name: string; client_id: string | null; cabinet_id: string; lead_auditor_id: string | null; associate_id: string | null; status: string }
     }
 
     // Membership cabinet
@@ -104,43 +110,43 @@ Deno.serve(async (req) => {
     if (!(await isInMissionTeam(admin, cp.id, request.mission))) return jsonResponse({ error: NOT_IN_TEAM }, 403)
 
     // Statut de départ
-    if (request.status !== 'declined_by_client') {
-      return jsonResponse({
-        error: `Statut actuel '${request.status}' ne permet pas cette décision`,
-      }, 409)
+    if (request.status !== 'declined_by_client' && !(action === 'reissue' && request.status === 'uploaded')) {
+      return jsonResponse({ error: REQUEST_CHANGED }, 409)
     }
 
     if (request.mission.status === 'closure') return jsonResponse({ error: MISSION_CLOSED }, 409)
 
     const nowIso = new Date().toISOString()
 
-    if (action === 'accept') {
+    if (action === 'accept' || action === 'reissue') {
+      const status = action === 'accept' ? 'accepted' : 'reissued'
+      const newDue = dueIn(DEFAULT_DOCUMENT_DAYS)
+      // Le statut lu est vérifié à l'écriture : un nouveau dépôt ou une autre décision a pu arriver entre-temps.
+      // Les motifs du client (decline_*) sont gardés pour l'historique.
       // deno-lint-ignore no-explicit-any
-      const { error: e } = await (admin.from('mission_evidence_requests') as any)
+      const { data: saved, error: e } = await (admin.from('mission_evidence_requests') as any)
         .update({
-          status: 'accepted',
+          status,
           auditor_response: responseText || null,
           auditor_decided_by: cp.id,
           auditor_decided_at: nowIso,
+          ...(action === 'reissue' && (request.due_date ?? '') < newDue ? { due_date: newDue } : {}),
         })
         .eq('id', request.id)
-      if (e) { console.error('[respond-evidence-decline] accept:', e.message); return jsonResponse({ error: 'Mise à jour impossible' }, 500) }
-      return jsonResponse({ success: true, status: 'accepted' })
-    }
-
-    if (action === 'reissue') {
-      // deno-lint-ignore no-explicit-any
-      const { error: e } = await (admin.from('mission_evidence_requests') as any)
-        .update({
-          status: 'reissued',
-          auditor_response: responseText,
-          auditor_decided_by: cp.id,
-          auditor_decided_at: nowIso,
-          // On ne reset PAS decline_* pour garder la traçabilité de la séquence
-        })
-        .eq('id', request.id)
-      if (e) { console.error('[respond-evidence-decline] reissue:', e.message); return jsonResponse({ error: 'Mise à jour impossible' }, 500) }
-      return jsonResponse({ success: true, status: 'reissued' })
+        .eq('status', request.status)
+        .select('id')
+      if (e) { console.error('[respond-evidence-decline]', action, e.message); return jsonResponse({ error: 'Mise à jour impossible' }, 500) }
+      if (!saved || saved.length === 0) return jsonResponse({ error: REQUEST_CHANGED }, 409)
+      await logActivity(admin, {
+        organizationId: request.mission.cabinet_id, actorUserId: cp.id,
+        action: action === 'accept' ? 'document_request.decline_accepted' : 'document_request.reissued',
+        targetType: 'document_request', targetId: request.id, targetLabel: request.evidence_catalog.name,
+        summary: action === 'accept' ? 'Absence de document acceptée' : 'Document demandé de nouveau au client',
+      })
+      if (action === 'reissue') {
+        await informClientOfExchange(admin, request.mission, { kind: 'reissued', name: request.evidence_catalog.name, comment: responseText })
+      }
+      return jsonResponse({ success: true, status })
     }
 
     // action === 'escalate' : créer un control_assessment NC pré-rempli

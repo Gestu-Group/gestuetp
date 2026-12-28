@@ -5,7 +5,8 @@ import { useMissionDocuments } from '../../../missions/useMissionDocuments'
 import { useClientExpectedDocuments } from '../../smart-interview/useClientExpectedDocuments'
 import { DeclineEvidenceModal } from '../../smart-interview/DeclineEvidenceModal'
 import { SmartInterviewContainer } from '../../smart-interview/SmartInterviewContainer'
-import { ACCEPT_ATTR } from '../../../missions/uploadValidation'
+import { canAnswerQuestionnaire } from '../../../missions/evidenceStatus'
+import { PROOF_ACCEPT } from '../plan/actionProof'
 import { useClientEvidenceUpload } from './useClientEvidenceUpload'
 import { useEvidenceDeclineFlow } from './useEvidenceDeclineFlow'
 import { DocumentsSection } from './DocumentsSection'
@@ -28,22 +29,23 @@ export function ClientExchangesTab({ mission, canContribute }: Props): JSX.Eleme
   const { profile } = useAuth()
 
   const { instance, questions, responses, loading: qLoading } = useMissionQuestionnaire(mission.id)
-  const { documents, uploading, refetch: refetchDocs } = useMissionDocuments(mission.id)
+  const { documents, refetch: refetchDocs } = useMissionDocuments(mission.id)
   const {
     expectedDocs, pendingCount, uploadedCount, declinedCount, coveredControls, totalControls,
-    loading: edLoading, refetch: refetchExpected,
+    loading: edLoading, error: edError, refetch: refetchExpected,
   } = useClientExpectedDocuments(mission.id)
 
   const upload = useClientEvidenceUpload({ missionId: mission.id, documents, refetchDocs, refetchExpected })
   const decline = useEvidenceDeclineFlow(refetchExpected)
 
+  const answersOpen = canAnswerQuestionnaire(mission.status)
+
   const initialResponses = new Map<string, unknown>()
   for (const r of responses) {
     const val = r.response
     if (val && typeof val === 'object' && 'value' in val) {
-      // « Je ne sais pas » : reproposée à son auteur, qui peut compléter plus tard.
-      const canComplete = r.skip_reason !== null && r.responded_by === profile?.id
-      if (!canComplete) initialResponses.set(r.question_code, (val as { value: unknown }).value)
+      // « Je ne sais pas » : la question est reproposée, une autre personne peut avoir la réponse.
+      if (r.skip_reason !== 'unknown') initialResponses.set(r.question_code, (val as { value: unknown }).value)
     }
   }
 
@@ -51,16 +53,16 @@ export function ClientExchangesTab({ mission, canContribute }: Props): JSX.Eleme
     <div className="space-y-8">
       {/* Single hidden file input */}
       <input ref={upload.fileInputRef} type="file" multiple className="hidden"
-        accept={ACCEPT_ATTR}
-        onChange={upload.handleFileSelected} />
+        accept={PROOF_ACCEPT}
+        onChange={() => void upload.handleFileSelected()} />
 
       {/* --- SECTION: Documents --- */}
       <DocumentsSection
-        canContribute={canContribute}
-        uploading={uploading}
+        canContribute={canContribute && mission.status !== 'closure'}
         documents={documents}
         expectedDocs={expectedDocs}
         edLoading={edLoading}
+        edError={edError}
         pendingCount={pendingCount}
         uploadedCount={uploadedCount}
         declinedCount={declinedCount}
@@ -77,10 +79,13 @@ export function ClientExchangesTab({ mission, canContribute }: Props): JSX.Eleme
           <ClipboardList size={15} className="text-forest-600" />
           <h3 className="text-sm font-bold">Questionnaire</h3>
         </div>
+        {canContribute && !answersOpen && instance && (
+          <p className="mb-3 text-[12px] text-gray-600">L&apos;équipe d&apos;audit prépare ses conclusions : le questionnaire est fermé.</p>
+        )}
         {qLoading ? (
           <div className="bg-white border border-gray-200 rounded-xl p-5 text-center"><p className="text-xs text-gray-400">Chargement...</p></div>
         ) : instance && questions.length > 0 ? (
-          <SmartInterviewContainer missionId={mission.id} missionName={mission.name} questions={questions} instanceId={instance.id} userId={profile?.id ?? null} initialResponses={initialResponses} readOnly={!canContribute} documentsCount={documents.length} aiEnabled={PREFILL_ENABLED} />
+          <SmartInterviewContainer missionId={mission.id} missionName={mission.name} questions={questions} instanceId={instance.id} userId={profile?.id ?? null} initialResponses={initialResponses} readOnly={!canContribute || !answersOpen} documentsCount={documents.length} aiEnabled={PREFILL_ENABLED} />
         ) : (
           <div className="bg-white border border-gray-200 rounded-xl p-5 text-center"><p className="text-xs text-gray-400">Aucun questionnaire pour cette mission.</p></div>
         )}
@@ -93,7 +98,7 @@ export function ClientExchangesTab({ mission, canContribute }: Props): JSX.Eleme
       {decline.decliningDoc && (
         <DeclineEvidenceModal
           documentName={decline.decliningDoc.name}
-          evidenceRequestIds={decline.decliningDoc.evidenceRequestIds}
+          evidenceRequestIds={decline.decliningDoc.awaitedIds}
           submitting={decline.declineSubmitting}
           error={decline.declineError}
           onClose={() => { decline.setDecliningDoc(null); decline.setDeclineError(null) }}

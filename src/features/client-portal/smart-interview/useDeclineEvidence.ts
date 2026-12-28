@@ -44,8 +44,9 @@ export function useDeclineEvidence(onChange: () => void): DeclineResult {
       }
     }
     setSubmitting(false)
-    if (lastError) return { ok: false, error: lastError }
+    // Même après un échec : une partie des demandes a pu être enregistrée.
     onChange()
+    if (lastError) return { ok: false, error: lastError }
     return { ok: true }
   }, [onChange])
 
@@ -63,8 +64,9 @@ export function useDeclineEvidence(onChange: () => void): DeclineResult {
       }
     }
     setSubmitting(false)
-    if (lastError) return { ok: false, error: lastError }
+    // Même après un échec : une partie des demandes a pu être enregistrée.
     onChange()
+    if (lastError) return { ok: false, error: lastError }
     return { ok: true }
   }, [onChange])
 
