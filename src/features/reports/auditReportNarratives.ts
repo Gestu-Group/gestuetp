@@ -347,6 +347,19 @@ export function generateConclusionNarrative(data: AuditReportData): string[] {
   ]
 }
 
+/** Présentation des réserves de l'entité auditée, à ne pas confondre avec celles de l'opinion d'audit. */
+export function reservesIntro(count: number): string {
+  return count > 1
+    ? `L'entité auditée a validé ${count} résultats avec réserve. Ses réserves sont reproduites telles qu'elles ont été formulées. Elles ne modifient ni le score ni l'opinion d'audit.`
+    : `L'entité auditée a validé un résultat avec réserve. Sa réserve est reproduite telle qu'elle a été formulée. Elle ne modifie ni le score ni l'opinion d'audit.`
+}
+
+export function reservesConclusion(count: number): string {
+  return count > 1
+    ? `L'entité auditée a maintenu ${count} réserves lors de la validation des résultats. Elles sont reproduites dans la section qui leur est consacrée et n'ont pas d'effet sur l'opinion d'audit.`
+    : `L'entité auditée a maintenu une réserve lors de la validation des résultats. Elle est reproduite dans la section qui lui est consacrée et n'a pas d'effet sur l'opinion d'audit.`
+}
+
 export function generateExecutiveLetterBody(data: AuditReportData): string[] {
   const t = data.totals!
   const v = describeVerdict(t.conformityScore, t.ncMajor)

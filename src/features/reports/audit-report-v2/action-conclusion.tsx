@@ -1,5 +1,5 @@
 import { View, Text } from '@react-pdf/renderer'
-import { generateActionPlanNarrative, generateConclusionNarrative } from '../auditReportNarratives'
+import { generateActionPlanNarrative, generateConclusionNarrative, reservesConclusion } from '../auditReportNarratives'
 import type { AssessmentWithControl } from '../audit-report/context'
 import { Prose, SectionBanner, PdfTable } from './components'
 import { resolveBody } from '../report-kit/theme'
@@ -39,10 +39,13 @@ export function ActionPlanSection({ data, theme, num, title, lead, options }: Se
 }
 
 export function ConclusionSection({ data, theme, num, title, lead, bodyOverride }: SectionProps): JSX.Element {
+  const reserves = data.clientReserves?.length ?? 0
   return (
     <View>
       <SectionBanner num={num} title={title} lead={lead} theme={theme} />
       <Prose paragraphs={resolveBody(bodyOverride, generateConclusionNarrative(data))} />
+      {/* Ajouté aussi à une conclusion rédigée par le cabinet : les réserves ne se masquent pas. */}
+      {reserves > 0 ? <Prose paragraphs={[reservesConclusion(reserves)]} /> : null}
     </View>
   )
 }

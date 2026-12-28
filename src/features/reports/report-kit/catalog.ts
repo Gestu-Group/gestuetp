@@ -14,6 +14,8 @@ export interface SectionCatalogEntry {
   options?: OptionDef[]
   /** Le corps rédigé de la section peut être surchargé par le template (B1.2). */
   overridable?: boolean
+  /** Déplaçable et renommable, mais jamais masquable dans un modèle. */
+  required?: boolean
 }
 
 /** Options resolues d'une section : defaut du catalogue + surcharge du template. */

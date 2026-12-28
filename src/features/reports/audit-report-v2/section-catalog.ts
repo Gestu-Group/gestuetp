@@ -28,6 +28,7 @@ export const SECTION_CATALOG: SectionCatalogEntry[] = [
     key: 'action_plan', title: 'Plan d’action', lead: 'Récapitulatif des actions correctives, suivies sur la plateforme',
     options: [{ key: 'maxRows', label: 'Lignes max du tableau', type: 'number', default: 40, min: 10, max: 100 }],
   },
+  { key: 'client_reserves', title: 'Réserves exprimées par l’entité auditée', lead: 'Désaccords maintenus lors de la validation des résultats', required: true },
   { key: 'conclusion', title: 'Conclusion', lead: 'Synthèse du jugement d’audit et suites attendues', overridable: true },
   { key: 'annex_glossary', title: 'Annexe A - Glossaire', lead: 'Définitions des termes techniques utilisés dans le rapport' },
   { key: 'annex_evidence', title: 'Annexe B - Preuves examinées', lead: 'Éléments documentaires versés au dossier de mission' },

@@ -5,6 +5,7 @@ import { Prose, SectionBanner, H3 } from './components'
 import { RadarChart } from './charts'
 import { RecommendationsSection } from './recommendations'
 import { NCFactSheetsSection } from './nc-fiches'
+import { ClientReservesSection } from './client-reserves'
 import { ActionPlanSection, ConclusionSection } from './action-conclusion'
 import { AnnexGlossarySection, AnnexEvidenceSection, AnnexReferencesSection, AnnexDistributionSection } from './annexes'
 import { SECTION_CATALOG } from './section-catalog'
@@ -137,6 +138,7 @@ const COMPONENTS: Record<string, (props: SectionProps) => JSX.Element> = {
   nc_fiches: NCFactSheetsSection,
   recommendations: RecommendationsSection,
   action_plan: ActionPlanSection,
+  client_reserves: ClientReservesSection,
   conclusion: ConclusionSection,
   annex_glossary: AnnexGlossarySection,
   annex_evidence: AnnexEvidenceSection,

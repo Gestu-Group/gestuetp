@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { getSectionCatalog } from '../reports/document-catalogs'
 import type { SectionCatalogEntry } from '../reports/report-kit/catalog'
+import { withRequiredSections } from '../reports/report-kit/requiredSections'
 import type { ReportDocumentType, ReportTemplate, ReportTemplateSection } from '../../types/database.types'
 import type { Row } from './TemplateSectionsList'
 
@@ -11,7 +12,7 @@ function buildRows(tpl: ReportTemplate | null | undefined, catalog: SectionCatal
   const byKey = new Map(catalog.map((c) => [c.key, c.title]))
   if (!tpl) return catalog.map((c) => ({ key: c.key, title: c.title, visible: true, options: {} }))
   const rows: Row[] = []
-  for (const s of tpl.sections) {
+  for (const s of withRequiredSections(tpl.sections, catalog)) {
     if (s.kind === 'custom') { rows.push({ key: s.key, title: s.title ?? 'Section', visible: s.visible, options: {}, kind: 'custom', body: s.body ?? '' }); continue }
     const title = byKey.get(s.key)
     if (title) { rows.push({ key: s.key, title, visible: s.visible, options: s.options ?? {} }); byKey.delete(s.key) }

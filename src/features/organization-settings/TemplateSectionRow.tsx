@@ -21,7 +21,8 @@ interface Props {
 // champ titre + zone de texte + suppression.
 export function TemplateSectionRow({ rowKey, title, visible, options, isCustom, body, onToggleVisible, onOption, onCustomField, onRemove }: Props): JSX.Element {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: rowKey })
-  const defs = isCustom ? [] : (SECTION_CATALOG.find((c) => c.key === rowKey)?.options ?? [])
+  const entry = isCustom ? undefined : SECTION_CATALOG.find((c) => c.key === rowKey)
+  const defs = entry?.options ?? []
   const style = { transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.5 : 1 }
   return (
     <div ref={setNodeRef} style={style} className="px-3 py-2 bg-white">
@@ -30,7 +31,7 @@ export function TemplateSectionRow({ rowKey, title, visible, options, isCustom, 
           className="cursor-grab touch-none text-gray-300 hover:text-gray-500" aria-label="Déplacer la section">
           <GripVertical size={14} />
         </button>
-        <input type="checkbox" checked={visible} onChange={onToggleVisible} />
+        <input type="checkbox" checked={visible} onChange={onToggleVisible} disabled={entry?.required} aria-label={`Afficher la section ${title}`} />
         {isCustom ? (
           <>
             <input value={title} onChange={(e) => onCustomField('title', e.target.value)} placeholder="Titre de la section"
@@ -41,6 +42,9 @@ export function TemplateSectionRow({ rowKey, title, visible, options, isCustom, 
           <span className={`flex-1 text-[13px] ${visible ? 'text-gray-900' : 'text-gray-300 line-through'}`}>{title}</span>
         )}
       </div>
+      {entry?.required && (
+        <p className="mt-1 ml-11 text-[12px] text-gray-600">Toujours affichée si le client a émis des réserves.</p>
+      )}
       {isCustom && visible && (
         <textarea value={body} onChange={(e) => onCustomField('body', e.target.value)} rows={3}
           placeholder="Texte de la section (un paragraphe par ligne)"

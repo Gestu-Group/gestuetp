@@ -32,6 +32,10 @@ export function NCFactSheetsSection({ data, theme, num, title, lead, options }: 
                 {risk && showRisk ? <Field label="Risque identifié" text={risk} color="#c2410c" /> : null}
                 <Field label="Recommandation" text={sheet.recommendation} color="#15803d" />
                 <Field label="Justification de la classification" text={sheet.severityRationale} />
+                {data.clientReserves?.some((r) => r.assessmentId === a.id) ? (
+                  <Field label="Position de l'entité auditée" color="#c2410c"
+                    text="Résultat validé avec réserve. Le détail figure dans la section consacrée aux réserves de l'entité auditée." />
+                ) : null}
                 <Text style={{ fontSize: 7.5, color: theme.muted, marginTop: 2 }}>
                   Classification : NC majeure (P1) {'·'} Statut : {statusLabel(a.status)}
                 </Text>
