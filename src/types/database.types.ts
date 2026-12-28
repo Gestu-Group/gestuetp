@@ -654,6 +654,10 @@ export interface CorrectiveActionRequest {
   client_action: string | null
   client_responsible_id: string | null
   client_target_date: string | null
+  /** Pourquoi le client propose une date après l'échéance. Migration 00405. */
+  client_delay_reason: string | null
+  /** Date limite de réponse du client, distincte de deadline. Migration 00405. */
+  response_due_date: string | null
   client_proof_path: string | null
   verification_status: CARVerification
   verification_comment: string | null
@@ -664,6 +668,21 @@ export interface CorrectiveActionRequest {
   created_by: string
   created_at: string
   updated_at: string
+}
+
+/** Échange du plan d'action, en ajout seul. Migration 00405. */
+export interface CorrectiveActionEvent {
+  id: string
+  action_id: string
+  mission_id: string
+  kind: 'responded' | 'precision' | 'rejected' | 'accepted'
+  body: string | null
+  target_date: string | null
+  delay_reason: string | null
+  author_id: string | null
+  /** Copié à l'écriture : le client ne lit pas les profils de l'équipe, et inversement. */
+  author_name: string | null
+  created_at: string
 }
 
 export type SupervisionCycleStatus = 'planned' | 'in_progress' | 'closed'
@@ -2054,6 +2073,12 @@ export interface Database {
       }
       result_contests: {
         Row: ResultContest & Rec
+        Insert: never & Rec
+        Update: never & Rec
+        Relationships: []
+      }
+      corrective_action_events: {
+        Row: CorrectiveActionEvent & Rec
         Insert: never & Rec
         Update: never & Rec
         Relationships: []

@@ -1,6 +1,7 @@
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2'
 import { resolveCabinetSiteUrl } from './cabinet-site-url.ts'
 import { buildEmailFrom, type CabinetEmailBranding, loadCabinetEmailBranding } from './email-branding.ts'
+import type { ClientMailContext } from './email-templates/client-mail.ts'
 import { clientResultsHtml, clientResultsSubject, type ClientResultsMessage } from './email-templates/client-results.ts'
 import { notifyMany } from './notify.ts'
 import { claimReminder, recordResendId, releaseReminder } from './reminders.ts'
@@ -21,30 +22,42 @@ export interface ClientMission {
   client_id: string
 }
 
+export type PortalPermission = 'viewer' | 'contributor' | 'approver'
+
 /** Contacts actifs, approbateurs sur cette mission : les mêmes que ceux acceptés par client-review-assessment. */
-export async function findClientApprovers(admin: SupabaseClient, mission: ClientMission): Promise<ClientApprover[]> {
+export const findClientApprovers = (admin: SupabaseClient, mission: ClientMission): Promise<ClientApprover[]> =>
+  findMissionContacts(admin, mission, ['approver'])
+
+/** Contacts actifs du client qui ont l'un de ces rôles sur la mission. */
+export async function findMissionContacts(admin: SupabaseClient, mission: ClientMission, permissions: PortalPermission[]): Promise<ClientApprover[]> {
   const { data, error } = await admin
     .from('client_mission_access')
     .select('client_portal_contacts!inner(client_org_id, users!inner(id, first_name, email, is_active))')
     .eq('mission_id', mission.id)
-    .eq('permission', 'approver')
+    .in('permission', permissions)
     .eq('client_portal_contacts.client_org_id', mission.client_id)
     .eq('client_portal_contacts.users.is_active', true)
-  if (error) throw new Error(`approbateurs: ${error.message}`)
+  if (error) throw new Error(`contacts: ${error.message}`)
   // Relations imbriquées non typées : forme fixée par le select ci-dessus.
   const rows = (data ?? []) as unknown as { client_portal_contacts: { users: ClientApprover } }[]
   return [...new Map(rows.map((r) => [r.client_portal_contacts.users.id, r.client_portal_contacts.users])).values()]
 }
 
 /** L'appelant est-il approbateur de cette mission, au nom de son client ? */
-export async function isMissionApprover(admin: SupabaseClient, userId: string, mission: { id: string; client_id: string }): Promise<boolean> {
+export const isMissionApprover = (admin: SupabaseClient, userId: string, mission: { id: string; client_id: string }): Promise<boolean> =>
+  hasMissionRole(admin, userId, mission, ['approver'])
+
+/** L'appelant a-t-il l'un de ces rôles sur la mission, au nom de son client ? Faux en cas d'erreur. */
+export async function hasMissionRole(
+  admin: SupabaseClient, userId: string, mission: { id: string; client_id: string }, permissions: PortalPermission[],
+): Promise<boolean> {
   const { data, error } = await admin
     .from('client_mission_access')
     .select('permission, client_portal_contacts!inner(user_id, client_org_id)')
     .eq('mission_id', mission.id)
     .eq('client_portal_contacts.user_id', userId)
     .eq('client_portal_contacts.client_org_id', mission.client_id)
-    .eq('permission', 'approver')
+    .in('permission', permissions)
     .limit(1)
   if (error) console.error('[client-approvers] droits:', error.message)
   return (data ?? []).length > 0
@@ -93,25 +106,42 @@ export async function informClientApprovers(
     link: message.kind === 'returned' ? `${clientResultsPath(mission.id)}&resultat=${message.assessmentId}` : clientResultsPath(mission.id),
     metadata: { mission_id: mission.id },
   })
+  await emailContacts(admin, mission, approvers, {
+    logType: `client_results_${message.kind}`,
+    path: clientResultsPath(mission.id),
+    subject: clientResultsSubject(message, mission.name),
+    html: (ctx, branding) => clientResultsHtml(message, ctx, branding),
+  })
+}
+
+interface ContactMail {
+  /** Sujet de l'envoi : un seul e-mail par personne, mission, sujet et jour. */
+  logType: string
+  path: string
+  subject: string
+  html: (ctx: ClientMailContext, branding: CabinetEmailBranding | null) => string
+}
+
+/** E-mail aux contacts d'une mission, à la marque du cabinet. Ne jette jamais. */
+export async function emailContacts(admin: SupabaseClient, mission: ClientMission, people: ClientApprover[], mail: ContactMail): Promise<void> {
   try {
     const [branding, siteUrl] = await Promise.all([
       loadCabinetEmailBranding(admin, mission.cabinet_id),
       resolveCabinetSiteUrl(admin, mission.cabinet_id),
     ])
-    const logType = `client_results_${message.kind}_${new Date().toISOString().slice(0, 10)}`
-    const url = `${siteUrl}${clientResultsPath(mission.id)}`
-    await Promise.all(approvers.map((person) => emailApprover(admin, mission, person, message, { branding, url, logType })))
+    const logType = `${mail.logType}_${new Date().toISOString().slice(0, 10)}`
+    await Promise.all(people.map((person) => emailContact(admin, mission, person, mail, { branding, url: `${siteUrl}${mail.path}`, logType })))
   } catch (err) {
     console.error('[client-approvers] e-mail:', err instanceof Error ? err.message : err)
   }
 }
 
 /** Un envoi en échec n'empêche pas les autres et libère sa réservation. */
-async function emailApprover(
+async function emailContact(
   admin: SupabaseClient,
   mission: ClientMission,
   person: ClientApprover,
-  message: ClientResultsMessage,
+  mail: ContactMail,
   { branding, url, logType }: { branding: CabinetEmailBranding | null; url: string; logType: string },
 ): Promise<void> {
   let claimed = false
@@ -120,8 +150,8 @@ async function emailApprover(
     if (!claimed) return
     const result = await sendEmail({
       to: person.email,
-      subject: clientResultsSubject(message, mission.name),
-      html: clientResultsHtml(message, { firstName: person.first_name ?? '', missionName: mission.name, url }, branding),
+      subject: mail.subject,
+      html: mail.html({ firstName: person.first_name ?? '', missionName: mission.name, url }, branding),
       from: buildEmailFrom(branding),
       replyTo: branding?.supportEmail ?? undefined,
     })

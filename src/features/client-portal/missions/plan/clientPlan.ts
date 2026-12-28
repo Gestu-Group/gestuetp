@@ -1,0 +1,64 @@
+import { getEffectiveClassification, type ActionPlanCAR } from '../../../reports/generateActionPlanXLSX'
+import { actionDueDate, isActionDone, todayIso } from '../../../missions/action-plan/actionState'
+
+/** Où en est une action pour le client. */
+export type PlanView = 'a-repondre' | 'en-examen' | 'terminees'
+export const PLAN_VIEWS: readonly PlanView[] = ['a-repondre', 'en-examen', 'terminees']
+export const parsePlanView = (v: string | null): PlanView | undefined => PLAN_VIEWS.find((x) => x === v)
+
+export function viewOf(car: Pick<ActionPlanCAR, 'status'>): PlanView {
+  if (isActionDone(car)) return 'terminees'
+  return car.status === 'client_responded' ? 'en-examen' : 'a-repondre'
+}
+
+/** L'équipe d'audit a renvoyé l'action : précision demandée, ou réponse non retenue. */
+export const isSentBack = (car: Pick<ActionPlanCAR, 'status' | 'verified_at' | 'verification_status'>): boolean =>
+  car.status === 'open' && car.verified_at !== null && car.verification_status !== 'accepted'
+
+export const isAnswerLate = (car: Pick<ActionPlanCAR, 'status' | 'response_due_date'>): boolean =>
+  viewOf(car) === 'a-repondre' && car.response_due_date !== null && car.response_due_date < todayIso()
+
+export function countPlan(cars: ActionPlanCAR[]): Record<PlanView, number> & { total: number; late: number } {
+  const n = (view: PlanView): number => cars.filter((c) => viewOf(c) === view).length
+  return { 'a-repondre': n('a-repondre'), 'en-examen': n('en-examen'), terminees: n('terminees'), total: cars.length, late: cars.filter(isAnswerLate).length }
+}
+
+/** La plus urgente en premier : date limite de réponse, puis échéance de l'action. */
+export function byUrgency(a: ActionPlanCAR, b: ActionPlanCAR): number {
+  const last = '9999-12-31'
+  return (a.response_due_date ?? last).localeCompare(b.response_due_date ?? last)
+    || (actionDueDate(a) ?? last).localeCompare(actionDueDate(b) ?? last)
+    || a.code.localeCompare(b.code)
+}
+
+export const actionTitle = (car: ActionPlanCAR): string => car.control_name ?? car.code
+/** Ce qui est demandé : la recommandation, sinon le constat. */
+export const actionRequest = (car: ActionPlanCAR): string => car.finding?.recommendation?.trim() || car.description
+
+export const CLASSIFICATIONS = [
+  { value: 'major_nc', label: 'Écart majeur' }, { value: 'minor_nc', label: 'Écart mineur' }, { value: 'observation', label: 'Observation' },
+]
+export const classificationLabel = (car: ActionPlanCAR): string | undefined =>
+  CLASSIFICATIONS.find((c) => c.value === getEffectiveClassification(car))?.label
+
+export interface ActionAnswer {
+  action: string
+  targetDate: string
+  delayReason: string
+  responsibleId: string
+  rootCause: string
+}
+
+export const needsDelayReason = (targetDate: string, deadline: string | null): boolean =>
+  targetDate !== '' && deadline !== null && targetDate > deadline
+
+export type AnswerField = 'action' | 'targetDate' | 'delayReason'
+
+/** Mêmes règles que le serveur (respond-car). */
+export function answerProblems(a: ActionAnswer, deadline: string | null): Partial<Record<AnswerField, string>> {
+  return {
+    ...(a.action.trim() ? {} : { action: 'Décrivez l\'action prévue.' }),
+    ...(!a.targetDate ? { targetDate: 'Choisissez une date.' } : a.targetDate < todayIso() ? { targetDate: 'Choisissez une date à venir.' } : {}),
+    ...(needsDelayReason(a.targetDate, deadline) && !a.delayReason.trim() ? { delayReason: 'Expliquez ce délai.' } : {}),
+  }
+}

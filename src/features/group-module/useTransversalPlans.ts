@@ -3,6 +3,7 @@ import { supabase } from '../../lib/supabase'
 import { fetchDirectChildOrgIds } from './hierarchyGraph'
 import { useAuth } from '../../hooks/useAuth'
 import type { CorrectiveActionRequest } from '../../types/database.types'
+import { isActionDone, isActionLate } from '../missions/action-plan/actionState'
 
 export interface TransversalCAR extends CorrectiveActionRequest {
   subsidiary_id: string | null
@@ -107,15 +108,10 @@ export function useTransversalPlans(): UseTransversalPlansResult {
     return () => ac.abort()
   }, [profile?.organization_id])
 
-  const today = new Date().toISOString().slice(0, 10)
   const totalOpen = cars.filter((c) => c.status === 'open').length
   const totalToVerify = cars.filter((c) => c.status === 'client_responded').length
-  const totalClosed = cars.filter((c) => c.status === 'verified' || c.status === 'closed').length
-  const totalOverdue = cars.filter((c) => {
-    if (c.status === 'verified' || c.status === 'closed') return false
-    const due = c.client_target_date ?? c.deadline
-    return due !== null && due < today
-  }).length
+  const totalClosed = cars.filter(isActionDone).length
+  const totalOverdue = cars.filter(isActionLate).length
 
   return { cars, loading, totalOpen, totalToVerify, totalOverdue, totalClosed }
 }

@@ -1,3 +1,5 @@
+import { useState } from 'react'
+import { ACTION_RESPONSE_DAYS, ACTION_RESPONSE_DAYS_DEFAULT } from '../../../lib/constants'
 import { Modal } from '../../../components/ui/Modal'
 
 interface FindingCounts {
@@ -11,10 +13,11 @@ interface ActionPlanPreviewModalProps {
   busy: boolean
   findings: FindingCounts
   onClose: () => void
-  onConfirm: () => void | Promise<void>
+  onConfirm: (responseDays: number) => void | Promise<void>
 }
 
 export function ActionPlanPreviewModal({ open, busy, findings, onClose, onConfirm }: ActionPlanPreviewModalProps): JSX.Element | null {
+  const [responseDays, setResponseDays] = useState<number>(ACTION_RESPONSE_DAYS_DEFAULT)
   const total = findings.major_nc + findings.minor_nc + findings.observation
   const hasFindings = total > 0
 
@@ -40,9 +43,20 @@ export function ActionPlanPreviewModal({ open, busy, findings, onClose, onConfir
           </div>
         )}
 
+        <div>
+          <label htmlFor="response-days" className="block text-sm font-semibold text-gray-900">Délai laissé au client pour répondre</label>
+          <p id="response-days-aide" className="text-[13px] text-gray-600 mb-1.5">
+            Il dit ce qu&apos;il compte faire et pour quand. Ses contributeurs et approbateurs seront prévenus.
+          </p>
+          <select id="response-days" aria-describedby="response-days-aide" value={responseDays} disabled={busy} onChange={(e) => setResponseDays(Number(e.target.value))}
+            className="w-full text-sm border border-gray-400 rounded-lg px-3 py-2 bg-white">
+            {ACTION_RESPONSE_DAYS.map((d) => <option key={d} value={d}>{d} jours</option>)}
+          </select>
+        </div>
+
         <div className="bg-gray-50 border border-gray-200 rounded-lg p-3 text-xs text-gray-600">
-          &Eacute;ch&eacute;ance par d&eacute;faut : <strong>+90 jours</strong> apr&egrave;s la fin de mission pour les NC,
-          <strong> +180 jours</strong> pour les observations. Modifiable individuellement ensuite.
+          Échéance de l&apos;action, par défaut : <strong>+90 jours</strong> après la fin de mission pour les NC,
+          <strong> +180 jours</strong> pour les observations.
         </div>
 
         <div className="flex justify-end gap-2 pt-2">
@@ -56,7 +70,7 @@ export function ActionPlanPreviewModal({ open, busy, findings, onClose, onConfir
           </button>
           <button
             type="button"
-            onClick={() => void onConfirm()}
+            onClick={() => void onConfirm(responseDays)}
             disabled={busy || !hasFindings}
             className="px-4 py-2 text-sm font-semibold text-white bg-forest-700 rounded-lg hover:bg-forest-800 disabled:opacity-50"
           >

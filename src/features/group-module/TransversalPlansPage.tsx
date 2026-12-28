@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { useTransversalPlans, type TransversalCAR } from './useTransversalPlans'
+import { useTransversalPlans } from './useTransversalPlans'
 import { LoadingSpinner } from '../../components/ui/LoadingSpinner'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { ActionPlanFilters, applyFilters, type ActionPlanFilterState } from '../missions/action-plan/ActionPlanFilters'
+import { actionDueDate, isActionLate } from '../missions/action-plan/actionState'
 
 const STATUS_BADGES: Record<string, { label: string; color: string }> = {
   open: { label: 'Ouvert', color: 'text-amber-700 bg-amber-50' },
@@ -21,13 +22,6 @@ const CLASS_BADGES: Record<string, { label: string; color: string }> = {
 function formatShortDate(d: string | null): string {
   if (!d) return '—'
   return new Date(d).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', year: '2-digit' })
-}
-
-function isOverdue(c: TransversalCAR): boolean {
-  if (c.status === 'verified' || c.status === 'closed') return false
-  const due = c.client_target_date ?? c.deadline
-  if (!due) return false
-  return new Date(due).getTime() < Date.now()
 }
 
 export function TransversalPlansPage(): JSX.Element {
@@ -91,8 +85,8 @@ export function TransversalPlansPage(): JSX.Element {
               {filtered.map((c) => {
                 const cls = CLASS_BADGES[c.finding_classification] ?? { label: c.finding_classification, color: 'text-gray-500 bg-gray-50' }
                 const st = STATUS_BADGES[c.status] ?? STATUS_BADGES.open
-                const overdue = isOverdue(c)
-                const due = c.client_target_date ?? c.deadline
+                const overdue = isActionLate(c)
+                const due = actionDueDate(c)
                 return (
                   <tr key={c.id} className="hover:bg-gray-50">
                     <td className="px-4 py-3 font-mono text-xs font-bold text-forest-700">{c.code}</td>

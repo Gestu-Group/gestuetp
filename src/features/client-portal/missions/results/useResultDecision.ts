@@ -3,7 +3,7 @@ import { invokeEdgeFunction } from '../../../../lib/invokeEdgeFunction'
 import type { ClientResult } from './clientResults'
 
 /** Messages techniques de la bibliothèque, en anglais, quand la fonction n'a pas pu répondre. */
-const TRANSPORT_ERROR = /Edge Function|Failed to|fetch/i
+export const TRANSPORT_ERROR = /Edge Function|Failed to|fetch/i
 
 export type Decision = 'validate' | 'reserve' | 'contest'
 

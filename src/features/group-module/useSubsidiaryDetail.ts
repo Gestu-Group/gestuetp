@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import { fetchAssessmentCounts } from '../../lib/missionStats'
 import type { SupervisionCycle } from '../../types/database.types'
+import { isActionLate } from '../missions/action-plan/actionState'
 
 export interface SubsidiaryMissionRow {
   id: string
@@ -135,7 +136,6 @@ export function useSubsidiaryDetail(subsidiaryId: string | undefined): UseSubsid
       if (assessmentsErr) console.error('[useSubsidiaryDetail] control_assessments:', assessmentsErr.message)
 
       // 6. CAR
-      const today = new Date().toISOString().slice(0, 10)
       const { data: cars, error: carsErr } = (missionIds.length > 0
         ? await supabase
             .from('corrective_action_requests')
@@ -144,7 +144,7 @@ export function useSubsidiaryDetail(subsidiaryId: string | undefined): UseSubsid
             .neq('status', 'verified')
             .neq('status', 'closed')
             .abortSignal(ac.signal)
-        : { data: [], error: null }) as { data: Array<{ mission_id: string; deadline: string | null; client_target_date: string | null }>; error: { message: string } | null }
+        : { data: [], error: null }) as { data: Array<{ mission_id: string; status: string; deadline: string | null; client_target_date: string | null }>; error: { message: string } | null }
       if (ac.signal.aborted) return
       if (carsErr) console.error('[useSubsidiaryDetail] corrective_action_requests:', carsErr.message)
 
@@ -206,10 +206,7 @@ export function useSubsidiaryDetail(subsidiaryId: string | undefined): UseSubsid
 
         const missionCars = carList.filter((c) => c.mission_id === m.id)
         const openCarsCount = missionCars.length
-        const overdueCarsCount = missionCars.filter((c) => {
-          const due = c.client_target_date ?? c.deadline
-          return due !== null && due < today
-        }).length
+        const overdueCarsCount = missionCars.filter(isActionLate).length
 
         return {
           id: m.id,
