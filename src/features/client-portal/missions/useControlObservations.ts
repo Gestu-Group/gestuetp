@@ -13,6 +13,8 @@ export interface ControlObservationsApi {
   newObsText: string
   setNewObsText: (v: string) => void
   submitting: boolean
+  loadError: boolean
+  submitError: boolean
   handleSubmit: () => Promise<void>
 }
 
@@ -23,12 +25,13 @@ export interface ControlObservationsApi {
  */
 export function useControlObservations(
   assessmentId: string | null,
-  onObservationSubmitted: () => void,
 ): ControlObservationsApi {
   const [observations, setObservations] = useState<ObservationWithAuthor[]>([])
   const [newObsText, setNewObsText] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [loadingObs, setLoadingObs] = useState(true)
+  const [loadError, setLoadError] = useState(false)
+  const [submitError, setSubmitError] = useState(false)
 
   // Charge les observations + noms d'auteurs. Avec signal => annulable (effet).
   const fetchObservations = useCallback(async (signal?: AbortSignal): Promise<ObservationWithAuthor[] | null> => {
@@ -39,8 +42,9 @@ export function useControlObservations(
         .select('*')
         .eq('assessment_id', assessmentId)
         .order('observation_at', { ascending: true })
-      const { data } = await (signal ? obsQuery.abortSignal(signal) : obsQuery)
+      const { data, error } = await (signal ? obsQuery.abortSignal(signal) : obsQuery)
       if (signal?.aborted) return null
+      if (error) { console.error('load observations:', error.message); return null }
 
       const rows = (data ?? []) as AssessmentObservation[]
       const userIds = new Set<string>()
@@ -77,8 +81,9 @@ export function useControlObservations(
     setNewObsText('')
 
     fetchObservations(controller.signal).then((rows) => {
-      if (rows === null || controller.signal.aborted) return
-      setObservations(rows)
+      if (controller.signal.aborted) return
+      setLoadError(rows === null)
+      if (rows) setObservations(rows)
       setLoadingObs(false)
     })
 
@@ -88,9 +93,10 @@ export function useControlObservations(
   const handleSubmit = useCallback(async (): Promise<void> => {
     if (!assessmentId || !newObsText.trim()) return
     setSubmitting(true)
+    setSubmitError(false)
 
     const { data: { user } } = await supabase.auth.getUser()
-    if (!user) { setSubmitting(false); return }
+    if (!user) { setSubmitting(false); setSubmitError(true); return }
 
     const { data: profile } = await supabase
       .from('users')
@@ -98,7 +104,7 @@ export function useControlObservations(
       .eq('auth_id', user.id)
       .single()
 
-    if (!profile) { setSubmitting(false); return }
+    if (!profile) { setSubmitting(false); setSubmitError(true); return }
 
     const { error } = await supabase
       .from('assessment_observations')
@@ -111,14 +117,14 @@ export function useControlObservations(
     setSubmitting(false)
     if (error) {
       console.error('submit observation:', error.message)
+      setSubmitError(true)
       return
     }
 
     setNewObsText('')
-    onObservationSubmitted()
     const rows = await fetchObservations()
     if (rows) setObservations(rows)
-  }, [assessmentId, newObsText, onObservationSubmitted, fetchObservations])
+  }, [assessmentId, newObsText, fetchObservations])
 
-  return { observations, loadingObs, newObsText, setNewObsText, submitting, handleSubmit }
+  return { observations, loadingObs, newObsText, setNewObsText, submitting, loadError, submitError, handleSubmit }
 }

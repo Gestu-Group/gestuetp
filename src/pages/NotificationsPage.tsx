@@ -6,7 +6,7 @@ import { Badge } from '../components/ui/Badge'
 import { LoadingSpinner } from '../components/ui/LoadingSpinner'
 import { ErrorAlert } from '../components/ui/ErrorAlert'
 import { EmptyState } from '../components/ui/EmptyState'
-import type { NotificationType } from '../types/database.types'
+import type { Notification, NotificationType } from '../types/database.types'
 
 const typeConfig: Record<NotificationType, { label: string; variant: 'forest' | 'gold' | 'red' | 'green' | 'gray'; dotColor: string }> = {
   submission: { label: 'Soumission', variant: 'forest', dotColor: 'bg-forest-500' },
@@ -16,6 +16,11 @@ const typeConfig: Record<NotificationType, { label: string; variant: 'forest' | 
   mission_closure: { label: 'Cl\u00f4ture', variant: 'green', dotColor: 'bg-success' },
   invitation: { label: 'Invitation', variant: 'forest', dotColor: 'bg-forest-500' },
   support: { label: 'Support', variant: 'gold', dotColor: 'bg-gold-500' },
+  client_review: { label: 'Résultats à valider', variant: 'gold', dotColor: 'bg-gold-500' },
+  mission_assigned: { label: 'Affectation', variant: 'forest', dotColor: 'bg-forest-500' },
+  car: { label: 'Action corrective', variant: 'gold', dotColor: 'bg-gold-500' },
+  admin_view: { label: 'Consultation', variant: 'gray', dotColor: 'bg-gray-400' },
+  review_due: { label: 'Revue à venir', variant: 'gold', dotColor: 'bg-gold-500' },
 }
 
 function timeAgo(dateStr: string): string {
@@ -39,9 +44,10 @@ export function NotificationsPage() {
   if (loading) return <LoadingSpinner />
   if (error) return <ErrorAlert message={error} />
 
-  const handleClick = async (id: string, link: string | null, isRead: boolean) => {
-    if (!isRead) await markAsRead(id)
-    if (link) navigate(resolveNotificationLink(link, hasCapability('supervision')))
+  const open = async (n: Notification): Promise<void> => {
+    if (!n.is_read) await markAsRead(n.id)
+    const link = resolveNotificationLink(n, hasCapability('supervision'))
+    if (link) navigate(link)
   }
 
   return (
@@ -79,7 +85,7 @@ export function NotificationsPage() {
             return (
               <button
                 key={n.id}
-                onClick={() => handleClick(n.id, n.link, n.is_read)}
+                onClick={() => { void open(n) }}
                 className={`flex w-full items-start gap-4 px-5 py-4 text-left border-b border-gray-100 last:border-b-0 transition-colors ${
                   n.is_read ? 'bg-white hover:bg-gray-50' : 'bg-forest-50/50 hover:bg-forest-50'
                 }`}

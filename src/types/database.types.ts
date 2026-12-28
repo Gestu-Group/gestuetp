@@ -704,8 +704,25 @@ export interface AssessmentValidation {
   stage: ValidationStage
   decision: ValidationDecision
   comment: string | null
+  /** Validé par le client malgré un désaccord, dont le texte est dans comment. */
+  with_reserve: boolean
   validated_by: string
   created_at: string
+}
+
+/** Contestation d'un résultat par le client (migration 00403). Écrite par les Edge Functions. */
+export interface ResultContest {
+  id: string
+  assessment_id: string
+  mission_id: string
+  reason: string
+  contested_by: string | null
+  contested_at: string
+  shown_level: string | null
+  shown_findings: unknown
+  response: string | null
+  response_by: string | null
+  response_at: string | null
 }
 
 export interface AssessmentValidationInsert {
@@ -1072,7 +1089,7 @@ export interface RegulatoryCatalogItem {
   updated_at: string
 }
 
-export type NotificationType = 'submission' | 'approval' | 'rejection' | 'client_response' | 'mission_closure' | 'invitation' | 'support'
+export type NotificationType = 'submission' | 'approval' | 'rejection' | 'client_response' | 'mission_closure' | 'invitation' | 'support' | 'client_review' | 'mission_assigned' | 'car' | 'admin_view' | 'review_due'
 
 export interface Notification {
   id: string
@@ -2035,6 +2052,12 @@ export interface Database {
         Update: ControlAssessmentUpdate & Rec
         Relationships: []
       }
+      result_contests: {
+        Row: ResultContest & Rec
+        Insert: never & Rec
+        Update: never & Rec
+        Relationships: []
+      }
       assessment_validations: {
         Row: AssessmentValidation & Rec
         Insert: AssessmentValidationInsert & Rec
@@ -2176,6 +2199,22 @@ export interface Database {
     }
     Views: Record<string, never>
     Functions: {
+      client_mission_results: {
+        Args: { p_mission: string }
+        Returns: {
+          assessment_id: string
+          control_id: string
+          state: 'to_validate' | 'validated' | 'examining' | 'reviewing'
+          conformity_level: string | null
+          findings: Pick<AssessmentFinding, 'id' | 'classification' | 'description' | 'risk' | 'recommendation' | 'priority' | 'proposed_deadline'>[]
+          contests: { id: string; reason: string; contested_at: string; previous_level: string | null; response: string | null; response_at: string | null }[]
+          reserve: string | null
+        }[]
+      }
+      client_pending_results: {
+        Args: Record<PropertyKey, never>
+        Returns: { mission_id: string; pending: number }[]
+      }
       get_my_activity_seal: {
         Args: Record<PropertyKey, never>
         Returns: { sealed_at: string; intact: boolean }[]

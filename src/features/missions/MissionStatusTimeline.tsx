@@ -10,7 +10,7 @@ const CONFIG: Record<MissionStatusEventType, { label: string; icon: typeof Send;
   sent_to_client: { label: 'Envoyé au client', icon: Send, dot: 'text-blue-600', ring: 'bg-blue-100' },
   returned_to_fieldwork: { label: 'Renvoyé en correction (Travaux)', icon: RotateCcw, dot: 'text-amber-600', ring: 'bg-amber-100' },
   client_validated: { label: 'Validé par le client', icon: CheckCircle2, dot: 'text-emerald-600', ring: 'bg-emerald-100' },
-  client_rejected: { label: 'Rejeté par le client', icon: XCircle, dot: 'text-red-600', ring: 'bg-red-100' },
+  client_rejected: { label: 'Résultat contesté par le client', icon: XCircle, dot: 'text-red-600', ring: 'bg-red-100' },
 }
 
 function formatDate(iso: string): string {

@@ -3,7 +3,7 @@
 import { type CabinetEmailBranding, defaultBranding, renderEmailHeader } from '../email-branding.ts'
 import { escapeHtml } from './reminder.ts'
 
-export type ClientResultsMessage = { kind: 'sent'; count: number } | { kind: 'returned' }
+export type ClientResultsMessage = { kind: 'sent'; count: number } | { kind: 'returned'; assessmentId: string }
 
 export interface ClientResultsContext {
   firstName: string

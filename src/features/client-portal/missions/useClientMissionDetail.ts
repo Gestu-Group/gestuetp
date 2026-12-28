@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '../../../lib/supabase'
-import { PHASE_LABELS } from '../../missions/mission-constants'
+import { hasClientReviewPhase, PHASE_LABELS } from '../../missions/mission-constants'
 
 export interface ClientMissionDetail {
   id: string
@@ -15,6 +15,8 @@ export interface ClientMissionDetail {
   cabinet_id: string
   client_id: string | null
   client_name: string | null
+  /** Le client se prononce sur les résultats ; sinon il les consulte (contrôle d'un régulateur). */
+  asks_decision: boolean
 }
 
 interface UseClientMissionDetailReturn {
@@ -52,7 +54,7 @@ export function useClientMissionDetail(missionId: string | undefined): UseClient
 
     // Fetch mission (sans join pour éviter erreur 300)
     const missionRes = await fetch(
-      `${baseUrl}/rest/v1/missions?id=eq.${missionId}&select=id,name,status,start_date,end_date,cabinet_id,framework_id,client_id`,
+      `${baseUrl}/rest/v1/missions?id=eq.${missionId}&select=id,name,status,start_date,end_date,cabinet_id,framework_id,client_id,kind,workflow_version,workflow_disabled_steps`,
       { headers, signal }
     )
     if (signal?.aborted) return
@@ -114,6 +116,7 @@ export function useClientMissionDetail(missionId: string | undefined): UseClient
       cabinet_id: m.cabinet_id as string,
       client_id: (m.client_id as string | null) ?? null,
       client_name: clientName,
+      asks_decision: hasClientReviewPhase(m),
     })
 
     // Fetch permission

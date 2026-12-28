@@ -6,6 +6,8 @@ import { useAuditorAssessments } from '../features/missions/useAuditorAssessment
 import { useAllAssessments } from '../features/missions/useAllAssessments'
 import { useMissionProgress } from '../features/missions/useMissionProgress'
 import { useMissionUserRole } from '../features/missions/useMissionUserRole'
+import { AUDITOR_FORBIDDEN_TABS, type MissionTab } from '../features/missions/missionTab'
+import { useMissionTab } from '../features/missions/useMissionTab'
 import { MissionDetailHeader } from '../features/missions/MissionDetailHeader'
 import { MissionStepper } from '../features/missions/MissionStepper'
 import { MissionOverviewTab } from '../features/missions/overview/MissionOverviewTab'
@@ -24,19 +26,12 @@ import { fetchEngagementContext, EMPTY_ENGAGEMENT_CONTEXT } from '../features/cl
 import { fetchClientIdentity } from '../features/clients/clientNodeIdentity'
 import type { CabinetClient } from '../types/database.types'
 
-type TabKey = 'overview' | 'audited_risks' | 'scoping' | 'planning' | 'fieldwork' | 'review' | 'internal_review' | 'client_review' | 'closure' | 'action_plan'
-
-// Onglets interdits aux auditeurs (rôle non-lead, non-associate). Le RLS
-// (migration 00091) bloque déjà les fuites de données ; cette liste cache
-// les onglets dans la navigation et redirige si l'utilisateur tape l'URL.
-const AUDITOR_FORBIDDEN_TABS: ReadonlySet<TabKey> = new Set(['scoping', 'planning', 'review', 'internal_review', 'client_review'])
-
 export function MissionDetailPage(){
   const { id } = useParams<{ id: string }>()
   const { mission, members, assignments, domains, loading, error, refetch: refetchMission } = useMissionDetail(id)
   const userRole = useMissionUserRole(mission)
   const { assessments, refetch: refetchAssessments } = useAuditorAssessments(id)
-  const { assessments: allAssessments, refetch: refetchAllAssessments } = useAllAssessments(id)
+  const { assessments: allAssessments, loading: allLoading, refetch: refetchAllAssessments } = useAllAssessments(id)
   const refetch = useCallback(() => { refetchMission(); refetchAssessments(); refetchAllAssessments() }, [refetchMission, refetchAssessments, refetchAllAssessments])
   // Pour les auditeurs, on restreint le calcul de progression aux contrôles
   // qui leur sont affectés. Sinon le stepper afficherait par exemple
@@ -44,23 +39,16 @@ export function MissionDetailPage(){
   // contrôles, ce qui est trompeur.
   const progressScope = !userRole.isPrivileged && !userRole.loading ? userRole.assignedControlIds : undefined
   const progress = useMissionProgress(mission, allAssessments, domains, progressScope)
-  const [activeTab, setActiveTab] = useState<TabKey>('overview')
+  const { activeTab, setActiveTab, assessmentId, openAssessment, visitKey, choosing } = useMissionTab(userRole, Boolean(mission))
+  const controlToOpen = allAssessments.find((a) => a.id === assessmentId)?.control_id
+  const targetLoading = choosing || (Boolean(assessmentId) && allLoading && allAssessments.length === 0)
   const [cabinetClient, setCabinetClient] = useState<CabinetClient | null>(null)
 
   // Filtre les phases du Stepper pour les auditeurs.
   const visiblePhases = useMemo(() => {
     if (userRole.isPrivileged) return progress.phases
-    return progress.phases.filter((p) => !AUDITOR_FORBIDDEN_TABS.has(p.key as TabKey))
+    return progress.phases.filter((p) => !AUDITOR_FORBIDDEN_TABS.has(p.key as MissionTab))
   }, [progress.phases, userRole.isPrivileged])
-
-  // Si l'utilisateur tape un onglet interdit dans l'URL ou navigue vers
-  // un onglet sur lequel son rôle vient d'être réduit → repli sur Overview.
-  useEffect(() => {
-    if (userRole.loading) return
-    if (!userRole.isPrivileged && AUDITOR_FORBIDDEN_TABS.has(activeTab)) {
-      setActiveTab('overview')
-    }
-  }, [userRole.loading, userRole.isPrivileged, activeTab])
 
   // Fetch CabinetClient linked to this mission's client_id
   useEffect(() => {
@@ -90,18 +78,18 @@ export function MissionDetailPage(){
 
   const handleCtaClick = useCallback(() => {
     if (progress.nextAction) {
-      setActiveTab(progress.nextAction.tab as TabKey)
+      setActiveTab(progress.nextAction.tab as MissionTab)
     }
-  }, [progress.nextAction])
+  }, [progress.nextAction, setActiveTab])
 
-  if (loading) return <LoadingSpinner />
+  if (loading || targetLoading) return error ? <ErrorAlert message={error} /> : <LoadingSpinner />
   if (error) return <ErrorAlert message={error} />
   if (!mission) return <ErrorAlert message="Mission introuvable." />
 
   return (
     <div className="-m-7">
       <MissionDetailHeader mission={mission} progress={progress} onCtaClick={handleCtaClick} />
-      <MissionStepper phases={visiblePhases} activeTab={activeTab} onTabChange={(t) => setActiveTab(t as TabKey)} showAuditedRisks={mission.cabinet_id !== mission.client_id} />
+      <MissionStepper phases={visiblePhases} activeTab={activeTab} onTabChange={(t) => setActiveTab(t as MissionTab)} showAuditedRisks={mission.cabinet_id !== mission.client_id} />
 
       {/* Un changement de phase repart d'un onglet neuf ; une simple actualisation garde filtres et sélection. */}
       <div key={mission.status} className="p-7">
@@ -118,7 +106,7 @@ export function MissionDetailPage(){
           <MissionPlanningTab mission={mission} domains={domains} members={members} assignments={assignments} onRefetch={refetch} />
         )}
         {activeTab === 'fieldwork' && (
-          <MissionFieldworkTab mission={mission} domains={domains} members={members} assignments={assignments} onRefetch={refetch} />
+          <MissionFieldworkTab key={visitKey} mission={mission} domains={domains} members={members} assignments={assignments} onRefetch={refetch} initialControlId={controlToOpen} />
         )}
         {activeTab === 'review' && userRole.isPrivileged && (
           <MissionReviewTab mission={mission} />
@@ -127,7 +115,7 @@ export function MissionDetailPage(){
           <MissionInternalReviewTab mission={mission} onStatusChange={refetch} />
         )}
         {activeTab === 'client_review' && userRole.isPrivileged && (
-          <MissionClientReviewTab mission={mission} />
+          <MissionClientReviewTab mission={mission} onOpenControl={openAssessment} />
         )}
         {activeTab === 'closure' && (
           <MissionClosureTab mission={mission} onRefetch={refetch} />

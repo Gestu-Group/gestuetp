@@ -36,13 +36,10 @@ export function ClientDashboardPage(): JSX.Element {
 
       // Résultats qui attendent la décision du client, y compris ceux corrigés après une contestation.
       let pendingValidations = 0
-      const reviewIds = missions.filter((m) => m.status === 'client_review').map((m) => m.id)
-      if (reviewIds.length > 0) {
-        const assessRes = await fetch(
-          `${baseUrl}/rest/v1/control_assessments?mission_id=in.(${reviewIds.join(',')})&status=eq.in_review&select=id`,
-          { headers }
-        )
-        if (assessRes.ok) pendingValidations = (await assessRes.json() as { id: string }[]).length
+      if (missions.some((m) => m.status === 'client_review')) {
+        const { data, error: pendingError } = await supabase.rpc('client_pending_results')
+        if (pendingError) console.error('client_pending_results:', pendingError.message)
+        pendingValidations = (data ?? []).reduce((sum, r) => sum + r.pending, 0)
       }
 
       // Pending actions

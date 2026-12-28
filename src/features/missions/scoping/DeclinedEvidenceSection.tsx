@@ -215,7 +215,7 @@ export function DeclinedEvidenceSection({ missionId }: DeclinedEvidenceSectionPr
                     )}
                     {r.status === 'escalated_to_finding' && r.escalated_assessment_id && (
                       <button
-                        onClick={() => navigate(`/missions/${missionId}?tab=fieldwork&assessment=${r.escalated_assessment_id}`)}
+                        onClick={() => navigate(`?tab=fieldwork&assessment=${r.escalated_assessment_id}`)}
                         className="mt-2 inline-flex items-center gap-1 text-[11.5px] font-semibold text-forest-700 hover:text-forest-900"
                       >
                         Voir le constat <ChevronRight size={12} />
