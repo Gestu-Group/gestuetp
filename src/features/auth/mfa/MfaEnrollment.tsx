@@ -1,100 +1,108 @@
-import { useEffect, useRef, useState } from 'react'
-import type { FormEvent } from 'react'
-import QRCode from 'qrcode'
-import { useMfa } from './useMfa'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { FormEvent, ReactNode } from 'react'
+import { INVALID_CODE, useMfa } from './useMfa'
 import type { TotpEnrollment } from './useMfa'
-import { useAuth } from '../../../hooks/useAuth'
 import { MfaShell } from './MfaShell'
+import { AccountReady } from './AccountReady'
+import { TotpKeySetup } from './TotpKeySetup'
+import { AuthNotice } from '../layout/AuthNotice'
+import { AuthSteps } from '../layout/AuthSteps'
 import { OtpInput } from '../../../components/ui/OtpInput'
 import { CTA_CLASS } from '../../../components/vault/authFieldStyles'
 
-// Enrôlement TOTP forcé : affiché quand la MFA est obligatoire et qu'aucun
-// facteur vérifié n'existe. Bloque l'accès tant que le facteur n'est pas confirmé.
-// Le QR est généré côté client à partir de l'URI otpauth:// (PNG data-URL),
-// indépendamment du format de qr_code renvoyé par gotrue.
+const LEAVE = 'Terminer plus tard et se déconnecter'
 
-export function MfaEnrollment(): JSX.Element {
-  const { refreshMfa } = useAuth()
+function Step({ n, title, children }: { n: number; title: string; children?: ReactNode }): JSX.Element {
+  return (
+    <li className="flex gap-3">
+      <span aria-hidden="true" className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-forest-100 text-[13px] font-semibold text-forest-900">{n}</span>
+      <div className="min-w-0 flex-1">
+        <p className="text-[14px] font-semibold leading-6 text-gray-900">{title}</p>
+        {children}
+      </div>
+    </li>
+  )
+}
+
+interface MfaEnrollmentProps {
+  /** L'étape est commencée : la barrière la garde affichée jusqu'à `onDone`. */
+  onStart: () => void
+  onDone: () => Promise<void>
+}
+
+/** Enregistrement obligatoire d'une application d'authentification, puis confirmation. */
+export function MfaEnrollment({ onStart, onDone }: MfaEnrollmentProps): JSX.Element {
   const { busy, error, enrollTotp, verifyCode } = useMfa()
   const [enroll, setEnroll] = useState<TotpEnrollment | null>(null)
-  const [qrPng, setQrPng] = useState<string | null>(null)
-  const [loadErr, setLoadErr] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const [done, setDone] = useState(false)
   const [code, setCode] = useState('')
   const [attempt, setAttempt] = useState(0)
   const started = useRef(false)
-  const verifyingRef = useRef(false)
+  const verifying = useRef(false)
+
+  const prepare = useCallback(async (): Promise<void> => {
+    setFailed(false)
+    const next = await enrollTotp()
+    if (next) setEnroll(next); else setFailed(true)
+  }, [enrollTotp])
 
   useEffect(() => {
     if (started.current) return
     started.current = true
-    enrollTotp().then((e) => { if (e) setEnroll(e); else setLoadErr(true) })
-  }, [enrollTotp])
-
-  useEffect(() => {
-    if (!enroll?.uri) return
-    QRCode.toDataURL(enroll.uri, { width: 200, margin: 1 })
-      .then(setQrPng)
-      .catch((err: unknown) => console.error('QR:', err instanceof Error ? err.message : String(err)))
-  }, [enroll])
+    onStart()
+    void prepare()
+  }, [onStart, prepare])
 
   const submit = async (theCode: string): Promise<void> => {
-    if (verifyingRef.current || !enroll || theCode.length < 6) return
-    verifyingRef.current = true
+    if (verifying.current || !enroll || theCode.length < 6) return
+    verifying.current = true
     const ok = await verifyCode(enroll.factorId, theCode)
-    verifyingRef.current = false
-    if (ok) await refreshMfa()
+    verifying.current = false
+    if (ok) setDone(true)
     else { setCode(''); setAttempt((a) => a + 1) }
+  }
+
+  if (done) return <AccountReady onContinue={onDone} />
+
+  if (failed) {
+    return (
+      <MfaShell steps={<AuthSteps current={2} />} leaveLabel={LEAVE} title="Impossible de préparer cette étape"
+        subtitle="Votre mot de passe est bien enregistré. Vérifiez votre accès à Internet, puis réessayez.">
+        <button type="button" onClick={() => { void prepare() }} className={CTA_CLASS}>Réessayer</button>
+      </MfaShell>
+    )
   }
 
   const onSubmit = (ev: FormEvent): void => { ev.preventDefault(); void submit(code) }
 
   return (
-    <MfaShell title="Sécurisez votre compte" subtitle="Ajoutez une application d'authentification à votre compte.">
-      {loadErr ? (
-        <p className="text-sm" style={{ color: 'var(--color-error)' }}>
-          Configuration indisponible pour le moment. Rechargez la page ou réessayez plus tard.
-        </p>
-      ) : !enroll ? (
-        <p className="text-sm text-gray-500">Préparation en cours&hellip;</p>
-      ) : (
-        <>
-          <p className="text-[14px] text-gray-700 leading-[22px] mb-4">
-            Une dernière étape, en 30 secondes. La double authentification protège votre compte :
-            même si votre mot de passe était compromis, personne ne pourrait se connecter sans ce second facteur.
-          </p>
-          <ol className="text-[14px] text-gray-700 space-y-1 mb-4 list-decimal list-inside">
-            <li>Ouvrez votre application d&apos;authentification (Google Authenticator, Microsoft Authenticator, Authy&hellip;).</li>
-            <li>Scannez ce QR code, puis saisissez le code à 6 chiffres généré.</li>
-          </ol>
-          <div className="flex justify-center mb-4">
-            {qrPng ? (
-              <img
-                src={qrPng}
-                alt="QR code de configuration TOTP"
-                className="w-44 h-44 rounded-lg border border-gray-200 bg-white p-2"
-              />
-            ) : (
-              <div className="w-44 h-44 rounded-lg border border-gray-200 bg-gray-50 flex items-center justify-center text-xs text-gray-600">
-                Génération du QR&hellip;
-              </div>
-            )}
-          </div>
-          <details className="mb-4">
-            <summary className="text-[14px] text-gray-700 cursor-pointer py-2">Impossible de scanner&nbsp;? Saisie manuelle</summary>
-            <code className="block mt-2 text-xs bg-gray-50 border border-gray-200 rounded p-2 break-all">{enroll.secret}</code>
-          </details>
-          <form onSubmit={onSubmit} className="space-y-3">
-            <OtpInput key={attempt} value={code} onChange={setCode} onComplete={submit} disabled={busy} invalid={!!error} />
-            {error ? <p className="text-center text-sm" style={{ color: 'var(--color-error)' }}>{error}</p> : null}
-            <button
-              type="submit" disabled={busy || code.length < 6}
-              className={CTA_CLASS}
-            >
-              {busy ? 'Vérification…' : 'Activer et continuer'}
-            </button>
-          </form>
-        </>
-      )}
+    <MfaShell steps={<AuthSteps current={2} />} leaveLabel={LEAVE} title="Protégez votre compte"
+      subtitle="Un code sur votre téléphone sera demandé à chaque connexion, en plus du mot de passe.">
+      <form onSubmit={onSubmit} className="space-y-6">
+        {error && enroll && (
+          <AuthNotice tone="error" title={error}>
+            {error === INVALID_CODE && 'Attendez le prochain code dans votre application, puis saisissez-le.'}
+          </AuthNotice>
+        )}
+        <ol className="space-y-4">
+          <Step n={1} title="Installez une application d'authentification">
+            <p className="text-[14px] leading-5 text-gray-700">
+              Par exemple Microsoft Authenticator ou Google Authenticator. Si vous en avez déjà une, passez à la suite.
+            </p>
+          </Step>
+          <Step n={2} title="Ajoutez votre compte dans l'application">
+            <div className="mt-2">
+              {enroll ? <TotpKeySetup enrollment={enroll} /> : <p role="status" className="text-[14px] text-gray-700">Préparation en cours</p>}
+            </div>
+          </Step>
+          <Step n={3} title="Saisissez le code à 6 chiffres affiché" />
+        </ol>
+        <OtpInput key={attempt} value={code} onChange={setCode} onComplete={submit} disabled={busy || !enroll} invalid={!!error && !!enroll} />
+        <button type="submit" disabled={busy || !enroll || code.length < 6} className={CTA_CLASS}>
+          {busy && enroll ? 'Vérification...' : 'Activer et continuer'}
+        </button>
+      </form>
     </MfaShell>
   )
 }

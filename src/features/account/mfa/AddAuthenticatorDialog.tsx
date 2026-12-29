@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import QRCode from 'qrcode'
 import { Modal } from '../../../components/ui/Modal'
 import { CopySecretButton } from './CopySecretButton'
 import { OtpInput } from '../../../components/ui/OtpInput'
 import { useMfa } from '../../auth/mfa/useMfa'
 import type { TotpEnrollment } from '../../auth/mfa/useMfa'
+import { useQrCode } from '../../auth/mfa/useQrCode'
 
 interface Props {
   open: boolean
@@ -23,21 +23,14 @@ export function AddAuthenticatorDialog({ open, onClose, onAdded, title = 'Ajoute
   const { busy, error, enrollTotp, verifyCode } = useMfa()
   const [name, setName] = useState('')
   const [enroll, setEnroll] = useState<TotpEnrollment | null>(null)
-  const [qrPng, setQrPng] = useState<string | null>(null)
+  const qrPng = useQrCode(enroll?.uri)
   const [code, setCode] = useState('')
   const [attempt, setAttempt] = useState(0)
   const verifyingRef = useRef(false)
 
   useEffect(() => {
-    if (open) { setName(''); setEnroll(null); setQrPng(null); setCode('') }
+    if (open) { setName(''); setEnroll(null); setCode('') }
   }, [open])
-
-  useEffect(() => {
-    if (!enroll?.uri) return
-    QRCode.toDataURL(enroll.uri, { width: 200, margin: 1 })
-      .then(setQrPng)
-      .catch((err: unknown) => console.error('QR:', err instanceof Error ? err.message : String(err)))
-  }, [enroll])
 
   const startEnroll = async (e: FormEvent) => {
     e.preventDefault()

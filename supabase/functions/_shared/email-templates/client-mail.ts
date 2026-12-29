@@ -1,7 +1,7 @@
-// Mise en page commune des e-mails aux contacts du client. Aucun constat dans le message :
-// il se lit dans l'application, après connexion.
-import { type CabinetEmailBranding, defaultBranding, renderEmailHeader } from '../email-branding.ts'
-import { escapeHtml } from './reminder.ts'
+// E-mails aux contacts du client. Aucun constat dans le message : il se lit dans
+// l'application, après connexion.
+import type { CabinetEmailBranding } from '../email-branding.ts'
+import { type Email, type EmailContent, renderEmail } from './layout.ts'
 
 export interface ClientMailContext {
   firstName: string
@@ -9,45 +9,20 @@ export interface ClientMailContext {
   url: string
 }
 
-export interface ClientMailParts {
+export interface ClientMailParts extends Pick<EmailContent, 'title' | 'body' | 'hint' | 'why'> {
+  /** Objet, suivi du nom de la mission. */
   subject: string
-  /** Suite de « Bonjour Awa, ». */
-  intro: string
-  /** Où trouver l'action à faire. */
-  hint: string
-  /** Pourquoi cette personne reçoit l'e-mail. */
-  why: string
+  cta: string
+  facts?: EmailContent['facts']
 }
 
-export function clientMailHtml(parts: ClientMailParts, ctx: ClientMailContext, branding: CabinetEmailBranding | null): string {
-  const brand = branding ?? defaultBranding()
-  const primary = escapeHtml(brand.primaryColor)
-  const mission = escapeHtml(ctx.missionName)
-  const name = ctx.firstName.trim()
-  const support = brand.supportEmail
-    ? `<p style="margin:0 0 6px;">Pour toute question : <a href="mailto:${escapeHtml(brand.supportEmail)}" style="color:${primary};">${escapeHtml(brand.supportEmail)}</a></p>`
-    : ''
-  const footer = brand.footerText ? `<p style="margin:0 0 6px;">${escapeHtml(brand.footerText)}</p>` : ''
-  return `<!DOCTYPE html>
-<html lang="fr"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>${escapeHtml(parts.subject)}</title></head>
-<body style="margin:0; padding:0; background:#FAFAF8; font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; color:#1A1A1A;">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#FAFAF8;"><tr><td align="center" style="padding:32px 12px;">
-    <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="background:white; border-radius:14px; overflow:hidden; width:100%; max-width:600px;">
-      ${renderEmailHeader(brand)}
-      <tr><td style="padding:28px; font-size:15px; line-height:1.6; color:#374151;">
-        <p style="margin:0 0 16px;">Bonjour${name ? ` ${escapeHtml(name)}` : ''}, ${escapeHtml(parts.intro)}</p>
-        <p style="margin:0 0 20px;">Mission : <b style="color:#1A1A1A;">${mission}</b></p>
-        <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="background:${primary}; border-radius:8px;">
-          <a href="${escapeHtml(ctx.url)}" style="display:inline-block; padding:12px 20px; color:#FFFFFF; font-weight:700; font-size:14px; text-decoration:none;">Ouvrir la mission</a>
-        </td></tr></table>
-        <p style="margin:20px 0 0;">${escapeHtml(parts.hint)}</p>
-      </td></tr>
-      <tr><td style="background:#FAFAF8; border-top:1px solid #E5E7EB; padding:18px 28px; font-size:12px; color:#626A78; line-height:1.55;">
-        <p style="margin:0 0 6px;">${escapeHtml(parts.why)}</p>
-        ${support}${footer}
-        <p style="margin:0;">${escapeHtml(brand.cabinetName)}</p>
-      </td></tr>
-    </table>
-  </td></tr></table>
-</body></html>`
+export function clientEmail(parts: ClientMailParts, ctx: ClientMailContext, branding: CabinetEmailBranding | null): Email {
+  return renderEmail({
+    ...parts,
+    subject: `${parts.subject} : ${ctx.missionName}`,
+    preview: parts.body.charAt(0).toUpperCase() + parts.body.slice(1),
+    firstName: ctx.firstName,
+    facts: [...(parts.facts ?? []), { label: 'Mission', value: ctx.missionName }],
+    cta: { label: parts.cta, url: ctx.url },
+  }, branding)
 }

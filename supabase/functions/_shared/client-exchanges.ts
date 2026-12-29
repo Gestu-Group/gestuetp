@@ -1,7 +1,6 @@
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2'
 import { ACTION_ROLES } from './client-actions.ts'
 import { emailContacts, findMissionContacts } from './client-approvers.ts'
-import { clientMailHtml } from './email-templates/client-mail.ts'
 import { notifyMany } from './notify.ts'
 
 /** Documents, questionnaire et entretiens : ce qu'on envoie aux contacts du client. */
@@ -24,7 +23,20 @@ export type ExchangeMessage =
   | { kind: 'interviews_planned'; count: number; from: string }
   | { kind: 'interview_scheduled' | 'interview_updated' | 'interview_postponed' | 'interview_cancelled' | 'interview_kept'; title: string; when: string }
 
-function wording(m: ExchangeMessage): { title: string; body: string; intro: string } {
+interface Wording {
+  title: string
+  body: string
+  intro: string
+  mail: { subject: string; title: string; cta: string; facts?: { label: string; value: string }[] }
+}
+
+/** « le 14 janvier 2027 à 10 h » devient « 14 janvier 2027 à 10 h » dans l'encadré. */
+const interviewFacts = (m: { title: string; when: string }): { label: string; value: string }[] => [
+  { label: 'Quand', value: m.when.replace(/^le /, '') }, { label: 'Sujet', value: m.title },
+]
+const INTERVIEW = { cta: 'Voir l\'entretien' }
+
+function wording(m: ExchangeMessage): Wording {
   switch (m.kind) {
     case 'documents': {
       const many = m.count > 1
@@ -32,35 +44,41 @@ function wording(m: ExchangeMessage): { title: string; body: string; intro: stri
         title: many ? 'Documents à envoyer' : 'Document à envoyer',
         body: `${m.count} document${many ? 's sont demandés' : ' est demandé'}, avant le ${frenchDate(m.dueDate)}.`,
         intro: `l'équipe d'audit vous demande ${m.count} document${many ? 's' : ''}, à envoyer avant le ${frenchDate(m.dueDate)}.`,
+        mail: many
+          ? { subject: `${m.count} documents à envoyer`, title: `${m.count} documents sont demandés`, cta: 'Envoyer les documents' }
+          : { subject: 'Un document à envoyer', title: 'Un document est demandé', cta: 'Envoyer le document' },
       }
     }
     case 'reissued':
       return {
         title: `Document à renvoyer : ${m.name}`, body: m.comment,
         intro: "l'équipe d'audit revient vers vous pour un document. Lisez son message, puis envoyez le document attendu.",
+        mail: { subject: 'Document à renvoyer', title: 'Une autre version est attendue', cta: 'Voir la demande' },
       }
     case 'questionnaire': {
       const due = m.dueDate ? ` avant le ${frenchDate(m.dueDate)}` : ''
       return {
         title: 'Questionnaire à remplir', body: `Un questionnaire attend vos réponses${due}.`,
         intro: `un questionnaire attend vos réponses${due}. Vous pouvez le remplir en plusieurs fois.`,
+        mail: { subject: 'Questionnaire à remplir', title: 'Un questionnaire vous attend', cta: 'Remplir le questionnaire' },
       }
     }
     case 'interviews_planned':
       return {
         title: 'Entretiens prévus', body: `${m.count} entretiens sont prévus à partir du ${frenchDate(m.from)}.`,
         intro: `${m.count} entretiens sont prévus à partir du ${frenchDate(m.from)}.`,
+        mail: { subject: `${m.count} entretiens prévus`, title: `${m.count} entretiens sont prévus`, cta: 'Voir les entretiens' },
       }
     case 'interview_scheduled':
-      return { title: `Entretien prévu : ${m.title}`, body: m.when, intro: `un entretien est prévu ${m.when}.` }
+      return { title: `Entretien prévu : ${m.title}`, body: m.when, intro: 'l\'équipe d\'audit souhaite vous rencontrer.', mail: { ...INTERVIEW, subject: 'Entretien prévu', title: 'Un entretien est prévu', facts: interviewFacts(m) } }
     case 'interview_updated':
-      return { title: `Entretien modifié : ${m.title}`, body: `Nouvel horaire ou lieu : ${m.when}.`, intro: `un entretien a été modifié. Il est maintenant prévu ${m.when}.` }
+      return { title: `Entretien modifié : ${m.title}`, body: `Nouvel horaire ou lieu : ${m.when}.`, intro: 'l\'horaire ou le lieu d\'un entretien a changé. Voici le nouveau rendez-vous.', mail: { ...INTERVIEW, subject: 'Entretien modifié', title: 'Un entretien est modifié', facts: interviewFacts(m) } }
     case 'interview_postponed':
-      return { title: `Entretien reporté : ${m.title}`, body: `Il était prévu ${m.when}. L'équipe vous proposera une autre date.`, intro: `l'entretien prévu ${m.when} est reporté. L'équipe d'audit vous proposera une autre date.` }
+      return { title: `Entretien reporté : ${m.title}`, body: `Il était prévu ${m.when}. L'équipe vous proposera une autre date.`, intro: `l'entretien prévu ${m.when} est reporté. L'équipe d'audit vous proposera une autre date.`, mail: { ...INTERVIEW, subject: 'Entretien reporté', title: 'Un entretien est reporté', facts: [{ label: 'Sujet', value: m.title }] } }
     case 'interview_kept':
-      return { title: `Horaire maintenu : ${m.title}`, body: `L'entretien reste prévu ${m.when}.`, intro: `l'équipe d'audit a lu votre demande. L'entretien reste prévu ${m.when}.` }
+      return { title: `Horaire maintenu : ${m.title}`, body: `L'entretien reste prévu ${m.when}.`, intro: `l'équipe d'audit a lu votre demande. L'entretien reste prévu ${m.when}.`, mail: { ...INTERVIEW, subject: 'Horaire maintenu', title: 'L\'horaire est maintenu', facts: interviewFacts(m) } }
     case 'interview_cancelled':
-      return { title: `Entretien annulé : ${m.title}`, body: `Il était prévu ${m.when}.`, intro: `l'entretien prévu ${m.when} est annulé.` }
+      return { title: `Entretien annulé : ${m.title}`, body: `Il était prévu ${m.when}.`, intro: `l'entretien prévu ${m.when} est annulé.`, mail: { subject: 'Entretien annulé', title: 'Un entretien est annulé', cta: 'Voir les entretiens', facts: [{ label: 'Sujet', value: m.title }] } }
   }
 }
 
@@ -84,16 +102,11 @@ export async function informClientOfExchange(
     const people = await findMissionContacts(admin, target, ACTION_ROLES)
     if (people.length === 0) return
     const path = `/client/missions/${mission.id}?onglet=echanges&rubrique=${section(message.kind)}`
-    const { title, body, intro } = wording(message)
+    const { title, body, intro, mail } = wording(message)
     await notifyMany(admin, people.map((p) => p.id), { type: 'invitation', title, body, link: path, metadata: { mission_id: mission.id } })
-    const subject = `Échanges : ${mission.name}`
     await emailContacts(admin, target, people, {
-      logType: `client_exchange_${message.kind}_${await fingerprint(message.kind.startsWith('interview') ? title + intro : intro)}`, path, subject,
-      html: (ctx, branding) => clientMailHtml({
-        subject, intro,
-        hint: "Tout se trouve dans l'onglet « Échanges ».",
-        why: 'Vous recevez cet e-mail car vous répondez pour votre organisation dans cette mission.',
-      }, ctx, branding),
+      logType: `client_exchange_${message.kind}_${await fingerprint(message.kind.startsWith('interview') ? title + body : intro)}`, path,
+      parts: { ...mail, body: intro, hint: "Tout se trouve dans l'onglet « Échanges ».", why: 'Vous recevez cet e-mail car vous répondez pour votre organisation dans cette mission.' },
     })
   } catch (err) {
     console.error('[client-exchanges]', err instanceof Error ? err.message : err)

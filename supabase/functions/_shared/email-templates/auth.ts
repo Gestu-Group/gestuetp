@@ -1,170 +1,94 @@
-import { escapeHtml } from './reminder.ts'
-import { platformBrand, platformBrandSuffix, platformTagline } from '../brand.ts'
-import { renderEmailHeader, type CabinetEmailBranding } from '../email-branding.ts'
+import { platformBrand } from '../brand.ts'
+import type { CabinetEmailBranding } from '../email-branding.ts'
+import { dakarTime, type Email, isWhiteLabel, renderEmail } from './layout.ts'
 
-/**
- * Templates emails pour les flows d'authentification :
- *  - cabinetOwnerInviteTemplate : 1er owner d'un cabinet créé via /admin
- *  - memberInviteTemplate       : invitation d'un membre par le cabinet
- *  - passwordResetTemplate      : réinitialisation de mot de passe
- *  - passwordChangedTemplate    : confirmation après un changement
- *
- * Marque blanche : si un branding cabinet est fourni (flag actif), l'email est
- * aux couleurs/logo du cabinet (header via renderEmailHeader, boutons/liens
- * colorés, footer « <cabinet> · Powered by Gëstu ») et ne mentionne pas la
- * plateforme dans le corps. Sinon, branding plateforme (platformBrand()).
- */
+/** Invitations de l'équipe et mots de passe. */
 
-const PLATFORM_PRIMARY = '#1B4332'
-const PLATFORM_ACCENT = '#D4A843'
+type Branding = CabinetEmailBranding | null
 
-interface CabinetOwnerInviteParams {
+export interface SetupLink { url: string; expiresAt: string }
+
+const until = (link: SetupLink): string => `${dakarTime(link.expiresAt)} (heure de Dakar)`
+
+export const activation = (link: SetupLink): { preview: string; cta: { label: string; url: string }; hint: string; showLink: true } => ({
+  preview: `Activez votre compte avant le ${dakarTime(link.expiresAt)}.`,
+  cta: { label: 'Activer mon compte', url: link.url },
+  hint: `Lien valable jusqu'au ${until(link)}. Passé ce délai, la page vous proposera d'en recevoir un nouveau.`,
+  showLink: true,
+})
+
+interface TeamInvite {
   firstName: string
-  cabinetName: string
-  link: string
-  branding?: CabinetEmailBranding | null
+  email: string
+  orgName: string
+  /** Personne de l'équipe qui invite ; absente quand le compte est créé par Gëstu. */
+  inviter?: string | null
+  roleName?: string | null
+  resend?: boolean
+  link: SetupLink
+  branding: Branding
 }
 
-export function cabinetOwnerInviteTemplate({ firstName, cabinetName, link, branding }: CabinetOwnerInviteParams): string {
-  const wl = isWhiteLabel(branding)
-  const safeFirst = escapeHtml(firstName)
-  const safeCabinet = escapeHtml(cabinetName)
-  return baseTemplate({
-    title: wl ? `Bienvenue chez ${safeCabinet}` : `Bienvenue sur ${escapeHtml(platformBrand())}`,
-    intro: `Bonjour ${safeFirst},`,
-    body: `Votre compte d'administration pour le cabinet <strong>${safeCabinet}</strong> vient d'être créé${wl ? '' : ` sur ${escapeHtml(platformBrand())}`}. Définissez votre mot de passe pour vous connecter et commencer à configurer votre espace.`,
-    cta: { label: 'Définir mon mot de passe', link, expiry: 'Ce lien est valable 24 heures.' },
-    branding,
-  })
+export function teamInviteEmail({ firstName, email, orgName, inviter, roleName, resend, link, branding }: TeamInvite): Email {
+  const place = isWhiteLabel(branding) ? branding.cabinetName : platformBrand()
+  const what = isWhiteLabel(branding) ? '' : ` sur ${place}, la plateforme où elle suit ses audits et ses risques`
+  const body = resend
+    ? `voici un nouveau lien pour activer votre compte${isWhiteLabel(branding) ? '' : ` ${place}`}.`
+    : inviter
+    ? `${inviter} vous invite à rejoindre votre équipe${what}.`
+    : `un compte vous attend pour rejoindre votre équipe${what}.`
+  return renderEmail({
+    subject: resend || !inviter ? `Activez votre compte ${place}` : isWhiteLabel(branding) ? `${inviter} vous invite à rejoindre ${place}` : `${inviter} vous invite sur ${place}`,
+    ...activation(link),
+    title: resend ? 'Activez votre compte' : 'Rejoignez votre équipe',
+    firstName, body,
+    facts: [{ label: 'Organisation', value: orgName }, { label: 'Votre compte', value: email }, ...(roleName ? [{ label: 'Votre rôle', value: roleName }] : [])],
+    why: `Vous recevez cet e-mail car un compte a été créé à votre adresse${inviter ? ` par ${inviter}` : ''}. Vous ne vous y attendiez pas ? Ignorez ce message.`,
+  }, branding)
 }
 
-interface MemberInviteParams {
-  firstName: string
-  cabinetName: string
-  link: string
-  isResend?: boolean
-  branding?: CabinetEmailBranding | null
+export function ownerInviteEmail({ firstName, email, orgName, link, branding }: Omit<TeamInvite, 'inviter' | 'roleName' | 'resend'>): Email {
+  const place = isWhiteLabel(branding) ? branding.cabinetName : platformBrand()
+  return renderEmail({
+    subject: `Votre espace ${place} est prêt`,
+    ...activation(link),
+    title: 'Votre espace est prêt', firstName,
+    body: 'vous administrez cet espace. Activez votre compte, puis invitez votre équipe et lancez votre première mission.',
+    facts: [{ label: 'Organisation', value: orgName }, { label: 'Votre compte', value: email }],
+    why: 'Vous recevez cet e-mail car cet espace a été créé à votre adresse. Vous ne vous y attendiez pas ? Ignorez ce message.',
+  }, branding)
 }
 
-export function memberInviteTemplate({ firstName, cabinetName, link, isResend, branding }: MemberInviteParams): string {
-  const wl = isWhiteLabel(branding)
-  const safeFirst = escapeHtml(firstName)
-  const safeCabinet = escapeHtml(cabinetName)
-  const onPlatform = wl ? '' : ` sur ${escapeHtml(platformBrand())}`
-  const body = isResend
-    ? `Voici un nouveau lien pour rejoindre le cabinet <strong>${safeCabinet}</strong>${onPlatform}. Le lien précédent a peut-être expiré ou n'est plus valide.`
-    : `Vous avez été invité·e à rejoindre le cabinet <strong>${safeCabinet}</strong>${onPlatform}. Définissez votre mot de passe pour activer votre compte et accéder à votre espace de travail.`
-  return baseTemplate({
-    title: isResend ? 'Nouvelle invitation à rejoindre le cabinet' : 'Vous êtes invité·e à rejoindre le cabinet',
-    intro: `Bonjour ${safeFirst},`,
-    body,
-    cta: { label: 'Définir mon mot de passe', link, expiry: 'Ce lien est valable 24 heures.' },
-    branding,
-  })
+interface PasswordReset {
+  firstName: string | null
+  link: SetupLink
+  /** Lien envoyé par l'assistance, et non demandé depuis la page de connexion. */
+  bySupport?: boolean
+  branding: Branding
 }
 
-interface PasswordResetParams {
-  firstName: string
-  link: string
-  branding?: CabinetEmailBranding | null
+export function passwordResetEmail({ firstName, link, bySupport, branding }: PasswordReset): Email {
+  const account = isWhiteLabel(branding) ? 'votre compte' : `votre compte ${platformBrand()}`
+  return renderEmail({
+    subject: 'Choisissez un nouveau mot de passe',
+    preview: 'Lien valable une heure. Votre mot de passe actuel reste le même tant que vous n\'en changez pas.',
+    title: 'Choisissez un nouveau mot de passe', firstName,
+    body: bySupport ? `l'assistance vous envoie ce lien pour changer le mot de passe de ${account}.` : `vous avez demandé à changer le mot de passe de ${account}.`,
+    cta: { label: 'Choisir mon mot de passe', url: link.url },
+    hint: `Lien valable une heure, jusqu'au ${until(link)}.`,
+    showLink: true,
+    why: 'Vous n\'avez rien demandé ? Ignorez cet e-mail : votre mot de passe reste le même.',
+  }, branding)
 }
 
-export function passwordResetTemplate({ firstName, link, branding }: PasswordResetParams): string {
-  const wl = isWhiteLabel(branding)
-  const safeFirst = escapeHtml(firstName)
-  const account = wl ? 'votre compte' : `votre compte ${escapeHtml(platformBrand())}`
-  return baseTemplate({
-    title: 'Réinitialisation de votre mot de passe',
-    intro: `Bonjour ${safeFirst},`,
-    body: `Une demande de réinitialisation de mot de passe a été initiée pour ${account}. Cliquez sur le bouton ci-dessous pour définir un nouveau mot de passe. Si vous n'êtes pas à l'origine de cette demande, ignorez cet email : votre mot de passe actuel reste inchangé.`,
-    cta: { label: 'Réinitialiser mon mot de passe', link, expiry: 'Ce lien est valable 1 heure.' },
-    branding,
-  })
-}
-
-interface PasswordChangedParams {
-  firstName: string
-  branding?: CabinetEmailBranding | null
-}
-
-/** Confirmation sans lien : un message de sécurité qui demande de cliquer ressemble à une fraude. */
-export function passwordChangedTemplate({ firstName, branding }: PasswordChangedParams): string {
-  const account = isWhiteLabel(branding) ? 'votre compte' : `votre compte ${escapeHtml(platformBrand())}`
-  return baseTemplate({
-    title: 'Votre mot de passe a été changé',
-    intro: `Bonjour ${escapeHtml(firstName)},`,
-    body: `Le mot de passe de ${account} vient d'être changé et vos autres appareils ont été déconnectés. Si c'est bien vous, vous n'avez rien à faire. Sinon, ouvrez la page de connexion, choisissez « Mot de passe oublié », puis prévenez votre interlocuteur habituel.`,
-    branding,
-  })
-}
-
-function isWhiteLabel(branding?: CabinetEmailBranding | null): boolean {
-  return branding != null && branding.cabinetName !== platformBrand()
-}
-
-interface BaseParams {
-  title: string
-  intro: string
-  body: string
-  cta?: { label: string; link: string; expiry: string }
-  branding?: CabinetEmailBranding | null
-}
-
-function platformHeader(): string {
-  return `
-  <tr><td style="background:${PLATFORM_PRIMARY};padding:24px 28px;">
-    <table cellpadding="0" cellspacing="0" border="0"><tr>
-      <td style="background:${PLATFORM_ACCENT};width:36px;height:36px;border-radius:8px;text-align:center;vertical-align:middle;color:${PLATFORM_PRIMARY};font-weight:900;font-size:14px;font-family:Georgia,serif;">G</td>
-      <td style="padding-left:12px;vertical-align:middle;">
-        <div style="color:white;font-weight:800;font-size:15px;letter-spacing:0.3px;">G<span style="color:${PLATFORM_ACCENT}">ë</span>stu</div>
-        <div style="color:#F2E2B1;font-size:11px;text-transform:uppercase;letter-spacing:0.6px;font-weight:600;">${escapeHtml(platformBrandSuffix())}</div>
-      </td>
-    </tr></table>
-  </td></tr>`
-}
-
-function ctaBlock(cta: NonNullable<BaseParams['cta']>, primary: string, accent: string): string {
-  const safeLink = escapeHtml(cta.link)
-  return `<table width="100%" cellpadding="0" cellspacing="0">
-    <tr><td align="center" style="padding:8px 0 24px;">
-      <a href="${safeLink}" style="display:inline-block;padding:14px 32px;background:${primary};color:#FFFFFF;font-size:14px;font-weight:600;text-decoration:none;border-radius:10px;">
-        ${escapeHtml(cta.label)} &rarr;
-      </a>
-    </td></tr>
-    </table>
-    <p style="margin:0 0 8px;font-size:12px;color:#9CA3AF;">${escapeHtml(cta.expiry)}</p>
-    <p style="margin:0;font-size:12px;color:#9CA3AF;">Si le bouton ne fonctionne pas, copiez ce lien dans votre navigateur :</p>
-    <p style="margin:4px 0 0;font-size:11px;color:${accent};word-break:break-all;">${safeLink}</p>`
-}
-
-function baseTemplate({ title, intro, body, cta, branding }: BaseParams): string {
-  const wl = isWhiteLabel(branding)
-  const primary = wl ? escapeHtml(branding!.primaryColor) : PLATFORM_PRIMARY
-  const accent = wl ? escapeHtml(branding!.accentColor) : PLATFORM_ACCENT
-  const header = wl ? renderEmailHeader(branding!) : platformHeader()
-  const footer = wl
-    ? `${escapeHtml(branding!.cabinetName)} &middot; Powered by Gëstu`
-    : `&copy; ${escapeHtml(platformBrand())} &mdash; ${escapeHtml(platformTagline())}`
-  return `<!DOCTYPE html>
-<html lang="fr">
-<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"></head>
-<body style="margin:0;padding:0;background:#FAFAF8;font-family:'Helvetica Neue',Arial,sans-serif;">
-<table width="100%" cellpadding="0" cellspacing="0" style="background:#FAFAF8;padding:40px 0;">
-<tr><td align="center">
-<table width="560" cellpadding="0" cellspacing="0" style="background:#FFFFFF;border-radius:16px;overflow:hidden;box-shadow:0 2px 12px rgba(0,0,0,0.06);">
-  ${header}
-  <tr><td style="padding:36px 40px;">
-    <h2 style="margin:0 0 20px;font-size:18px;color:#1A1A1A;">${escapeHtml(title)}</h2>
-    <p style="margin:0 0 14px;font-size:15px;font-weight:600;color:#1A1A1A;">${intro}</p>
-    <p style="margin:0 0 22px;font-size:14px;line-height:1.7;color:#374151;">${body}</p>
-    ${cta ? ctaBlock(cta, primary, accent) : ''}
-  </td></tr>
-  <tr><td style="background:#FAFAF8;padding:18px 40px;border-top:1px solid #E5E7EB;text-align:center;">
-    <p style="margin:0;font-size:11px;color:#9CA3AF;">${footer}</p>
-  </td></tr>
-</table>
-</td></tr>
-</table>
-</body>
-</html>`
+/** Sans lien vers la connexion : un message de sécurité qui demande de cliquer ressemble à une fraude. */
+export function passwordChangedEmail({ firstName, at, branding }: { firstName: string | null; at: string; branding: Branding }): Email {
+  return renderEmail({
+    subject: 'Votre mot de passe a été changé',
+    preview: `Le ${dakarTime(at)}. Si c'est vous, rien à faire.`,
+    title: 'Votre mot de passe a été changé', firstName,
+    body: `le changement a eu lieu le ${dakarTime(at)} (heure de Dakar). Vos autres appareils ont été déconnectés. Si c'est bien vous, vous n'avez rien à faire.`,
+    note: { tone: 'alert', title: 'Ce n\'est pas vous ?', text: 'Ouvrez vous-même la page de connexion, choisissez « Mot de passe oublié ? », puis prévenez votre administrateur.' },
+    why: 'Par sécurité, ce message ne contient aucun lien vers la connexion.',
+  }, branding)
 }

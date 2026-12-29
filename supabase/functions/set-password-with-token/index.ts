@@ -1,6 +1,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { corsHeaders } from '../_shared/cors.ts'
 import { hashSetupToken } from '../_shared/setup-token.ts'
+import { checkSetupToken } from './check.ts'
 import { validateUserPassword, applyUserPassword } from '../_shared/set-user-password.ts'
 
 /**
@@ -15,7 +16,9 @@ import { validateUserPassword, applyUserPassword } from '../_shared/set-user-pas
  *  3. SEULEMENT en cas de succès : consommation atomique (used_at) → anti-rejeu.
  *     Un mot de passe refusé (faible/HIBP) ne « brûle » donc pas le lien.
  *
- * Réponse : { ok, email } — l'email permet au front de faire signInWithPassword
+ * Avec `check: true`, dit seulement si le lien est valable, sans rien écrire (check.ts).
+ *
+ * Réponse : { ok, email } - l'email permet au front de faire signInWithPassword
  * (session propre). Erreurs génériques (anti-énumération). Le jeton brut n'est
  * jamais journalisé.
  */
@@ -23,6 +26,7 @@ import { validateUserPassword, applyUserPassword } from '../_shared/set-user-pas
 interface Body {
   setup_token?: string
   password?: string
+  check?: boolean
 }
 
 function json(data: Record<string, unknown>, status: number): Response {
@@ -38,7 +42,8 @@ Deno.serve(async (req) => {
     const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
 
     const body = (await req.json().catch(() => ({}))) as Body
-    const rawToken = body.setup_token?.trim()
+    const rawToken = typeof body.setup_token === 'string' ? body.setup_token.trim() : ''
+    if (body.check === true) return json(await checkSetupToken(admin, rawToken), 200)
     const password = body.password
     if (!rawToken || !password) return json({ error: 'Requête invalide' }, 400)
 
@@ -56,7 +61,7 @@ Deno.serve(async (req) => {
     if (!tok) return json({ error: INVALID }, 400)
     const userId = (tok as { user_id: string }).user_id
 
-    // 2. Charger le compte cible (refuser si désactivé — F3).
+    // 2. Charger le compte cible (refuser si désactivé - F3).
     const { data: u } = await admin.from('users').select('auth_id, email, is_active').eq('id', userId).single()
     const user = u as { auth_id: string; email: string; is_active: boolean } | null
     if (!user || !user.is_active) return json({ error: INVALID }, 400)
