@@ -1,9 +1,9 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { dayLabel, isPast } from '../../../missions/evidenceStatus'
 import { AnswersReview } from './AnswersReview'
 import { ExchangeEmpty, ExchangeProblem } from './ExchangeProblem'
 import { PRIMARY, SECONDARY } from './exchangeSections'
-import { QuestionForm } from './QuestionForm'
+import { QuestionForm, type Draft } from './QuestionForm'
 import { isAnswered } from './questionnaireAnswers'
 import type { ClientQuestionnaireApi } from './useClientQuestionnaire'
 
@@ -20,10 +20,12 @@ export function QuestionnairePanel({ data, canContribute, open }: Props): JSX.El
   /** Question ouverte, ou celle qui suit (« after ») ; null : relecture ; undefined : la première sans réponse. */
   const [current, setCurrent] = useState<{ code?: string; after?: string } | null | undefined>(undefined)
 
+  const drafts = useRef(new Map<string, Draft>())
+
   if (error) {
     return <ExchangeProblem title="Le questionnaire ne se charge pas" text="Vos réponses déjà données sont enregistrées. Des questions attendent peut-être votre réponse." onRetry={refetch} />
   }
-  if (loading) return <p role="status" className="p-8 text-center text-[13.5px] text-gray-600">Chargement du questionnaire</p>
+  if (loading && !exists) return <p role="status" className="p-8 text-center text-[13.5px] text-gray-600">Chargement du questionnaire</p>
   if (!exists) return <ExchangeEmpty title="Aucun questionnaire pour le moment" text="Vous serez prévenu si l'équipe d'audit vous en envoie un." />
 
   const firstOpen = questions.find((q) => !isAnswered(answers.get(q.code)))?.code ?? null
@@ -58,7 +60,12 @@ export function QuestionnairePanel({ data, canContribute, open }: Props): JSX.El
       {question ? (
         <QuestionForm key={question.code} question={question} answer={answers.get(question.code)} readOnly={readOnly}
           position={`Question ${index + 1} sur ${questions.length}`} hasPrevious={index > 0} takeFocus={current !== undefined}
-          onSave={(value) => save(question.code, value)}
+          draft={drafts.current.get(question.code)} onDraft={(draft) => drafts.current.set(question.code, draft)}
+          onSave={async (value) => {
+            const ok = await save(question.code, value)
+            if (ok) drafts.current.delete(question.code)
+            return ok
+          }}
           onPrevious={() => go(questions[index - 1]?.code ?? null)}
           onNext={() => setCurrent({ after: question.code })} />
       ) : <AnswersReview questions={questions} answers={answers} readOnly={readOnly} onOpen={go} />}

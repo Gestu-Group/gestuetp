@@ -7,6 +7,8 @@ export type AnswerValue = string | string[]
 export interface Answer {
   /** Vide : « Je ne sais pas », à compléter. */
   value: AnswerValue | null
+  /** Valeur telle qu'enregistrée, pour les questions qui en dépendent ; null si la question a été passée. */
+  raw: unknown
   mine: boolean
   byTeam: boolean
   prefilled: boolean
@@ -20,7 +22,7 @@ export function readAnswers(rows: QuestionnaireResponseData[], userId: string | 
     const raw = r.response?.value
     const empty = r.skip_reason === 'unknown' || raw === null || raw === undefined || raw === '' || (Array.isArray(raw) && raw.length === 0)
     const value = r.skip_reason && r.skip_reason !== 'unknown' ? 'Sans objet ou à confirmer' : empty ? null : Array.isArray(raw) ? raw.map(shown) : shown(raw)
-    return [r.question_code, { value, mine: r.responded_by === userId, byTeam: r.entered_by_auditor, prefilled: r.is_prefilled }]
+    return [r.question_code, { value, raw: r.skip_reason ? null : raw ?? null, mine: r.responded_by === userId, byTeam: r.entered_by_auditor, prefilled: r.is_prefilled }]
   }))
 }
 
@@ -34,8 +36,11 @@ const yesNo = (v: unknown): unknown => (v === 'Oui' ? true : v === 'Non' ? false
 
 /** Questions posées, dans l'ordre : certaines dépendent d'une réponse précédente. */
 export function askedQuestions(questions: Question[], answers: Map<string, Answer>): Question[] {
-  const values = new Map<string, unknown>([...answers].map(([code, a]) => [code, yesNo(a.value)]))
-  return questions.filter((q) => evaluateShowIf(q.show_if ? { ...q.show_if, value: yesNo(q.show_if.value) } : null, values))
+  const values = new Map<string, unknown>([...answers].map(([code, a]) => [code, yesNo(a.raw)]))
+  const codes = new Set(questions.map((q) => q.code))
+  return questions.filter(({ show_if: rule }) =>
+    // L'équipe a pu retirer la question dont celle-ci dépend : elle reste alors posée.
+    !rule || !codes.has(rule.question_code) || evaluateShowIf({ ...rule, value: yesNo(rule.value) }, values))
 }
 
 export const answerText = (value: AnswerValue): string => (Array.isArray(value) ? value.join(', ') : value)

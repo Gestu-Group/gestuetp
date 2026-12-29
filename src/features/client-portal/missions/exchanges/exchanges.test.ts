@@ -38,6 +38,19 @@ const question = (code: string, show_if: Question['show_if'] = null): Question =
   id: code, template_id: 't', code, text: code, description: null, question_type: 'boolean', options: null, is_required: false, sort_order: 1, show_if, created_at: '', updated_at: '',
 })
 
+describe('cas particuliers', () => {
+  it('garde à fournir un document décliné pour une partie seulement des contrôles', () => {
+    const { toProvide, unavailable } = groupDocuments([request('a', 'PSSI', { status: 'declined_by_client', declined_at: '2026-12-20' }), request('b', 'PSSI')], [], 'm')
+    expect(toProvide.map((d) => d.awaitedIds)).toEqual([['b']])
+    expect(unavailable).toEqual([])
+  })
+  it('compte une seule fois un fichier rattaché après coup', () => {
+    const { loose } = groupDocuments([request('a', 'PSSI', { status: 'uploaded' })],
+      [file('2', { file_path: 'missions/m/client/u/1.pdf', evidence_request_id: 'a' }), file('1')], 'm')
+    expect(loose).toEqual([])
+  })
+})
+
 describe('réponses au questionnaire', () => {
   it('suit la règle de la base pour modifier une réponse', () => {
     const answers = readAnswers([
@@ -53,6 +66,11 @@ describe('réponses au questionnaire', () => {
     expect(asked('Oui')).toEqual(['A', 'B'])
     expect(asked(true)).toEqual(['A', 'B'])
     expect(asked('Non')).toEqual(['A'])
+    const passed = readAnswers([response('A', null, { skip_reason: 'no_object' })], 'u')
+    expect(askedQuestions([question('A'), question('B', { question_code: 'A', operator: 'truthy' })], passed).map((q) => q.code)).toEqual(['A'])
+  })
+  it('pose la question quand celle dont elle dépend a été retirée', () => {
+    expect(askedQuestions([question('B', { question_code: 'A', operator: 'equals', value: true })], new Map())).toHaveLength(1)
   })
 })
 

@@ -20,7 +20,7 @@ export interface ClientQuestionnaireApi {
 
 export function useClientQuestionnaire(missionId: string | undefined, userId: string | null): ClientQuestionnaireApi {
   const { instance, questions: all, responses, loading, error, refetch } = useMissionQuestionnaire(missionId)
-  // Réponses enregistrées depuis le chargement : l'écran avance sans tout relire.
+  // Réponses enregistrées ici : l'écran avance sans tout relire, et une lecture partie avant ne les efface pas.
   const [saved, setSaved] = useState<Map<string, Answer>>(new Map())
 
   const answers = useMemo(() => new Map([...readAnswers(responses, userId), ...saved]), [responses, userId, saved])
@@ -37,19 +37,19 @@ export function useClientQuestionnaire(missionId: string | undefined, userId: st
       responded_by: userId,
       // Relue par cette personne : la réponse n'est plus une reprise automatique.
       is_prefilled: false,
+      // Ces repères décrivaient l'ancienne réponse.
+      evidence_type: null, source_documents: null, ai_confidence: null,
     }, { onConflict: 'instance_id,question_code' })
     if (failure) {
       console.error('useClientQuestionnaire:', failure.message)
       return false
     }
-    setSaved((prev) => new Map(prev).set(code, { value, mine: true, byTeam: false, prefilled: false }))
+    setSaved((prev) => new Map(prev).set(code, { value, raw: value, mine: true, byTeam: false, prefilled: false }))
     return true
   }, [instanceId, userId])
 
-  const reload = useCallback(() => { setSaved(new Map()); refetch() }, [refetch])
-
   return {
-    exists: instance !== null && all.length > 0, questions, answers, save, loading, refetch: reload,
+    exists: instance !== null && all.length > 0, questions, answers, save, loading, refetch,
     remaining: questions.filter((q) => !isAnswered(answers.get(q.code))).length,
     dueDate: instance?.due_date ?? null, error: error !== null,
   }

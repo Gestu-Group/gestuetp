@@ -6,9 +6,11 @@ import { hasMissionRole } from '../_shared/client-approvers.ts'
 import { frenchDate } from '../_shared/client-exchanges.ts'
 import { corsHeaders } from '../_shared/cors.ts'
 import { CHECK_FAILED, MISSION_CLOSED, refuse } from '../_shared/mission-steps.ts'
+import { isInMissionTeam } from '../_shared/mission-team.ts'
 import { notifyMany } from '../_shared/notify.ts'
 
 const NOT_FOUND = "Cet entretien n'est pas disponible."
+const NOT_AHEAD = "Cet entretien n'est plus à venir. Rechargez la page."
 const MAX_MESSAGE = 1000
 
 /**
@@ -41,7 +43,7 @@ Deno.serve(async (req) => {
     if (!mission?.client_id || !(await hasMissionRole(admin, caller.id, mission, ACTION_ROLES))) return refuse(NOT_FOUND, 403)
     if (mission.status === 'closure') return refuse(MISSION_CLOSED, 409)
     if (interview.status !== 'scheduled' || interview.scheduled_date < new Date().toISOString().slice(0, 10)) {
-      return refuse("Cet entretien n'est plus à venir. Rechargez la page.", 409)
+      return refuse(NOT_AHEAD, 409)
     }
 
     const { data: person, error: personError } = await admin.from('users').select('first_name, last_name').eq('id', caller.id).maybeSingle()
@@ -50,6 +52,8 @@ Deno.serve(async (req) => {
     const { error: insertError } = await admin.from('interview_reschedule_requests')
       .insert({ interview_id: interview.id, mission_id: mission.id, message: text, requested_by: caller.id, requested_by_name: name })
     if (insertError?.code === '23505') return refuse("Une demande est déjà en cours pour cet entretien. L'équipe d'audit va vous répondre.", 409)
+    // L'équipe vient de déplacer ou d'annuler l'entretien (contrôle fait en base).
+    if (insertError?.code === '23514') return refuse(NOT_AHEAD, 409)
     if (insertError) { console.error('request-interview-change:', insertError.message); return refuse("Votre demande n'a pas pu être envoyée.", 500) }
 
     await logActivity(admin, {
@@ -65,7 +69,11 @@ Deno.serve(async (req) => {
     // La planification n'est ouverte qu'au chef de mission et à l'associé.
     const leads = [mission.lead_auditor_id, mission.associate_id]
     await notifyMany(admin, leads, { ...notice, link: `/missions/${mission.id}?tab=planning&sub=entretiens` })
-    if (!leads.includes(interview.auditor_id)) await notifyMany(admin, [interview.auditor_id], { ...notice, link: `/missions/${mission.id}?tab=overview` })
+    const auditor: string | null = interview.auditor_id
+    // Il a pu quitter la mission depuis : le message du client ne sort pas de l'équipe.
+    if (auditor && !leads.includes(auditor) && await isInMissionTeam(admin, auditor, mission)) {
+      await notifyMany(admin, [auditor], { ...notice, link: `/missions/${mission.id}?tab=overview` })
+    }
     return new Response(JSON.stringify({ success: true }), { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
   } catch (err) {
     console.error('request-interview-change unexpected:', err instanceof Error ? err.message : err)

@@ -3,11 +3,17 @@ import { PRIMARY, SECONDARY } from './exchangeSections'
 import { answerAuthor, answerText, canEdit, isAnswered, type Answer, type AnswerValue } from './questionnaireAnswers'
 import type { Question } from '../../../../types/database.types'
 
+/** Saisie pas encore enregistrée. */
+export interface Draft { value: AnswerValue | null; unknown: boolean }
+
 interface Props {
   question: Question
   position: string
   answer: Answer | undefined
   readOnly: boolean
+  /** Gardée quand on passe à une autre question ou rubrique. */
+  draft: Draft | undefined
+  onDraft: (draft: Draft) => void
   hasPrevious: boolean
   /** Vrai après un changement de question, pas à l'ouverture de la rubrique. */
   takeFocus: boolean
@@ -22,14 +28,14 @@ const CHOICE = 'flex items-center gap-3 min-h-[44px] px-4 py-2.5 border rounded-
 const same = (a: AnswerValue | null, b: AnswerValue | null): boolean => JSON.stringify(a) === JSON.stringify(b)
 
 /** Une question. À monter avec key={question.code}. */
-export function QuestionForm({ question, position, answer, readOnly, hasPrevious, takeFocus, onSave, onPrevious, onNext }: Props): JSX.Element {
+export function QuestionForm({ question, position, answer, readOnly, draft, onDraft, hasPrevious, takeFocus, onSave, onPrevious, onNext }: Props): JSX.Element {
   const type = question.question_type
   const options = type === 'boolean' ? ['Oui', 'Non'] : question.options ?? []
   const multiple = type === 'multiple_choice' && options.length > 0
   const single = !multiple && options.length > 0
   const before = answer?.value ?? null
-  const [value, setValue] = useState<AnswerValue | null>(before)
-  const [unknown, setUnknown] = useState(answer !== undefined && !isAnswered(answer))
+  const [{ value, unknown }, setEntry] = useState<Draft>(draft ?? { value: before, unknown: answer !== undefined && !isAnswered(answer) })
+  const update = (entry: Draft): void => { setEntry(entry); onDraft(entry) }
   const [saving, setSaving] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   const title = useRef<HTMLHeadingElement>(null)
@@ -39,8 +45,7 @@ export function QuestionForm({ question, position, answer, readOnly, hasPrevious
   const editable = !readOnly && canEdit(answer)
   const picked = Array.isArray(value) ? value : []
   const choose = (option: string): void => {
-    setUnknown(false)
-    setValue(multiple ? options.filter((o) => (o === option ? !picked.includes(o) : picked.includes(o))) : option)
+    update({ unknown: false, value: multiple ? options.filter((o) => (o === option ? !picked.includes(o) : picked.includes(o))) : option })
   }
 
   const submit = async (): Promise<void> => {
@@ -80,17 +85,18 @@ export function QuestionForm({ question, position, answer, readOnly, hasPrevious
             )
           })}
           {!single && !multiple && INPUT[type] && (
-            <input type={INPUT[type]} aria-labelledby="question-titre" value={unknown ? '' : answerText(value ?? '')} onChange={(e) => { setUnknown(false); setValue(e.target.value) }} className="w-full px-3 py-2.5 rounded-lg border border-gray-400 text-[14px]" />
+            <input type={INPUT[type]} aria-labelledby="question-titre" value={unknown ? '' : answerText(value ?? '')} onChange={(e) => update({ value: e.target.value, unknown: false })} className="w-full px-3 py-2.5 rounded-lg border border-gray-400 text-[14px]" />
           )}
           {!single && !multiple && !INPUT[type] && (
-            <textarea rows={4} aria-labelledby="question-titre" value={unknown ? '' : answerText(value ?? '')} onChange={(e) => { setUnknown(false); setValue(e.target.value) }} className="w-full px-3 py-2.5 rounded-lg border border-gray-400 text-[14px]" />
+            <textarea rows={4} aria-labelledby="question-titre" value={unknown ? '' : answerText(value ?? '')} onChange={(e) => update({ value: e.target.value, unknown: false })} className="w-full px-3 py-2.5 rounded-lg border border-gray-400 text-[14px]" />
           )}
           <label className={`${CHOICE} border-dashed ${unknown ? 'border-forest-700 bg-forest-50' : 'border-gray-400 hover:border-forest-700'}`}>
-            <input type={single ? 'radio' : 'checkbox'} name="reponse" checked={unknown} onChange={() => { setUnknown(single || !unknown); if (single || !unknown) setValue(null) }} className="shrink-0 accent-forest-700" />
+            <input type={single ? 'radio' : 'checkbox'} name="reponse" checked={unknown} onChange={() => update(single || !unknown ? { value: null, unknown: true } : { value, unknown: false })} className="shrink-0 accent-forest-700" />
             Je ne sais pas, à compléter plus tard
           </label>
         </fieldset>
       )}
+      {draft && editable && <p className="text-[13px] text-gray-600">Cette saisie n&apos;était pas encore enregistrée.</p>}
       {problem && <p role="alert" className="text-[13px] font-semibold text-[#A93226]">{problem}</p>}
       <div className="flex flex-wrap gap-2 justify-between">
         <button type="button" onClick={onPrevious} disabled={!hasPrevious || saving} className={SECONDARY}>Précédente</button>

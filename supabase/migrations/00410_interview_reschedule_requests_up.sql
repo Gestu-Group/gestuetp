@@ -43,6 +43,25 @@ create trigger trg_interviews_close_reschedule
     or old.scheduled_time is distinct from new.scheduled_time or old.status is distinct from new.status)
   execute function public.trg_close_reschedule_requests();
 
+-- Une demande ne s'ouvre que sur un entretien encore prévu. Le verrou attend un changement d'horaire
+-- en cours, pour ne pas laisser une demande ouverte sur un entretien déplacé ou annulé entre-temps.
+create function public.trg_check_reschedule_request()
+returns trigger language plpgsql security definer set search_path to 'public' as $$
+begin
+  perform 1 from public.interview_schedules
+  where id = new.interview_id and mission_id = new.mission_id and status = 'scheduled' and scheduled_date >= current_date
+  for share;
+  if not found then
+    raise exception 'interview_not_ahead' using errcode = 'check_violation';
+  end if;
+  return new;
+end $$;
+revoke all on function public.trg_check_reschedule_request() from public, anon, authenticated;
+
+create trigger trg_reschedule_check
+  before insert on public.interview_reschedule_requests
+  for each row execute function public.trg_check_reschedule_request();
+
 -- Même lecture qu'avant, avec la date de la demande en cours.
 drop function public.client_mission_interviews(uuid);
 create function public.client_mission_interviews(p_mission uuid)

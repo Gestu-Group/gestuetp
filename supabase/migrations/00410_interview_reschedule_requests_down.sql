@@ -24,3 +24,4 @@ grant execute on function public.client_mission_interviews(uuid) to authenticate
 
 drop function if exists public.trg_close_reschedule_requests();
 drop table if exists public.interview_reschedule_requests;
+drop function if exists public.trg_check_reschedule_request();

@@ -89,6 +89,10 @@ export interface DocumentGroups {
   loose: FileRow[]
 }
 
+/** Un fichier peut répondre à plusieurs demandes : une seule ligne par emplacement. */
+export const uniqueFiles = (files: FileRow[]): FileRow[] =>
+  files.filter((f, i) => files.findIndex((x) => x.file_path === f.file_path) === i)
+
 /** `files` : du plus récent au plus ancien. */
 export function groupDocuments(rows: RequestRow[], files: FileRow[], missionId: string): DocumentGroups {
   const byName = new Map<string, RequestRow[]>()
@@ -96,11 +100,12 @@ export function groupDocuments(rows: RequestRow[], files: FileRow[], missionId: 
     if (row.evidence_catalog) byName.set(row.evidence_catalog.name, [...(byName.get(row.evidence_catalog.name) ?? []), row])
   }
   const all = [...byName].map(([name, group]) => toDocument(name, group, files)).sort(byUrgency)
-  const attached = new Set(all.flatMap((d) => d.files.map((f) => f.id)))
+  // Par emplacement : un fichier rattaché après coup a deux fiches.
+  const attached = new Set(all.flatMap((d) => d.files.map((f) => f.file_path)))
   return {
-    toProvide: all.filter((d) => isAwaited(d.status)),
-    sent: all.filter((d) => d.status === 'uploaded'),
-    unavailable: all.filter((d) => !isAwaited(d.status) && d.status !== 'uploaded'),
-    loose: files.filter((f) => !attached.has(f.id) && f.file_path.startsWith(`missions/${missionId}/client/`)),
+    toProvide: all.filter((d) => d.awaitedIds.length > 0),
+    sent: all.filter((d) => d.awaitedIds.length === 0 && d.status === 'uploaded'),
+    unavailable: all.filter((d) => d.awaitedIds.length === 0 && d.status !== 'uploaded'),
+    loose: uniqueFiles(files).filter((f) => !attached.has(f.file_path) && f.file_path.startsWith(`missions/${missionId}/client/`)),
   }
 }

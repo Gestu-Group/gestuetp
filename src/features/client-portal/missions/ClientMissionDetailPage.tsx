@@ -17,6 +17,11 @@ import type { ClientTabKey } from '../client-constants'
 
 export function ClientMissionDetailPage(): JSX.Element {
   const { id } = useParams<{ id: string }>()
+  // Une notification peut mener à une autre mission sans quitter la page : on repart de zéro.
+  return <MissionDetail key={id} id={id} />
+}
+
+function MissionDetail({ id }: { id: string | undefined }): JSX.Element {
   const navigate = useNavigate()
   const { mission, permission, loading, error } = useClientMissionDetail(id)
   const [params, setParams] = useSearchParams()
@@ -75,7 +80,7 @@ export function ClientMissionDetailPage(): JSX.Element {
                 : 'bg-white text-gray-600 border-gray-300 hover:border-forest-300'
             }`}
           >
-            {tab.label}{waiting[tab.key] ? ` (${waiting[tab.key]})` : ''}
+            {tab.label}{tab.key === 'exchanges' && exchanges.failed ? ' (à vérifier)' : waiting[tab.key] ? ` (${waiting[tab.key]})` : ''}
           </button>
         ))}
       </div>
@@ -84,9 +89,7 @@ export function ClientMissionDetailPage(): JSX.Element {
       {activeTab === 'dashboard' && (
         <ClientMissionDashboardTab mission={mission} onTabChange={(t) => setActiveTab(t as ClientTabKey)} />
       )}
-      {activeTab === 'exchanges' && (
-        <ClientExchangesTab mission={mission} data={exchanges} canContribute={canContribute} />
-      )}
+      <ClientExchangesTab active={activeTab === 'exchanges'} mission={mission} data={exchanges} canContribute={canContribute} />
       {activeTab === 'results' && (
         <ClientResultsTab mission={mission} data={results} canContribute={canContribute} canApprove={canApprove} />
       )}

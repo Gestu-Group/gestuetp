@@ -21,7 +21,7 @@ export function RescheduleRequestNote({ request, onMove, onKeep }: Props): JSX.E
     const failure = await onKeep()
     setSending(false)
     if (failure) toast.error(failure)
-    else toast.success('Horaire maintenu, le client est prévenu')
+    else toast.success('Horaire maintenu')
   }
 
   return (

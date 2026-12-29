@@ -78,6 +78,7 @@ export const EXCHANGES: Scenario[] = [
   { fn: 'notify-interview', label: 'horaire maintenu, demande fermée', persona: planner(), call: announce('kept'), want: 'fait', stores: 'Horaire maintenu' },
   { fn: 'request-interview-change', label: 'chef prévenu avec le message', persona: requester(), call: change('Plutôt jeudi matin'), want: 'fait', stores: 'Plutôt jeudi matin' },
   { fn: 'request-interview-change', label: 'auditeur de l’entretien prévenu', persona: requester(), call: change('x'), want: 'fait', stores: '"user_id":"meneur"' },
+  { fn: 'request-interview-change', label: 'auditeur sorti de l’équipe, pas prévenu', persona: { ...requester(), tables: { ...requester({ auditor_id: 'parti' }).tables, mission_members: null } }, call: change('x'), want: 'fait', hides: '"user_id":"parti"' },
   { fn: 'request-interview-change', label: 'inscrit dans la piste d’audit', persona: requester(), call: change('x'), want: 'fait', stores: '"action":"interview.change_requested"' },
   { fn: 'request-interview-change', label: 'sans message', persona: requester(), call: change('  '), want: 'invalide' },
   { fn: 'request-interview-change', label: 'message trop long', persona: requester(), call: change('a'.repeat(1001)), want: 'invalide' },

@@ -23,7 +23,8 @@ export function DocumentRow({ doc, canContribute, reusable, sending, busy, onSen
   const linkId = useId()
   const [problem, setProblem] = useState<string | null>(null)
   const [linking, setLinking] = useState(false)
-  const sent = doc.status === 'uploaded'
+  const [chosen, setChosen] = useState('')
+  const sent = doc.awaitedIds.length === 0
   const late = isPast(doc.dueDate)
   const file = doc.files[0]
 
@@ -34,11 +35,10 @@ export function DocumentRow({ doc, canContribute, reusable, sending, busy, onSen
     if (refusals.length > 0) { setProblem(refusals.join(' ')); return }
     if (files.length > 0) setProblem(await onSend(files))
   }
-  const link = async (id: string): Promise<void> => {
-    if (!id) return
-    const failure = await onLink(id)
+  const link = async (): Promise<void> => {
+    const failure = await onLink(chosen)
     setProblem(failure)
-    if (!failure) setLinking(false)
+    if (!failure) { setLinking(false); setChosen('') }
   }
 
   return (
@@ -69,10 +69,11 @@ export function DocumentRow({ doc, canContribute, reusable, sending, busy, onSen
         {linking && (
           <div className="pt-1">
             <label htmlFor={linkId} className="block text-[13px] font-semibold text-gray-900 mb-1">Fichier déjà au dossier</label>
-            <select id={linkId} defaultValue="" disabled={busy} onChange={(e) => void link(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-gray-400 bg-white text-[14px]">
+            <select id={linkId} value={chosen} disabled={busy} onChange={(e) => setChosen(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-gray-400 bg-white text-[14px]">
               <option value="">Choisir un fichier</option>
               {reusable.map((f) => <option key={f.id} value={f.id}>{f.file_name}, {dayLabel(f.created_at)}</option>)}
             </select>
+            <button type="button" onClick={() => void link()} disabled={busy || !chosen} className={`${PRIMARY} mt-2`}>Transmettre ce fichier</button>
           </div>
         )}
       </div>

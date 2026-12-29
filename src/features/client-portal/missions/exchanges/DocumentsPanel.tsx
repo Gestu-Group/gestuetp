@@ -3,12 +3,12 @@ import { useToast } from '../../../../hooks/useToast'
 import { dayLabel } from '../../../missions/evidenceStatus'
 import { DeclineDialog } from './DeclineDialog'
 import { DocumentRow } from './DocumentRow'
-import { ExchangeEmpty, ExchangeProblem } from './ExchangeProblem'
+import { ExchangeEmpty, ExchangeProblem, ExchangeStale } from './ExchangeProblem'
 import { FilesAssigner } from './FilesAssigner'
 import { UnavailableRow } from './UnavailableRow'
 import { useDeclineEvidence } from './useDeclineEvidence'
 import { useSendDocuments } from './useSendDocuments'
-import type { RequestedDocument } from './requestedDocuments'
+import { uniqueFiles, type RequestedDocument } from './requestedDocuments'
 import type { RequestedDocumentsApi } from './useRequestedDocuments'
 
 interface Props {
@@ -31,22 +31,22 @@ function Block({ title, text, children }: { title: string; text: string; childre
 
 export function DocumentsPanel({ missionId, data, canContribute }: Props): JSX.Element {
   const toast = useToast()
-  const { groups: { toProvide, sent, unavailable, loose }, files, loading, error, refetch } = data
+  const { groups: { toProvide, sent, unavailable, loose }, files, loaded, error, refetch } = data
   const { sendingTo, send, link } = useSendDocuments(missionId)
   const { declineDocument, cancelDeclaration, submitting } = useDeclineEvidence(refetch)
-  const [declining, setDeclining] = useState<RequestedDocument | null>(null)
+  const [declining, setDeclining] = useState<string | null>(null)
   const empty = toProvide.length + sent.length + unavailable.length === 0
   const busy = sendingTo !== null || submitting
 
-  if (error) {
+  if (error && !loaded) {
     return <ExchangeProblem title="Les demandes de documents ne se chargent pas" onRetry={refetch}
       text="Vos fichiers déjà déposés sont enregistrés. Il reste peut-être des documents à fournir." />
   }
-  if (loading && empty && loose.length === 0) return <p role="status" className="p-8 text-center text-[13.5px] text-gray-600">Chargement des demandes de documents</p>
+  if (!loaded) return <p role="status" className="p-8 text-center text-[13.5px] text-gray-600">Chargement des demandes de documents</p>
 
   const row = (doc: RequestedDocument): JSX.Element => (
     <DocumentRow key={doc.name} doc={doc} canContribute={canContribute} busy={busy} sending={sendingTo === doc.targetId}
-      reusable={files.filter((f) => !doc.files.some((x) => x.file_path === f.file_path))}
+      reusable={uniqueFiles(files).filter((f) => !doc.files.some((x) => x.file_path === f.file_path))}
       onSend={async (list) => {
         const failure = await send(list, doc.targetId)
         if (!failure) { toast.success(list.length > 1 ? `${list.length} fichiers envoyés` : `« ${list[0].name} » envoyé`); refetch() }
@@ -57,11 +57,12 @@ export function DocumentsPanel({ missionId, data, canContribute }: Props): JSX.E
         if (!failure) { toast.success(`Document transmis pour « ${doc.name} »`); refetch() }
         return failure
       }}
-      onDecline={() => setDeclining(doc)} />
+      onDecline={() => setDeclining(doc.name)} />
   )
 
   return (
     <div className="space-y-4">
+      {error && <ExchangeStale onRetry={refetch} />}
       {empty && <ExchangeEmpty title="Aucun document demandé pour le moment" text="Vous serez prévenu dès que l'équipe d'audit aura besoin d'un document." />}
       {!empty && toProvide.length === 0 && <ExchangeEmpty title="Vous avez répondu à toutes les demandes de documents" text="L'équipe d'audit les examine. Vous serez prévenu s'il lui manque quelque chose." />}
       {toProvide.length > 0 && (
@@ -95,10 +96,12 @@ export function DocumentsPanel({ missionId, data, canContribute }: Props): JSX.E
           ))}
         </Block>
       )}
-      {declining && (
-        <DeclineDialog name={declining.name} submitting={submitting} onClose={() => setDeclining(null)}
+      {declining !== null && (
+        <DeclineDialog name={declining} submitting={submitting} onClose={() => setDeclining(null)}
           onConfirm={async (reason, justification) => {
-            const result = await declineDocument({ evidenceRequestIds: declining.awaitedIds, reason, justification })
+            // Relu à chaque essai : une partie des demandes a pu passer au précédent.
+            const awaitedIds = toProvide.find((d) => d.name === declining)?.awaitedIds ?? []
+            const result: { ok: boolean; error?: string } = awaitedIds.length === 0 ? { ok: true } : await declineDocument({ evidenceRequestIds: awaitedIds, reason, justification })
             if (!result.ok) return result.error ?? "Votre explication n'a pas pu être envoyée."
             toast.success("L'équipe d'audit est prévenue")
             setDeclining(null)

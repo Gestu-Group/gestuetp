@@ -9,9 +9,11 @@ interface DeclineParams {
   justification: string
 }
 
+interface Outcome { ok: boolean; error?: string }
+
 interface DeclineResult {
-  declineDocument: (params: DeclineParams) => Promise<{ ok: boolean; error?: string }>
-  cancelDeclaration: (evidenceRequestIds: string[]) => Promise<{ ok: boolean; error?: string }>
+  declineDocument: (params: DeclineParams) => Promise<Outcome>
+  cancelDeclaration: (evidenceRequestIds: string[]) => Promise<Outcome>
   submitting: boolean
 }
 
