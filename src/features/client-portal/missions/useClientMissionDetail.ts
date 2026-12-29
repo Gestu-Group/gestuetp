@@ -1,9 +1,10 @@
 import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '../../../lib/supabase'
 import { hasClientReviewPhase, PHASE_LABELS } from '../../missions/mission-constants'
+import { readMissionContacts, type MissionContact } from '../missionContacts'
 import type { ClientMission } from '../useClientMissions'
 
-export interface ClientMissionDetail extends Pick<ClientMission, 'kind' | 'workflow_version' | 'workflow_disabled_steps'> {
+export interface ClientMissionDetail extends MissionContact, Pick<ClientMission, 'kind' | 'workflow_version' | 'workflow_disabled_steps'> {
   id: string
   name: string
   status: string
@@ -12,7 +13,6 @@ export interface ClientMissionDetail extends Pick<ClientMission, 'kind' | 'workf
   end_date: string | null
   framework_id: string | null
   framework_name: string | null
-  cabinet_name: string | null
   cabinet_id: string
   client_id: string | null
   client_name: string | null
@@ -75,9 +75,10 @@ export function useClientMissionDetail(missionId: string | undefined): UseClient
 
     const m = missions[0]
 
-    // Fetch framework, cabinet, client names
+    const contactOf = await readMissionContacts(signal)
+
+    // Fetch framework, client names
     let frameworkName: string | null = null
-    let cabinetName: string | null = null
     let clientName: string | null = null
 
     if (m.framework_id) {
@@ -85,13 +86,6 @@ export function useClientMissionDetail(missionId: string | undefined): UseClient
       if (fwRes.ok) {
         const fwData = await fwRes.json() as { name: string }[]
         frameworkName = fwData[0]?.name ?? null
-      }
-    }
-    if (m.cabinet_id) {
-      const cabRes = await fetch(`${baseUrl}/rest/v1/organizations?id=eq.${m.cabinet_id}&select=name`, { headers, signal })
-      if (cabRes.ok) {
-        const cabData = await cabRes.json() as { name: string }[]
-        cabinetName = cabData[0]?.name ?? null
       }
     }
     if (m.client_id) {
@@ -113,7 +107,7 @@ export function useClientMissionDetail(missionId: string | undefined): UseClient
       end_date: m.end_date as string | null,
       framework_id: (m.framework_id as string | null) ?? null,
       framework_name: frameworkName,
-      cabinet_name: cabinetName,
+      ...contactOf(m.id as string),
       cabinet_id: m.cabinet_id as string,
       client_id: (m.client_id as string | null) ?? null,
       client_name: clientName,

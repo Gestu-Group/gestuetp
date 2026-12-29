@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { ExternalLink, Info, X } from 'lucide-react'
 import { useBranding } from './useBranding'
-import { supabase } from '../../lib/supabase'
+import { useClientMissions } from '../client-portal/useClientMissions'
 
 /**
  * Bannière affichée sur le portail brandé (custom domain) quand l'utilisateur
@@ -19,55 +19,20 @@ const DISMISS_KEY = 'gestu:cross-cabinet-banner-dismissed'
 
 export function CrossCabinetBanner(): JSX.Element | null {
   const { branding, isCustomDomain } = useBranding()
-  const [otherCount, setOtherCount] = useState(0)
-  const [otherCabinets, setOtherCabinets] = useState<string[]>([])
+  // Hors marque blanche, les missions ne sont même pas lues.
+  return isCustomDomain && branding ? <OtherCabinets currentCabinetId={branding.cabinet_id} /> : null
+}
+
+function OtherCabinets({ currentCabinetId }: { currentCabinetId: string }): JSX.Element | null {
+  const { missions } = useClientMissions()
   const [dismissed, setDismissed] = useState<boolean>(() => {
     try { return sessionStorage.getItem(DISMISS_KEY) === '1' } catch { return false }
   })
+  const others = missions.filter((m) => m.cabinet_id !== currentCabinetId)
+  const otherCount = new Set(others.map((m) => m.cabinet_id)).size
+  const otherCabinets = [...new Set(others.map((m) => m.cabinet_name).filter((n): n is string => n !== null))].slice(0, 3)
 
-  const currentCabinetId = branding?.cabinet_id ?? null
-
-  useEffect(() => {
-    if (!isCustomDomain || !currentCabinetId) return
-    let cancelled = false
-
-    void (async () => {
-      const session = await supabase.auth.getSession()
-      const token = session.data.session?.access_token
-      if (!token) return
-      const baseUrl = import.meta.env.VITE_SUPABASE_URL
-      const apikey = import.meta.env.VITE_SUPABASE_ANON_KEY
-      const headers = { apikey, Authorization: `Bearer ${token}` }
-
-      const accessRes = await fetch(`${baseUrl}/rest/v1/client_mission_access?select=mission_id`, { headers })
-      if (!accessRes.ok) return
-      const access = await accessRes.json() as { mission_id: string }[]
-      if (access.length === 0) return
-
-      const ids = access.map((a) => a.mission_id).join(',')
-      const missionsRes = await fetch(`${baseUrl}/rest/v1/missions?select=cabinet_id,cabinet:organizations!missions_cabinet_id_fkey(name)&id=in.(${ids})`, { headers })
-      if (!missionsRes.ok) return
-      const rows = await missionsRes.json() as Array<{ cabinet_id: string; cabinet: { name: string } | null }>
-
-      const otherIds = new Set<string>()
-      const otherNames = new Set<string>()
-      for (const r of rows) {
-        if (r.cabinet_id !== currentCabinetId) {
-          otherIds.add(r.cabinet_id)
-          if (r.cabinet?.name) otherNames.add(r.cabinet.name)
-        }
-      }
-      if (cancelled) return
-      setOtherCount(otherIds.size)
-      setOtherCabinets([...otherNames].slice(0, 3))
-    })()
-
-    return () => { cancelled = true }
-  }, [isCustomDomain, currentCabinetId])
-
-  if (!isCustomDomain || !branding) return null
-  if (dismissed) return null
-  if (otherCount === 0) return null
+  if (dismissed || otherCount === 0) return null
 
   const handleDismiss = (): void => {
     try { sessionStorage.setItem(DISMISS_KEY, '1') } catch { /* ignore */ }
