@@ -172,7 +172,7 @@ export function generateExecutiveNarrative(data: AuditReportData): string[] {
     `${verdict.toneOpening} Au terme de l'évaluation des ${t.totalControls} contrôles du référentiel ${fw}, ${clientLabel(data)} obtient un score de conformité pondéré de ${t.conformityScore}%.`,
     `Sur les ${t.totalControls} contrôles évalués, ${t.conformes} ont été jugés strictement conformes, ${t.largement} largement conformes, ${t.partiels} partiellement conformes et ${t.nonConformes} non conformes. ${t.ncMajor} non-conformités majeures et ${t.ncMinor} non-conformités mineures ont été formellement caractérisées, complétées par ${t.observations} observations constituant des opportunités d'amélioration. Le détail individuel des non-conformités majeures est restitué en section 5 sous forme de fiches normalisées.`,
     `${strengthsClause ? strengthsClause + ' ' : ''}${majorClause}${minorClause ? ' ' + minorClause : ''} L'analyse détaillée par domaine, restituée en section 4, distingue les dispositifs maîtrisés de ceux nécessitant un renforcement.`,
-    `Au regard de l'ensemble des constats, l'opinion d'audit retenue est : « ${verdict.label} ». Cette opinion est argumentée en section 8 et intègre les constats, leur classification et l'engagement de l'organisation à mettre en œuvre les actions de remédiation. Une session de débrief avec la direction est proposée afin de présenter de vive voix les principaux enseignements et de sécuriser l'appropriation du plan d'action par les responsables désignés.`,
+    `Au regard de l'ensemble des constats, l'opinion d'audit retenue est : « ${verdict.label} ». Cette opinion est argumentée en section ${data.clientReserves?.length ? 9 : 8} et intègre les constats, leur classification et l'engagement de l'organisation à mettre en œuvre les actions de remédiation. Une session de débrief avec la direction est proposée afin de présenter de vive voix les principaux enseignements et de sécuriser l'appropriation du plan d'action par les responsables désignés.`,
   ]
 }
 
@@ -345,6 +345,19 @@ export function generateConclusionNarrative(data: AuditReportData): string[] {
     `Au regard de ces éléments, et après prise en compte de la position de la direction de ${data.client?.client_name ?? 'l\'organisation'} formulée en réunion de clôture, l'opinion d'audit retenue est : « ${v.label} ». Cette opinion est délivrée sous réserve de la mise en œuvre effective du plan d'action de remédiation dans les délais convenus, et sans préjudice de la possibilité, pour l'équipe d'audit, de procéder à des contrôles complémentaires en cas d'évolution significative du périmètre ou du dispositif.`,
     `Nous restons à la disposition de la direction et des instances de gouvernance de ${data.client?.client_name ?? 'l\'organisation'} pour présenter de vive voix les conclusions du présent rapport, en discuter les implications opérationnelles et accompagner, dans le cadre d'un mandat distinct, la mise en œuvre du plan d'action de remédiation. Le suivi des CAR est dès à présent ouvert sur la plateforme et nous procéderons à une revue d'avancement intermédiaire à 90 jours.`,
   ]
+}
+
+/** Présentation des réserves de l'entité auditée, à ne pas confondre avec celles de l'opinion d'audit. */
+export function reservesIntro(count: number): string {
+  return count > 1
+    ? `L'entité auditée a validé ${count} résultats avec réserve. Ses réserves sont reproduites telles qu'elles ont été formulées. Elles ne modifient ni le score ni l'opinion d'audit.`
+    : `L'entité auditée a validé un résultat avec réserve. Sa réserve est reproduite telle qu'elle a été formulée. Elle ne modifie ni le score ni l'opinion d'audit.`
+}
+
+export function reservesConclusion(count: number): string {
+  return count > 1
+    ? `L'entité auditée a maintenu ${count} réserves lors de la validation des résultats. Elles sont reproduites dans la section qui leur est consacrée et n'ont pas d'effet sur l'opinion d'audit.`
+    : `L'entité auditée a maintenu une réserve lors de la validation des résultats. Elle est reproduite dans la section qui lui est consacrée et n'a pas d'effet sur l'opinion d'audit.`
 }
 
 export function generateExecutiveLetterBody(data: AuditReportData): string[] {

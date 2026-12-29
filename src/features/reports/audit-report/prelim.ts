@@ -220,6 +220,7 @@ export function drawTOC(ctx: DocContext): void {
   // Items du sommaire avec leur anchorKey (résolu en numéro de page à la fin
   // via ctx.tocAnchors). On stocke aussi la position y pour pouvoir overwriter
   // le numéro précis dans finalizeTOC.
+  const hasReserves = (ctx.data.clientReserves ?? []).length > 0
   const items: { label: string; anchorKey: string }[] = [
     { label: 'Lettre au comité d’audit', anchorKey: 'letter' },
     { label: '01 — Contexte et mandat', anchorKey: '01' },
@@ -229,7 +230,9 @@ export function drawTOC(ctx: DocContext): void {
     { label: '05 — Fiches de non-conformités majeures', anchorKey: '05' },
     { label: '06 — Recommandations et matrice de priorisation', anchorKey: '06' },
     { label: '07 — Plan d’action de remédiation', anchorKey: '07' },
-    { label: '08 — Conclusion et opinion d’audit', anchorKey: '08' },
+    ...(hasReserves
+      ? [{ label: '08 — Réserves exprimées par l’entité auditée', anchorKey: '08' }, { label: '09 — Conclusion et opinion d’audit', anchorKey: '09' }]
+      : [{ label: '08 — Conclusion et opinion d’audit', anchorKey: '08' }]),
     { label: 'Annexe A — Glossaire', anchorKey: 'A' },
     { label: 'Annexe B — Preuves examinées', anchorKey: 'B' },
     { label: 'Annexe C — Références normatives', anchorKey: 'C' },

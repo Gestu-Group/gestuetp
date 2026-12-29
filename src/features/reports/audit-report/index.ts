@@ -14,8 +14,9 @@ import { drawCoverPage, drawExecutiveLetter, drawTOC, finalizeTOC } from './prel
 import {
   drawSection01Context, drawSection02Methodology, drawSection03ExecutiveSummary,
   drawSection04DomainDetails, drawSection05NCFactSheets, drawSection06Recommendations,
-  drawSection07ActionPlan, drawSection08Conclusion,
+  drawSection07ActionPlan, drawConclusion,
 } from './sections'
+import { drawSection08ClientReserves } from './client-reserves'
 import {
   drawAnnexAGlossary, drawAnnexBEvidence, drawAnnexCReferences, drawAnnexDDistribution,
 } from './annexes'
@@ -58,7 +59,8 @@ export async function buildAuditReportPdfBlob(data: AuditReportData): Promise<{ 
   drawSection05NCFactSheets(ctx)
   drawSection06Recommendations(ctx)
   drawSection07ActionPlan(ctx)
-  drawSection08Conclusion(ctx, clientLogo)
+  drawSection08ClientReserves(ctx)
+  drawConclusion(ctx, clientLogo)
   drawAnnexAGlossary(ctx)
   drawAnnexBEvidence(ctx)
   drawAnnexCReferences(ctx)
