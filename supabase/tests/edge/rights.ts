@@ -79,6 +79,7 @@ export const RULES: Record<string, Rule> = {
   'feasibility-callback': pub('retour de GitHub Actions, protégé par un secret'),
   'request-password-reset': pub('mot de passe oublié : la réponse ne dit pas si le compte existe'),
   'resolve-tenant-by-hostname': pub('marque affichée avant la connexion'),
+  'check-setup-token': pub('validité d\'un lien, sans le consommer ; réponse identique pour un jeton inconnu'),
   'set-password-with-token': pub('premier mot de passe, protégé par un jeton à usage unique'),
   'fx-rate': pub('taux de change, aucune donnée de client'),
 

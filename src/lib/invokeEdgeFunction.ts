@@ -12,6 +12,10 @@ import { supabase } from './supabase'
 export interface EdgeResult<T = Record<string, unknown>> {
   ok: boolean
   error?: string
+  /** Critères de mot de passe non respectés, déjà cités dans `error`. */
+  rules?: string[]
+  /** Code HTTP du refus ; absent si le serveur n'a pas répondu. */
+  status?: number
   data?: T
 }
 
@@ -25,18 +29,20 @@ export async function invokeEdgeFunction<T = Record<string, unknown>>(
     const { data, error } = await supabase.functions.invoke(functionName, { body })
     if (error) {
       let msg = error.message
+      let rules: string[] | undefined
       const ctx = (error as FunctionsErrorWithContext).context
       if (ctx && typeof ctx.json === 'function') {
         try {
           const responseBody = await ctx.json() as { error?: string; rules?: string[] } | null
           if (responseBody?.error) msg = String(responseBody.error)
           // Règles de mot de passe non respectées : les nommer, sinon le refus est incompréhensible.
+          rules = responseBody?.rules
           if (responseBody?.rules?.length) msg += ` : ${responseBody.rules.join(', ')}`
         } catch {
           // body non-JSON ou déjà consommé - on garde le message générique
         }
       }
-      return { ok: false, error: msg }
+      return { ok: false, error: msg, rules, status: ctx?.status }
     }
     const res = data as ({ error?: string } & T) | null
     if (res?.error) return { ok: false, error: String(res.error) }
