@@ -1,6 +1,7 @@
 import { LoadingSpinner } from '../../../../components/ui/LoadingSpinner'
 import { laterTask, missionTasks, sortTasks, type TaskMission } from '../../home/clientTasks'
 import { LaterSection } from '../../home/LaterSection'
+import { MissionContactCard } from '../../home/MissionContactCard'
 import { missionSteps } from '../../home/missionSteps'
 import { MissionStepsCard } from '../../home/MissionStepsCard'
 import { NextInterviewCard } from '../../home/NextInterviewCard'
@@ -53,7 +54,10 @@ export function ClientMissionDashboardTab({ mission, permission, exchanges, plan
         <LaterSection tasks={later ? [later] : []} showContext={false} />
         <MissionStepsCard steps={missionSteps(mission)} endDate={mission.end_date} closed={mission.status === 'closure'} />
       </div>
-      <NextInterviewCard interview={next} missionId={mission.id} failed={interviews.error} />
+      <div className="min-w-0 space-y-6">
+        <NextInterviewCard interview={next} missionId={mission.id} failed={interviews.error} />
+        <MissionContactCard contact={mission} />
+      </div>
     </div>
   )
 }

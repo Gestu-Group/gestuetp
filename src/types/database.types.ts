@@ -2290,6 +2290,10 @@ export interface Database {
           reserve: string | null
         }[]
       }
+      client_mission_contacts: {
+        Args: Record<PropertyKey, never>
+        Returns: { mission_id: string; provider_name: string; lead_name: string | null }[]
+      }
       client_pending_results: {
         Args: Record<PropertyKey, never>
         Returns: { mission_id: string; pending: number }[]

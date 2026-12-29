@@ -1,14 +1,14 @@
 import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '../../lib/supabase'
+import { readMissionContacts, type MissionContact } from './missionContacts'
 
-export interface ClientMission {
+export interface ClientMission extends MissionContact {
   id: string
   name: string
   status: string
   start_date: string | null
   end_date: string | null
   framework_name: string | null
-  cabinet_name: string | null
   cabinet_id: string
   client_id: string | null
   permission: string
@@ -95,16 +95,8 @@ export function useClientMissions(cabinetFilter?: string): UseClientMissionsRetu
       }
     }
 
-    // 4. Fetch cabinet names
-    const cabIds = [...new Set(missionsData.map((m) => m.cabinet_id as string))]
-    let cabMap: Record<string, string> = {}
-    if (cabIds.length > 0) {
-      const cabRes = await fetch(`${baseUrl}/rest/v1/organizations?id=in.(${cabIds.join(',')})&select=id,name`, { headers, signal })
-      if (cabRes.ok) {
-        const cabData = await cabRes.json() as { id: string; name: string }[]
-        cabMap = Object.fromEntries(cabData.map((c) => [c.id, c.name]))
-      }
-    }
+    // 4. Qui conduit chaque mission
+    const contactOf = await readMissionContacts(signal)
 
     const mapped: ClientMission[] = missionsData.map((m) => {
       const access = accessList.find((a) => a.mission_id === m.id)
@@ -115,7 +107,7 @@ export function useClientMissions(cabinetFilter?: string): UseClientMissionsRetu
         start_date: m.start_date as string | null,
         end_date: m.end_date as string | null,
         framework_name: fwMap[m.framework_id as string] ?? null,
-        cabinet_name: cabMap[m.cabinet_id as string] ?? null,
+        ...contactOf(m.id as string),
         cabinet_id: m.cabinet_id as string,
         client_id: (m.client_id as string | null) ?? null,
         permission: access?.permission ?? 'viewer',
