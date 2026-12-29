@@ -35,6 +35,7 @@ export function QuestionForm({ question, position, answer, readOnly, draft, onDr
   const single = !multiple && options.length > 0
   const before = answer?.value ?? null
   const [{ value, unknown }, setEntry] = useState<Draft>(draft ?? { value: before, unknown: answer !== undefined && !isAnswered(answer) })
+  const [restored] = useState(draft !== undefined)
   const update = (entry: Draft): void => { setEntry(entry); onDraft(entry) }
   const [saving, setSaving] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
@@ -96,7 +97,7 @@ export function QuestionForm({ question, position, answer, readOnly, draft, onDr
           </label>
         </fieldset>
       )}
-      {draft && editable && <p className="text-[13px] text-gray-600">Cette saisie n&apos;était pas encore enregistrée.</p>}
+      {restored && editable && <p className="text-[13px] text-gray-600">Cette saisie n&apos;était pas encore enregistrée.</p>}
       {problem && <p role="alert" className="text-[13px] font-semibold text-[#A93226]">{problem}</p>}
       <div className="flex flex-wrap gap-2 justify-between">
         <button type="button" onClick={onPrevious} disabled={!hasPrevious || saving} className={SECONDARY}>Précédente</button>

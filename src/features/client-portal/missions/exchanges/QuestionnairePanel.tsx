@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { dayLabel, isPast } from '../../../missions/evidenceStatus'
 import { AnswersReview } from './AnswersReview'
 import { ExchangeEmpty, ExchangeProblem } from './ExchangeProblem'
@@ -20,7 +20,8 @@ export function QuestionnairePanel({ data, canContribute, open }: Props): JSX.El
   /** Question ouverte, ou celle qui suit (« after ») ; null : relecture ; undefined : la première sans réponse. */
   const [current, setCurrent] = useState<{ code?: string; after?: string } | null | undefined>(undefined)
 
-  const drafts = useRef(new Map<string, Draft>())
+  const [drafts, setDrafts] = useState<Record<string, Draft | undefined>>({})
+  const keepDraft = (code: string, draft?: Draft): void => setDrafts((prev) => ({ ...prev, [code]: draft }))
 
   if (error) {
     return <ExchangeProblem title="Le questionnaire ne se charge pas" text="Vos réponses déjà données sont enregistrées. Des questions attendent peut-être votre réponse." onRetry={refetch} />
@@ -60,10 +61,10 @@ export function QuestionnairePanel({ data, canContribute, open }: Props): JSX.El
       {question ? (
         <QuestionForm key={question.code} question={question} answer={answers.get(question.code)} readOnly={readOnly}
           position={`Question ${index + 1} sur ${questions.length}`} hasPrevious={index > 0} takeFocus={current !== undefined}
-          draft={drafts.current.get(question.code)} onDraft={(draft) => drafts.current.set(question.code, draft)}
+          draft={drafts[question.code]} onDraft={(draft) => keepDraft(question.code, draft)}
           onSave={async (value) => {
             const ok = await save(question.code, value)
-            if (ok) drafts.current.delete(question.code)
+            if (ok) keepDraft(question.code)
             return ok
           }}
           onPrevious={() => go(questions[index - 1]?.code ?? null)}
