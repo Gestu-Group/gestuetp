@@ -6,7 +6,8 @@
  * Logique de résolution :
  *   1. Si le flag white_label_branding est OFF pour le cabinet → marque Gëstu
  *   2. Sinon, si organization_branding existe → branding cabinet (logos, couleurs, signature)
- *   3. Tous les champs sont nullable : on tombe toujours en fallback Gëstu propre
+ *   3. Flag ON mais aucune marque configurée → marque Gëstu
+ *   4. Tous les champs sont nullable : on tombe toujours en fallback Gëstu propre
  *
  * Sécurité : tous les champs sont échappés par renderEmail() avant
  * inclusion dans le HTML email - la table organization_branding peut contenir
@@ -68,7 +69,8 @@ export async function loadCabinetEmailBranding(
   ])
 
   const o2 = org as { id: string; name: string } | null
-  if (!o2) return null
+  // Sans marque configurée, un en-tête au seul nom de l'organisation n'apporte rien : marque Gëstu.
+  if (!o2 || !branding) return null
 
   const b = branding as {
     logo_light_url: string | null
@@ -76,27 +78,29 @@ export async function loadCabinetEmailBranding(
     support_email: string | null
     email_from_name: string | null
     footer_text: string | null
-  } | null
+  }
 
   return {
     cabinetName: o2.name,
-    logoLightUrl: b?.logo_light_url ?? null,
-    primaryColor: b?.primary_color ?? DEFAULT_PRIMARY,
-    supportEmail: b?.support_email ?? null,
-    emailFromName: b?.email_from_name ?? null,
-    footerText: b?.footer_text ?? null,
+    logoLightUrl: b.logo_light_url ?? null,
+    primaryColor: b.primary_color ?? DEFAULT_PRIMARY,
+    supportEmail: b.support_email ?? null,
+    emailFromName: b.email_from_name ?? null,
+    footerText: b.footer_text ?? null,
   }
 }
 
 /**
  * Calcule le from-name à utiliser dans l'enveloppe Resend.
  *  - Si branding.emailFromName défini → "Audit&Co Sénégal via Gëstu <noreply@gestugroup.com>"
- *  - Sinon → défaut Resend (marque plateforme via platformBrand())
+ *  - Marque sans nom d'expéditeur → « Nom du cabinet via Gëstu », comme l'en-tête du message
+ *  - Pas de marque → défaut Resend (marque plateforme via platformBrand())
  */
 export function buildEmailFrom(branding: CabinetEmailBranding | null): string | undefined {
-  if (!branding?.emailFromName) return undefined
+  if (!branding) return undefined
   const sender = Deno.env.get('RESEND_FROM_EMAIL_ADDRESS') ?? 'noreply@gestugroup.com'
   // Quote le display name si caractères spéciaux
-  const safeName = branding.emailFromName.replace(/"/g, '\\"')
+  const name = branding.emailFromName?.trim() || `${branding.cabinetName} via Gëstu`
+  const safeName = name.replace(/[\r\n]+/g, ' ').replace(/[\\"]/g, '\\$&')
   return `"${safeName}" <${sender}>`
 }

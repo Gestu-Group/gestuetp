@@ -70,8 +70,9 @@ export function isWhiteLabel(branding?: CabinetEmailBranding | null): branding i
 
 function header(l: Look): string {
   if (l.logoUrl) return `<img src="${escapeHtml(l.logoUrl)}" alt="${escapeHtml(l.name)}" height="40" style="display:block;height:40px;max-width:220px;width:auto;font-size:18px;font-weight:700;color:${INK};">`
+  // Un nom de cabinet peut être long : il reste en retrait du titre.
+  if (l.branded) return `<span style="font-size:16px;line-height:24px;font-weight:600;color:#374151;">${escapeHtml(l.name)}</span>`
   const name = `<span style="font-size:20px;line-height:28px;font-weight:700;color:${INK};">${escapeHtml(l.name)}</span>`
-  if (l.branded) return name
   return `<table ${TABLE}><tr><td style="padding-right:10px;"><img src="${LOGO_URL}" alt="" width="36" height="36" style="display:block;"></td><td>${name}</td></tr></table>`
 }
 
