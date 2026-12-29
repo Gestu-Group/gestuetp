@@ -9,8 +9,10 @@ import type { TotpCheck } from './totp'
 // l'édition régulateur est brandée Gëstu Regul (résolue par hostname/env pré-auth).
 const MFA_ISSUER = mfaIssuer(preAuthEdition(), window.location.hostname)
 
+export const INVALID_CODE = 'Code invalide ou expiré.'
+
 const CHECK_ERRORS: Record<Exclude<TotpCheck, 'valid'>, string> = {
-  invalid: 'Code invalide ou expiré.',
+  invalid: INVALID_CODE,
   unavailable: 'Vérification indisponible. Réessayez dans un instant.',
 }
 
@@ -78,7 +80,7 @@ export function useMfa(): UseMfa {
         return false
       }
       const { error: e2 } = await supabase.auth.mfa.verify({ factorId, challengeId: ch.id, code })
-      if (e2) { setError('Code invalide ou expiré.'); return false }
+      if (e2) { setError(INVALID_CODE); return false }
       return true
     } catch (e) {
       console.error('MFA verify:', e instanceof Error ? e.message : String(e))

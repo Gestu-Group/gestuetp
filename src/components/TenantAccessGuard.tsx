@@ -24,6 +24,8 @@ export function TenantAccessGuard({ children }: { children: ReactNode }): JSX.El
     if (loading || brandingLoading) return
     // Domaine neutre (pas de branding) ou pas authentifié → aucune restriction.
     if (!session || !profile || !branding) return
+    // Compte désactivé : AccountStatusGate l'explique, au lieu d'annoncer un mauvais portail.
+    if (profile.is_active === false) return
 
     const key = `${profile.id}:${branding.cabinet_id}`
     if (checkedKey.current === key) return
