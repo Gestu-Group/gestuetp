@@ -7,6 +7,8 @@ import { ClientActionPlanTab } from './tabs/ClientActionPlanTab'
 import { ClientReportsTab } from './tabs/ClientReportsTab'
 import { LoadingSpinner } from '../../../components/ui/LoadingSpinner'
 import { ErrorAlert } from '../../../components/ui/ErrorAlert'
+import { useAuth } from '../../../hooks/useAuth'
+import { useClientExchanges } from './exchanges/useClientExchanges'
 import { needsClient } from './plan/clientPlan'
 import { useClientPlan } from './plan/useClientPlan'
 import { useClientResults } from './results/useClientResults'
@@ -15,12 +17,19 @@ import type { ClientTabKey } from '../client-constants'
 
 export function ClientMissionDetailPage(): JSX.Element {
   const { id } = useParams<{ id: string }>()
+  // Une notification peut mener à une autre mission sans quitter la page : on repart de zéro.
+  return <MissionDetail key={id} id={id} />
+}
+
+function MissionDetail({ id }: { id: string | undefined }): JSX.Element {
   const navigate = useNavigate()
-  const { mission, permission, loading, error, refetch } = useClientMissionDetail(id)
+  const { mission, permission, loading, error } = useClientMissionDetail(id)
   const [params, setParams] = useSearchParams()
   const activeTab: ClientTabKey = CLIENT_TABS.find((t) => CLIENT_TAB_SLUGS[t.key] === params.get('onglet'))?.key ?? 'dashboard'
   const setActiveTab = (tab: ClientTabKey): void => setParams({ onglet: CLIENT_TAB_SLUGS[tab] })
   // Une seule lecture pour chaque onglet et son compteur.
+  const { profile } = useAuth()
+  const exchanges = useClientExchanges(mission?.id, mission?.status, profile?.id ?? null)
   const plan = useClientPlan(mission?.id, mission?.client_id)
   const results = useClientResults(mission?.id, mission?.framework_id, mission?.status === 'client_review' || mission?.status === 'closure')
 
@@ -34,7 +43,7 @@ export function ClientMissionDetailPage(): JSX.Element {
   const toValidate = mission.asks_decision ? results.results.filter((r) => r.state === 'to_validate').length : 0
 
   const waiting: Partial<Record<ClientTabKey, number>> = {
-    results: toValidate, action_plan: plan.cars.filter(needsClient).length,
+    exchanges: exchanges.toDo, results: toValidate, action_plan: plan.cars.filter(needsClient).length,
   }
 
   return (
@@ -71,7 +80,7 @@ export function ClientMissionDetailPage(): JSX.Element {
                 : 'bg-white text-gray-600 border-gray-300 hover:border-forest-300'
             }`}
           >
-            {tab.label}{waiting[tab.key] ? ` (${waiting[tab.key]})` : ''}
+            {tab.label}{tab.key === 'exchanges' && exchanges.failed ? ' (à vérifier)' : waiting[tab.key] ? ` (${waiting[tab.key]})` : ''}
           </button>
         ))}
       </div>
@@ -80,9 +89,7 @@ export function ClientMissionDetailPage(): JSX.Element {
       {activeTab === 'dashboard' && (
         <ClientMissionDashboardTab mission={mission} onTabChange={(t) => setActiveTab(t as ClientTabKey)} />
       )}
-      {activeTab === 'exchanges' && (
-        <ClientExchangesTab mission={mission} canContribute={canContribute} onRefetch={refetch} />
-      )}
+      <ClientExchangesTab active={activeTab === 'exchanges'} mission={mission} data={exchanges} canContribute={canContribute} />
       {activeTab === 'results' && (
         <ClientResultsTab mission={mission} data={results} canContribute={canContribute} canApprove={canApprove} />
       )}

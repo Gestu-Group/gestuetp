@@ -42,11 +42,13 @@ interface MissionPlanningTabProps {
   members: MissionMemberRow[]
   assignments: ControlAssignmentRow[]
   onRefetch: () => void
+  /** Arrivée depuis une notification d'entretien. */
+  openInterviews?: boolean
 }
 
 type PlanTab = 'programme' | 'entretiens' | 'acteurs'
 
-export function MissionPlanningTab({ mission, domains, members, assignments, onRefetch }: MissionPlanningTabProps) {
+export function MissionPlanningTab({ mission, domains, members, assignments, onRefetch, openInterviews = false }: MissionPlanningTabProps) {
   const { plannings, interviews, contacts, loading, error, refetch: refetchPlanning } = usePlanningData(mission.id)
   const { upsertPlanning, batchUpsert, saving: planSaving } = useSavePlanning(refetchPlanning)
   const { assignControls, assigning } = useAssignControls(onRefetch)
@@ -54,7 +56,7 @@ export function MissionPlanningTab({ mission, domains, members, assignments, onR
   const { createInterview, createInterviews, updateInterview, deleteInterview, saving: interviewSaving, error: interviewError } = useInterviews(refetchPlanning)
   const { syncTopics, syncActors } = useInterviewRelations()
   const { topics: auditTopics } = useAuditTopics(mission.framework_id, mission.id)
-  const [activeTab, setActiveTab] = useState<PlanTab>('programme')
+  const [activeTab, setActiveTab] = useState<PlanTab>(openInterviews ? 'entretiens' : 'programme')
   // Sous-étape Entretiens désélectionnable via le template (RFC 0009).
   const showInterviews = isStepEnabled(mission, 'planning.interviews')
   useEffect(() => { if (!showInterviews && activeTab === 'entretiens') setActiveTab('programme') }, [showInterviews, activeTab])
@@ -348,7 +350,7 @@ export function MissionPlanningTab({ mission, domains, members, assignments, onR
           />
         )}
         {showInterviews && activeTab === 'entretiens' && (
-          <InterviewsPanel interviews={interviews} contacts={contacts} topics={auditTopics}
+          <InterviewsPanel missionId={mission.id} interviews={interviews} contacts={contacts} topics={auditTopics}
             onAdd={() => setShowInterviewModal(true)}
             onEdit={(iv) => setEditingInterview(iv)}
             onStatusChange={(id, status) => updateInterview(id, { status }, STATUS_NOTICE[status])}

@@ -7,11 +7,11 @@ import { requireMissionTeam } from '../_shared/mission-team.ts'
 
 const KINDS = {
   scheduled: 'interview_scheduled', updated: 'interview_updated', postponed: 'interview_postponed',
-  cancelled: 'interview_cancelled', deleted: 'interview_cancelled',
+  cancelled: 'interview_cancelled', deleted: 'interview_cancelled', kept: 'interview_kept',
 } as const
 
 /** Un avis doit correspondre à ce qui est enregistré : pas d'annulation annoncée pour un entretien maintenu. */
-const EXPECTED: Record<string, string> = { scheduled: 'scheduled', updated: 'scheduled', postponed: 'rescheduled', cancelled: 'cancelled' }
+const EXPECTED: Record<string, string> = { scheduled: 'scheduled', updated: 'scheduled', postponed: 'rescheduled', cancelled: 'cancelled', kept: 'scheduled' }
 
 const MAX_AT_ONCE = 200
 const readIds = (v: unknown): string[] | null =>
@@ -22,6 +22,7 @@ const isEvent = (v: unknown): v is keyof typeof KINDS => typeof v === 'string' &
 /**
  * Prévient le client d'un entretien prévu, modifié, reporté ou annulé : { interview_id, event }.
  * Plusieurs entretiens prévus d'un coup : { interview_ids, event: 'scheduled' }, un seul message.
+ * « kept » répond à une demande d'autre horaire : l'entretien reste où il est.
  * L'écran enregistre lui-même l'entretien. Seule la suppression se fait ici, pour que l'avis parte avec elle.
  */
 Deno.serve(async (req) => {
@@ -58,6 +59,13 @@ Deno.serve(async (req) => {
     if (event === 'deleted') {
       const { error: deleteError } = await admin.from('interview_schedules').delete().eq('id', interview.id)
       if (deleteError) { console.error('notify-interview suppression:', deleteError.message); return refuse("L'entretien n'a pas pu être supprimé.", 500) }
+    }
+
+    if (event === 'kept') {
+      const { data: closed, error: closeError } = await admin.from('interview_reschedule_requests')
+        .update({ handled_at: new Date().toISOString() }).eq('interview_id', interview.id).is('handled_at', null).select('id')
+      if (closeError) { console.error('notify-interview demande:', closeError.message); return refuse("Votre réponse n'a pas pu être enregistrée.", 500) }
+      if ((closed ?? []).length === 0) return refuse('Cette demande a déjà été traitée. Rechargez la page.', 409)
     }
 
     // Rien à annoncer pour un entretien passé, terminé, ou déjà annulé quand on le supprime.
