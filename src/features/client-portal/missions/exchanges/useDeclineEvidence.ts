@@ -1,7 +1,7 @@
 import { useState, useCallback } from 'react'
-import { supabase } from '../../../lib/supabase'
-import { readInvokeError } from '../../../lib/edgeError'
-import type { EvidenceDeclineReason } from '../../../types/database.types'
+import { supabase } from '../../../../lib/supabase'
+import { readInvokeError } from '../../../../lib/edgeError'
+import type { EvidenceDeclineReason } from '../../../../types/database.types'
 
 interface DeclineParams {
   evidenceRequestIds: string[]

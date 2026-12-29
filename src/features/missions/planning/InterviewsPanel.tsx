@@ -1,10 +1,14 @@
-import { useMemo } from 'react'
+import { Fragment, useMemo } from 'react'
 import { InterviewCard } from './InterviewCard'
+import { RescheduleRequestNote } from './RescheduleRequestNote'
+import { useRescheduleRequests } from './useRescheduleRequests'
+import { ErrorAlert } from '../../../components/ui/ErrorAlert'
 import { EmptyState } from '../../../components/ui/EmptyState'
 import type { ClientContact, InterviewStatus } from '../../../types/database.types'
 import type { InterviewWithRelations } from './usePlanningData'
 
 interface InterviewsPanelProps {
+  missionId: string
   interviews: InterviewWithRelations[]
   contacts: ClientContact[]
   onAdd: () => void
@@ -14,7 +18,8 @@ interface InterviewsPanelProps {
   saving: boolean
 }
 
-export function InterviewsPanel({ interviews, contacts, onAdd, onEdit, onStatusChange, onDelete, saving }: InterviewsPanelProps) {
+export function InterviewsPanel({ missionId, interviews, contacts, onAdd, onEdit, onStatusChange, onDelete, saving }: InterviewsPanelProps) {
+  const { requests, error: requestsError, keep } = useRescheduleRequests(missionId, interviews)
   const contactMap = useMemo(() => new Map(contacts.map((c) => [c.id, c])), [contacts])
 
   const weeks = useMemo(() => {
@@ -40,6 +45,7 @@ export function InterviewsPanel({ interviews, contacts, onAdd, onEdit, onStatusC
       </div>
 
       <div className="flex-1 overflow-y-auto px-4 py-3">
+        {requestsError && <div className="mb-3"><ErrorAlert message="Les demandes d'un autre horaire ne se chargent pas. Rechargez la page." /></div>}
         {interviews.length === 0 ? (
           <EmptyState
             title="Aucun entretien planifi&eacute;"
@@ -60,11 +66,17 @@ export function InterviewsPanel({ interviews, contacts, onAdd, onEdit, onStatusC
             return (
               <div key={weekKey} className="mb-5">
                 <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500 mb-2 pb-1.5 border-b border-gray-200">{label}</p>
-                {weekInterviews.map((iv) => (
-                  <InterviewCard key={iv.id} interview={iv}
-                    actors={iv.actor_ids.map((aid) => contactMap.get(aid)).filter((a): a is ClientContact => Boolean(a))}
-                    onEdit={onEdit} onStatusChange={onStatusChange} onDelete={onDelete} saving={saving} />
-                ))}
+                {weekInterviews.map((iv) => {
+                  const request = requests.get(iv.id)
+                  return (
+                    <Fragment key={iv.id}>
+                      <InterviewCard interview={iv}
+                        actors={iv.actor_ids.map((aid) => contactMap.get(aid)).filter((a): a is ClientContact => Boolean(a))}
+                        onEdit={onEdit} onStatusChange={onStatusChange} onDelete={onDelete} saving={saving} />
+                      {request && <RescheduleRequestNote request={request} onMove={() => onEdit(iv)} onKeep={() => keep(iv.id)} />}
+                    </Fragment>
+                  )
+                })}
               </div>
             )
           })

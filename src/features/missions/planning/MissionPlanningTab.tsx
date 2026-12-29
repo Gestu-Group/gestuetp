@@ -40,18 +40,20 @@ interface MissionPlanningTabProps {
   onRefetch: () => void
   /** Naviguer vers une autre phase de la mission (ex. Cadrage pour les acteurs). */
   onGoToPhase?: (tab: string) => void
+  /** Arrivée depuis une notification d'entretien. */
+  openInterviews?: boolean
 }
 
 type PlanTab = 'programme' | 'entretiens'
 
-export function MissionPlanningTab({ mission, domains, members, assignments, onRefetch, onGoToPhase }: MissionPlanningTabProps) {
+export function MissionPlanningTab({ mission, domains, members, assignments, onRefetch, onGoToPhase, openInterviews = false }: MissionPlanningTabProps) {
   const { interviews, contacts, loading, error, refetch: refetchPlanning } = usePlanningData(mission.id)
   const { batchUpsert, saving: planSaving } = useSavePlanning(refetchPlanning)
   const { assignControls, assigning } = useAssignControls(onRefetch)
   const bulkSaving = planSaving || assigning
   const { createInterview, updateInterview, deleteInterview, saving: interviewSaving, error: interviewError } = useInterviews(refetchPlanning)
   const { syncActors } = useInterviewRelations()
-  const [activeTab, setActiveTab] = useState<PlanTab>('programme')
+  const [activeTab, setActiveTab] = useState<PlanTab>(openInterviews ? 'entretiens' : 'programme')
   // Sous-étape Entretiens désélectionnable via le template (RFC 0009).
   const showInterviews = isStepEnabled(mission, 'planning.interviews')
   useEffect(() => { if (!showInterviews && activeTab === 'entretiens') setActiveTab('programme') }, [showInterviews, activeTab])
@@ -314,7 +316,7 @@ export function MissionPlanningTab({ mission, domains, members, assignments, onR
           />
         )}
         {showInterviews && activeTab === 'entretiens' && (
-          <InterviewsPanel interviews={interviews} contacts={contacts}
+          <InterviewsPanel missionId={mission.id} interviews={interviews} contacts={contacts}
             onAdd={() => setShowInterviewModal(true)}
             onEdit={(iv) => setEditingInterview(iv)}
             onStatusChange={(id, status) => updateInterview(id, { status }, STATUS_NOTICE[status])}

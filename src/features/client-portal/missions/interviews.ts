@@ -10,6 +10,8 @@ export interface ClientInterview {
   status: 'scheduled' | 'completed' | 'cancelled' | 'rescheduled'
   auditor_name: string | null
   topics: string[]
+  /** Demande d'un autre horaire en attente de réponse. */
+  reschedule_requested_at: string | null
 }
 
 /** Lecture unique des entretiens du portail : la base ne rend que ce qui concerne le client. */
@@ -23,6 +25,10 @@ const today = (): string => {
   const d = new Date()
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
+
+/** Encore devant nous : prévu, ou reporté dont la nouvelle date est attendue. */
+export const isAhead = (i: ClientInterview): boolean =>
+  i.status === 'rescheduled' || (i.status === 'scheduled' && i.scheduled_date >= today())
 
 /** Entretiens à venir auxquels le client est attendu. */
 export const upcomingInterviews = (list: ClientInterview[]): ClientInterview[] =>

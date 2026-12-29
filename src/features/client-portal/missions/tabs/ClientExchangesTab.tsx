@@ -1,110 +1,48 @@
-import { ClipboardList } from 'lucide-react'
-import { useAuth } from '../../../../hooks/useAuth'
-import { useMissionQuestionnaire } from '../../../missions/useMissionQuestionnaire'
-import { useMissionDocuments } from '../../../missions/useMissionDocuments'
-import { useClientExpectedDocuments } from '../../smart-interview/useClientExpectedDocuments'
-import { DeclineEvidenceModal } from '../../smart-interview/DeclineEvidenceModal'
-import { SmartInterviewContainer } from '../../smart-interview/SmartInterviewContainer'
+import { useSearchParams } from 'react-router-dom'
 import { canAnswerQuestionnaire } from '../../../missions/evidenceStatus'
-import { PROOF_ACCEPT } from '../plan/actionProof'
-import { useClientEvidenceUpload } from './useClientEvidenceUpload'
-import { useEvidenceDeclineFlow } from './useEvidenceDeclineFlow'
-import { DocumentsSection } from './DocumentsSection'
-import { InterviewsSection } from './InterviewsSection'
+import { ClientInterviewsPanel } from '../exchanges/ClientInterviewsPanel'
+import { DocumentsPanel } from '../exchanges/DocumentsPanel'
+import { EXCHANGE_SECTIONS, parseSection, type ExchangeSection } from '../exchanges/exchangeSections'
+import { QuestionnairePanel } from '../exchanges/QuestionnairePanel'
+import type { ClientExchangesApi } from '../exchanges/useClientExchanges'
 import type { ClientMissionDetail } from '../useClientMissionDetail'
 
 interface Props {
   mission: ClientMissionDetail
+  data: ClientExchangesApi
   canContribute: boolean
-  onRefetch: () => void
 }
 
-/**
- * Pré-remplissage IA masqué : la fonction serveur est réservée à l'équipe de mission, donc toujours
- * refusée à un contact client. À rouvrir avec un contrôle des documents que l'IA peut citer.
- */
-const PREFILL_ENABLED = false
-
-export function ClientExchangesTab({ mission, canContribute }: Props): JSX.Element {
-  const { profile } = useAuth()
-
-  const { instance, questions, responses, loading: qLoading } = useMissionQuestionnaire(mission.id)
-  const { documents, refetch: refetchDocs } = useMissionDocuments(mission.id)
-  const {
-    expectedDocs, pendingCount, uploadedCount, declinedCount, coveredControls, totalControls,
-    loading: edLoading, error: edError, refetch: refetchExpected,
-  } = useClientExpectedDocuments(mission.id)
-
-  const upload = useClientEvidenceUpload({ missionId: mission.id, documents, refetchDocs, refetchExpected })
-  const decline = useEvidenceDeclineFlow(refetchExpected)
-
-  const answersOpen = canAnswerQuestionnaire(mission.status)
-
-  const initialResponses = new Map<string, unknown>()
-  for (const r of responses) {
-    const val = r.response
-    if (val && typeof val === 'object' && 'value' in val) {
-      // « Je ne sais pas » : la question est reproposée, une autre personne peut avoir la réponse.
-      if (r.skip_reason !== 'unknown') initialResponses.set(r.question_code, (val as { value: unknown }).value)
-    }
-  }
+/** Échanges avec l'équipe d'audit : trois rubriques, chacune à sa propre adresse (« rubrique »). */
+export function ClientExchangesTab({ mission, data, canContribute }: Props): JSX.Element {
+  const [params, setParams] = useSearchParams()
+  const section = parseSection(params.get('rubrique'))
+  const closed = mission.status === 'closure'
+  const go = (to: ExchangeSection): void => setParams((prev) => {
+    const next = new URLSearchParams(prev)
+    next.set('rubrique', to)
+    return next
+  })
 
   return (
-    <div className="space-y-8">
-      {/* Single hidden file input */}
-      <input ref={upload.fileInputRef} type="file" multiple className="hidden"
-        accept={PROOF_ACCEPT}
-        onChange={() => void upload.handleFileSelected()} />
-
-      {/* --- SECTION: Documents --- */}
-      <DocumentsSection
-        canContribute={canContribute && mission.status !== 'closure'}
-        documents={documents}
-        expectedDocs={expectedDocs}
-        edLoading={edLoading}
-        edError={edError}
-        pendingCount={pendingCount}
-        uploadedCount={uploadedCount}
-        declinedCount={declinedCount}
-        coveredControls={coveredControls}
-        totalControls={totalControls}
-        aiEnabled={PREFILL_ENABLED}
-        upload={upload}
-        decline={decline}
-      />
-
-      {/* --- SECTION: Questionnaire (toujours visible) --- */}
-      <section>
-        <div className="flex items-center gap-2 mb-3">
-          <ClipboardList size={15} className="text-forest-600" />
-          <h3 className="text-sm font-bold">Questionnaire</h3>
+    <div className="space-y-4">
+      <div role="group" aria-label="Rubriques" className="flex flex-wrap gap-2">
+        {EXCHANGE_SECTIONS.map(({ key, label }) => (
+          <button key={key} type="button" aria-pressed={section === key} onClick={() => go(key)}
+            className={`min-h-[40px] px-3.5 py-2 rounded-lg text-[13.5px] font-semibold border transition-colors ${section === key ? 'bg-forest-700 text-white border-forest-700' : 'bg-white text-gray-600 border-gray-300 hover:border-forest-700'}`}>
+            {label}{data.counts[key] ? ` (${data.counts[key]})` : ''}
+          </button>
+        ))}
+      </div>
+      {(closed || !canContribute) && (
+        <div className="bg-white border border-gray-200 rounded-xl px-4 py-3 text-[13.5px] text-gray-600">
+          <p className="font-semibold text-gray-900">{closed ? 'La mission est clôturée' : 'Vous pouvez consulter, pas répondre'}</p>
+          <p>{closed ? 'Vos échanges restent consultables.' : "Votre rôle est Lecteur. Pour participer, demandez à l'équipe d'audit de changer votre rôle."}</p>
         </div>
-        {canContribute && !answersOpen && instance && (
-          <p className="mb-3 text-[12px] text-gray-600">L&apos;équipe d&apos;audit prépare ses conclusions : le questionnaire est fermé.</p>
-        )}
-        {qLoading ? (
-          <div className="bg-white border border-gray-200 rounded-xl p-5 text-center"><p className="text-xs text-gray-400">Chargement...</p></div>
-        ) : instance && questions.length > 0 ? (
-          <SmartInterviewContainer missionId={mission.id} missionName={mission.name} questions={questions} instanceId={instance.id} userId={profile?.id ?? null} initialResponses={initialResponses} readOnly={!canContribute || !answersOpen} documentsCount={documents.length} aiEnabled={PREFILL_ENABLED} />
-        ) : (
-          <div className="bg-white border border-gray-200 rounded-xl p-5 text-center"><p className="text-xs text-gray-400">Aucun questionnaire pour cette mission.</p></div>
-        )}
-      </section>
-
-      {/* --- SECTION: Entretiens --- */}
-      <InterviewsSection missionId={mission.id} />
-
-      {/* Decline modal */}
-      {decline.decliningDoc && (
-        <DeclineEvidenceModal
-          documentName={decline.decliningDoc.name}
-          evidenceRequestIds={decline.decliningDoc.awaitedIds}
-          submitting={decline.declineSubmitting}
-          error={decline.declineError}
-          onClose={() => { decline.setDecliningDoc(null); decline.setDeclineError(null) }}
-          onConfirm={decline.handleDecline}
-        />
       )}
+      {section === 'documents' && <DocumentsPanel missionId={mission.id} data={data.documents} canContribute={canContribute && !closed} />}
+      {section === 'questionnaire' && <QuestionnairePanel data={data.questionnaire} canContribute={canContribute} open={canAnswerQuestionnaire(mission.status)} />}
+      {section === 'entretiens' && <ClientInterviewsPanel data={data.interviews} canContribute={canContribute && !closed} />}
     </div>
   )
 }
