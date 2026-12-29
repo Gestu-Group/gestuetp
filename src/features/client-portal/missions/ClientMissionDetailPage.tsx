@@ -40,10 +40,11 @@ function MissionDetail({ id }: { id: string | undefined }): JSX.Element {
   // approver hérite de tous les droits contributor → canContribute capture les deux
   const canContribute = permission === 'contributor' || permission === 'approver'
   const canApprove = permission === 'approver'
-  const toValidate = mission.asks_decision ? results.results.filter((r) => r.state === 'to_validate').length : 0
+  // Un compteur annonce ce que la personne peut faire, comme la liste « À faire ».
+  const toValidate = mission.asks_decision && canApprove ? results.results.filter((r) => r.state === 'to_validate').length : 0
 
   const waiting: Partial<Record<ClientTabKey, number>> = {
-    exchanges: exchanges.toDo, results: toValidate, action_plan: plan.cars.filter(needsClient).length,
+    exchanges: canContribute ? exchanges.toDo : 0, results: toValidate, action_plan: canContribute ? plan.cars.filter(needsClient).length : 0,
   }
 
   return (
@@ -55,8 +56,8 @@ function MissionDetail({ id }: { id: string | undefined }): JSX.Element {
 
       {/* Header */}
       <div className="flex items-start justify-between gap-3 mb-5">
-        <div>
-          <h1 className="text-lg font-bold">{mission.name}</h1>
+        <div className="min-w-0">
+          <h1 className="text-lg font-bold [overflow-wrap:anywhere]">{mission.name}</h1>
           <div className="flex gap-x-3 gap-y-1 flex-wrap mt-1 text-[13px] text-gray-600">
             {mission.cabinet_name && <span>{mission.cabinet_name}</span>}
             {mission.framework_name && <span>{mission.framework_name}</span>}
@@ -87,7 +88,7 @@ function MissionDetail({ id }: { id: string | undefined }): JSX.Element {
 
       {/* Tab content */}
       {activeTab === 'dashboard' && (
-        <ClientMissionDashboardTab mission={mission} onTabChange={(t) => setActiveTab(t as ClientTabKey)} />
+        <ClientMissionDashboardTab mission={mission} permission={permission} exchanges={exchanges} plan={plan} results={results} />
       )}
       <ClientExchangesTab active={activeTab === 'exchanges'} mission={mission} data={exchanges} canContribute={canContribute} />
       {activeTab === 'results' && (

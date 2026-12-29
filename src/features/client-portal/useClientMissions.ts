@@ -10,7 +10,12 @@ export interface ClientMission {
   framework_name: string | null
   cabinet_name: string | null
   cabinet_id: string
+  client_id: string | null
   permission: string
+  /** Parcours de la mission : ses étapes en dépendent (getMissionPhases). */
+  kind: 'audit' | 'continuous_supervision' | null
+  workflow_version: 'audit' | 'controle' | null
+  workflow_disabled_steps: string[] | null
 }
 
 interface UseClientMissionsReturn {
@@ -65,7 +70,7 @@ export function useClientMissions(cabinetFilter?: string): UseClientMissionsRetu
     const missionIds = accessList.map((a) => a.mission_id)
     const idsFilter = `in.(${missionIds.join(',')})`
     const missionsRes = await fetch(
-      `${baseUrl}/rest/v1/missions?id=${idsFilter}&select=id,name,status,start_date,end_date,cabinet_id,framework_id`,
+      `${baseUrl}/rest/v1/missions?id=${idsFilter}&select=id,name,status,start_date,end_date,cabinet_id,framework_id,client_id,kind,workflow_version,workflow_disabled_steps`,
       { headers, signal }
     )
     if (signal?.aborted) return
@@ -112,7 +117,11 @@ export function useClientMissions(cabinetFilter?: string): UseClientMissionsRetu
         framework_name: fwMap[m.framework_id as string] ?? null,
         cabinet_name: cabMap[m.cabinet_id as string] ?? null,
         cabinet_id: m.cabinet_id as string,
+        client_id: (m.client_id as string | null) ?? null,
         permission: access?.permission ?? 'viewer',
+        kind: (m.kind as ClientMission['kind']) ?? null,
+        workflow_version: (m.workflow_version as ClientMission['workflow_version']) ?? null,
+        workflow_disabled_steps: (m.workflow_disabled_steps as string[] | null) ?? null,
       }
     })
 

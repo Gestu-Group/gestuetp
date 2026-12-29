@@ -35,7 +35,7 @@ import { NotificationsPage } from './pages/NotificationsPage'
 import { SupportCenterPage } from './pages/SupportCenterPage'
 import { CabinetSupportPage } from './pages/CabinetSupportPage'
 import { QuestionnaireClientPage } from './pages/QuestionnaireClientPage'
-import { ClientDashboardPage } from './features/client-portal/dashboard/ClientDashboardPage'
+import { ClientHomePage } from './features/client-portal/home/ClientHomePage'
 import { ClientMissionsPage } from './features/client-portal/missions/ClientMissionsPage'
 import { ClientMissionDetailPage } from './features/client-portal/missions/ClientMissionDetailPage'
 import { ClientDocumentsPage } from './features/client-portal/ClientDocumentsPage'
@@ -185,7 +185,7 @@ function AppRoutes(): JSX.Element {
           </ClientProtectedRoute>
         }
       >
-        <Route index element={<ClientDashboardPage />} />
+        <Route index element={<ClientHomePage />} />
         <Route path="missions" element={<ClientMissionsPage />} />
         <Route path="missions/:id" element={<ClientMissionDetailPage />} />
         {isRegul && <Route path="incidents" element={<AssujettiIncidentsPage />} />}
