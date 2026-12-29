@@ -54,7 +54,7 @@ function drawField(ctx: DocContext, title: string, body: string, color: RGB): vo
 
 /** Un seul caractère absent de la police du PDF rend toute sa ligne illisible. */
 function printable(text: string): string {
-  return text.normalize('NFC').replace(/[\u2000-\u200A\u202F]/g, ' ').replace(/[\u200B-\u200D\uFEFF\uFE0F]/g, '')
+  return text.normalize('NFC').replace(/[\u2000-\u200A\u202F]/g, ' ').replace(/\u200B|\u200C|\u200D|\uFEFF|\uFE0F/g, '')
     .replace(/\u2192/g, '->').replace(/\u2265/g, '>=').replace(/\u2264/g, '<=').replace(/[\u2010\u2011]/g, '-')
     .replace(/[^\n\r\t\x20-\x7E\u00A0-\u00FF\u0152\u0153\u0160\u0161\u0178\u017D\u017E\u0192\u02C6\u02DC\u2013\u2014\u2018-\u201A\u201C-\u201E\u2020-\u2022\u2026\u2030\u2039\u203A\u20AC\u2122]/gu, '?')
 }
