@@ -39,7 +39,7 @@ export function buildSetupLink(siteUrl: string, rawToken: string): string {
 export async function createSetupToken(
   admin: any,
   opts: { userId: string; purpose: 'invite' | 'reset'; ttlHours: number; createdBy?: string | null },
-): Promise<{ raw: string } | { error: string }> {
+): Promise<{ raw: string; expiresAt: string } | { error: string }> {
   const raw = newRawToken()
   const hash = await hashSetupToken(raw)
   const expiresAt = new Date(Date.now() + opts.ttlHours * 3600 * 1000).toISOString()
@@ -51,5 +51,5 @@ export async function createSetupToken(
     created_by: opts.createdBy ?? null,
   })
   if (error) return { error: error.message }
-  return { raw }
+  return { raw, expiresAt }
 }

@@ -1,7 +1,7 @@
 import { corsHeaders } from '../_shared/cors.ts'
 import { requirePlatformOwner, logAdminAction } from '../_shared/auth-platform-owner.ts'
 import { sendEmail } from '../_shared/resend.ts'
-import { passwordResetTemplate } from '../_shared/email-templates/auth.ts'
+import { passwordResetEmail } from '../_shared/email-templates/auth.ts'
 import { buildEmailFrom, loadCabinetEmailBranding } from '../_shared/email-branding.ts'
 import { resolveCabinetSiteUrl } from '../_shared/cabinet-site-url.ts'
 import { createSetupToken, buildSetupLink } from '../_shared/setup-token.ts'
@@ -18,7 +18,7 @@ import { createSetupToken, buildSetupLink } from '../_shared/setup-token.ts'
  *  - toggle_active  : passe is_active true/false sur public.users (suspendre/réactiver
  *                     un compte sans suspendre tout le cabinet).
  *
- * Le flag is_platform_owner est volontairement immuable depuis cette function —
+ * Le flag is_platform_owner est volontairement immuable depuis cette function -
  * il ne peut être modifié que via SQL Editor (sécurité critique).
  */
 
@@ -55,19 +55,18 @@ Deno.serve(async (req) => {
 
     if (body.action === 'reset_password') {
       const siteUrl = await resolveCabinetSiteUrl(admin, u.organization_id)
-      // Jeton maison (reset, 1 h) — consommé uniquement à la soumission (anti-scanner).
+      // Jeton maison (reset, 1 h) - consommé uniquement à la soumission (anti-scanner).
       const tokenRes = await createSetupToken(admin, { userId: u.id, purpose: 'reset', ttlHours: 1, createdBy: owner.id })
       if ('error' in tokenRes) {
         console.error('[admin-user] reset_password token error:', tokenRes.error)
         return jsonResponse({ error: 'Génération du lien de réinitialisation impossible' }, 500)
       }
-      const link = buildSetupLink(siteUrl, tokenRes.raw)
+      const link = { url: buildSetupLink(siteUrl, tokenRes.raw), expiresAt: tokenRes.expiresAt }
 
       const branding = await loadCabinetEmailBranding(admin, u.organization_id)
       const result = await sendEmail({
         to: u.email,
-        subject: `Réinitialisation de votre mot de passe — ${branding?.cabinetName ?? 'Gëstu ETP'}`,
-        html: passwordResetTemplate({ firstName: u.first_name || u.email, link, branding }),
+        ...passwordResetEmail({ firstName: u.first_name, link, bySupport: true, branding }),
         from: buildEmailFrom(branding),
         replyTo: branding?.supportEmail ?? undefined,
       })

@@ -1,7 +1,7 @@
 import { corsHeaders } from '../_shared/cors.ts'
 import { requirePlatformOwner, logAdminAction } from '../_shared/auth-platform-owner.ts'
 import { sendEmail } from '../_shared/resend.ts'
-import { memberInviteTemplate } from '../_shared/email-templates/auth.ts'
+import { teamInviteEmail } from '../_shared/email-templates/auth.ts'
 import { resolveCabinetSiteUrl } from '../_shared/cabinet-site-url.ts'
 import { createSetupToken, buildSetupLink } from '../_shared/setup-token.ts'
 import { buildEmailFrom, loadCabinetEmailBranding } from '../_shared/email-branding.ts'
@@ -12,7 +12,7 @@ import { buildEmailFrom, loadCabinetEmailBranding } from '../_shared/email-brand
  * Ajoute un membre à une organisation DÉJÀ EXISTANTE, par le super-admin.
  * Complète admin-create-cabinet (qui ne crée que le 1er owner à la création).
  * Par défaut, le membre reçoit le rôle « Associé » (toutes permissions cabinet)
- * — c.-à-d. un administrateur du cabinet. Si l'org n'a pas encore de rôle par
+ * - c.-à-d. un administrateur du cabinet. Si l'org n'a pas encore de rôle par
  * défaut, il est créé (identique à l'onboarding).
  *
  * 1. Vérifie l'org, résout/crée le rôle admin par défaut
@@ -137,15 +137,14 @@ Deno.serve(async (req) => {
     let invitationSent = false
     // Jeton maison (invitation, 24 h).
     const tokenRes = await createSetupToken(admin, { userId: newUserId, purpose: 'invite', ttlHours: 24, createdBy: owner.id })
-    const link = 'error' in tokenRes ? null : buildSetupLink(siteUrl, tokenRes.raw)
+    const link = 'error' in tokenRes ? null : { url: buildSetupLink(siteUrl, tokenRes.raw), expiresAt: tokenRes.expiresAt }
     if (!link) {
       console.warn('[admin-add-member] token:', 'error' in tokenRes ? tokenRes.error : 'no token')
     } else {
       const branding = await loadCabinetEmailBranding(admin, orgId)
       const sendResult = await sendEmail({
         to: email,
-        subject: `Invitation ${branding?.cabinetName ?? orgName} — ${orgName}`,
-        html: memberInviteTemplate({ firstName, cabinetName: orgName, link, branding }),
+        ...teamInviteEmail({ firstName, email, orgName, link, branding }),
         from: buildEmailFrom(branding),
         replyTo: branding?.supportEmail ?? undefined,
       })

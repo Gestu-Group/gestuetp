@@ -1,7 +1,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { corsHeaders } from '../_shared/cors.ts'
 import { sendEmail } from '../_shared/resend.ts'
-import { reminderHtml, reminderSubject, type Palier, type ReminderContext } from '../_shared/email-templates/reminder.ts'
+import { reminderEmail, type Palier, type ReminderContext } from '../_shared/email-templates/reminder.ts'
 import { buildEmailFrom, loadCabinetEmailBranding, type CabinetEmailBranding } from '../_shared/email-branding.ts'
 import { resolveOrgVocab, type OrgVocab } from '../_shared/vocab.ts'
 
@@ -157,22 +157,19 @@ Deno.serve(async (req) => {
 
     // 4. Construire le contexte et envoyer
     const controlCode = await loadControlCode(admin, row.evidence_catalog?.control_id ?? null)
-    const overdue = row.due_date ? Math.max(0, ageDays) : 0
 
     const cabinetId = row.mission?.cabinet_id ?? null
     const vocab = await getVocab(cabinetId)
 
     const ctx: ReminderContext = {
-      recipientFirstName: recipient.first_name || 'bonjour',
-      evidenceName: row.evidence_catalog?.name ?? 'Document demandé',
+      recipientFirstName: recipient.first_name ?? '',
+      documents: [{
+        name: row.evidence_catalog?.name ?? 'Document demandé', controlCode,
+        ageDays, overdue: row.due_date !== null,
+      }],
       missionName: row.mission?.name ?? 'votre mission',
       clientName: row.mission?.cabinet_clients?.client_name ?? '',
-      controlCode,
-      requestedAt: row.created_at,
-      daysOverdue: overdue,
-      ageDays,
       uploadUrl: `${appBaseUrl}/client/missions/${row.mission_id}`,
-      contactAuditorUrl: `${appBaseUrl}/client/missions/${row.mission_id}`,
       unsubscribeUrl: `${appBaseUrl}/unsubscribe?token=${encodeURIComponent(recipient.email_preferences.unsubscribe_token)}`,
       auditorTerm: vocab.auditorTerm,
       missionTerm: vocab.missionTerm,
@@ -180,13 +177,9 @@ Deno.serve(async (req) => {
 
     const branding = cabinetId ? await getBranding(cabinetId) : null
 
-    const subject = reminderSubject(palier, ctx)
-    const html = reminderHtml(palier, ctx, { branding })
-
     const result = await sendEmail({
       to: recipient.email,
-      subject,
-      html,
+      ...reminderEmail(palier, ctx, branding),
       from: buildEmailFrom(branding),
       replyTo: branding?.supportEmail ?? undefined,
     })

@@ -1,7 +1,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { corsHeaders } from '../_shared/cors.ts'
 import { sendEmail } from '../_shared/resend.ts'
-import { passwordResetTemplate } from '../_shared/email-templates/auth.ts'
+import { passwordResetEmail } from '../_shared/email-templates/auth.ts'
 import { resolveCabinetSiteUrl } from '../_shared/cabinet-site-url.ts'
 import { createSetupToken, buildSetupLink } from '../_shared/setup-token.ts'
 import { buildEmailFrom, loadCabinetEmailBranding } from '../_shared/email-branding.ts'
@@ -11,7 +11,7 @@ import { buildEmailFrom, loadCabinetEmailBranding } from '../_shared/email-brand
  *
  * Flux « mot de passe oublié » depuis la page de connexion. Envoie un email de
  * réinitialisation via Resend (lien brandé sur le domaine cabinet, token_hash),
- * comme tous les autres flux — et NON via le SMTP natif de Supabase (rate-limité,
+ * comme tous les autres flux - et NON via le SMTP natif de Supabase (rate-limité,
  * lien non brandé).
  *
  * Sécurité :
@@ -53,20 +53,19 @@ async function processReset(email: string): Promise<void> {
     const u = user as { id: string; first_name: string; email: string; organization_id: string; is_active: boolean } | null
     if (!u || !u.is_active) return
 
-    // Jeton maison (reset, 1 h) — lien brandé, consommé uniquement à la soumission.
+    // Jeton maison (reset, 1 h) - lien brandé, consommé uniquement à la soumission.
     const siteUrl = await resolveCabinetSiteUrl(admin, u.organization_id)
     const tokenRes = await createSetupToken(admin, { userId: u.id, purpose: 'reset', ttlHours: 1 })
     if ('error' in tokenRes) {
       console.warn('[request-password-reset] token:', tokenRes.error)
       return
     }
-    const link = buildSetupLink(siteUrl, tokenRes.raw)
+    const link = { url: buildSetupLink(siteUrl, tokenRes.raw), expiresAt: tokenRes.expiresAt }
 
     const branding = await loadCabinetEmailBranding(admin, u.organization_id)
     const sendResult = await sendEmail({
       to: u.email,
-      subject: `Réinitialisation de votre mot de passe — ${branding?.cabinetName ?? 'Gëstu ETP'}`,
-      html: passwordResetTemplate({ firstName: u.first_name || u.email, link, branding }),
+      ...passwordResetEmail({ firstName: u.first_name, link, branding }),
       from: buildEmailFrom(branding),
       replyTo: branding?.supportEmail ?? undefined,
     })

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { Navigate } from 'react-router-dom'
+import { Navigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
 import { invokeEdgeFunction } from '../lib/invokeEdgeFunction'
 import { preAuthEdition } from '../lib/product'
@@ -16,14 +16,19 @@ import { ResetForm, ResetSent } from '../components/vault/ResetForm'
 
 type Step = 'login' | 'reset' | 'sent'
 
+/** Transmis par la page de mot de passe : demander un nouveau lien, ou confirmer l'enregistrement. */
+interface LoginState { step?: 'reset'; passwordSaved?: boolean }
+
 export function LoginPage(): JSX.Element {
   const { session, loading, signIn, profile } = useAuth()
   const { branding, loading: brandingLoading } = useBranding()
+  // L'état de navigation n'est pas typé par le routeur ; seules nos pages l'écrivent.
+  const from = useLocation().state as LoginState | null
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [failure, setFailure] = useState<LoginFailure | null>(null)
   const [submitting, setSubmitting] = useState(false)
-  const [step, setStep] = useState<Step>('login')
+  const [step, setStep] = useState<Step>(from?.step ?? 'login')
   const [resetFailed, setResetFailed] = useState(false)
   const [tenantDenied] = useState(() => consumeTenantDeniedFlag())
 
@@ -98,6 +103,9 @@ export function LoginPage(): JSX.Element {
 
   return (
     <AuthLayout title="Connexion" subtitle={branding ? 'Accédez à votre espace.' : 'Accédez à votre espace de travail.'}>
+      {from?.passwordSaved && !failure && !tenantDenied && (
+        <AuthNotice tone="success" title="Mot de passe enregistré.">Connectez-vous avec ce nouveau mot de passe.</AuthNotice>
+      )}
       {tenantDenied && !failure && (
         <AuthNotice tone="warning" title="Ce compte n'appartient pas à ce portail.">
           Connectez-vous depuis l&apos;adresse fournie par votre organisation.

@@ -9,11 +9,13 @@ import { useSupportEmail } from './useSupportEmail'
 interface AuthLayoutProps {
   title: string
   subtitle?: ReactNode
+  /** Repère d'étapes, au-dessus du titre. */
+  steps?: ReactNode
   children: ReactNode
 }
 
 /** Mise en page commune aux écrans d'accès : marque à gauche, contenu sur fond clair à droite. */
-export function AuthLayout({ title, subtitle, children }: AuthLayoutProps): JSX.Element {
+export function AuthLayout({ title, subtitle, steps, children }: AuthLayoutProps): JSX.Element {
   const { branding } = useBranding()
   const headingRef = useRef<HTMLHeadingElement>(null)
   const shownTitle = useRef(title)
@@ -36,6 +38,7 @@ export function AuthLayout({ title, subtitle, children }: AuthLayoutProps): JSX.
               ? <Logo variant="light" height={44} />
               : <p className="text-[20px] font-bold text-gray-900">{branding.cabinet_name}</p>)}
           </div>
+          {steps}
           <div>
             <h1 ref={headingRef} tabIndex={-1} className="text-[28px] font-bold leading-9 tracking-[-0.02em] text-gray-900 outline-none">
               {title}
