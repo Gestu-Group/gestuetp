@@ -8,8 +8,8 @@ const full = { body: { ...next, current_password: 'Ancien-secret-1' } }
 const policy = { min_length: 8, history_count: 0 }
 const base: Partial<Persona> = { role: 'client', tables: { platform_password_policy: policy, feature_flags: null } }
 
-const check = 'check-setup-token'
-const open = { body: { setup_token: 'j'.repeat(43) }, anonymous: true }
+const check = 'set-password-with-token'
+const open = { body: { check: true, setup_token: 'j'.repeat(43) }, anonymous: true }
 const link = (more: Record<string, unknown> | null, user: Record<string, unknown> = {}): Partial<Persona> => ({
   tables: {
     password_setup_tokens: more && { user_id: 'u', purpose: 'invite', expires_at: '2999-01-01T00:00:00Z', used_at: null, ...more },
@@ -23,8 +23,8 @@ const CHECKS: Scenario[] = [
   { fn: check, label: 'lien déjà utilisé', persona: link({ purpose: 'reset', used_at: '2026-01-01T00:00:00Z' }), call: open, want: 'retenu', text: '{"valid":false,"purpose":"reset"}', hides: 'invite@example.test' },
   { fn: check, label: 'jeton inconnu', persona: link(null), call: open, want: 'retenu', text: '{"valid":false}' },
   { fn: check, label: 'compte désactivé : comme un jeton inconnu', persona: link({}, { is_active: false }), call: open, want: 'retenu', text: '{"valid":false}', hides: 'invite@example.test' },
-  { fn: check, label: 'jeton mal formé', persona: link({}), call: { body: { setup_token: { x: 1 } }, anonymous: true }, want: 'retenu', text: '{"valid":false}', hides: 'invite@example.test' },
-  { fn: check, label: 'base en panne : pas « lien expiré »', persona: { ...link({}), broken: ['password_setup_tokens'] }, call: open, want: 'retenu', text: 'Vérification impossible' },
+  { fn: check, label: 'jeton mal formé', persona: link({}), call: { body: { check: true, setup_token: { x: 1 } }, anonymous: true }, want: 'retenu', text: '{"valid":false}', hides: 'invite@example.test' },
+  { fn: check, label: 'base en panne : pas « lien expiré »', persona: { ...link({}), broken: ['password_setup_tokens'] }, call: open, want: 'retenu', text: 'Erreur interne' },
 ]
 
 export const PASSWORDS: Scenario[] = [
