@@ -78,7 +78,7 @@ export function OtpInput({ value, onChange, onComplete, length = 6, disabled = f
           onFocus={(e) => e.target.select()}
           aria-label={`Chiffre ${i + 1}`}
           className={`h-14 w-11 min-w-0 rounded-xl border text-center text-xl font-mono text-gray-900 outline-none transition-colors focus:ring-2 ${
-            invalid ? 'border-red-300 focus:border-red-400 focus:ring-red-100' : 'border-gray-300 focus:border-forest-500 focus:ring-forest-100'
+            invalid ? 'border-[#C0392B] focus:border-[#C0392B] focus:ring-red-100' : 'border-[#858B96] focus:border-forest-500 focus:ring-forest-100'
           } disabled:opacity-50`}
         />
       ))}
