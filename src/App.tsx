@@ -61,7 +61,7 @@ const NotificationsPage = lazyPage(() => import('./pages/NotificationsPage'), 'N
 const SupportCenterPage = lazyPage(() => import('./pages/SupportCenterPage'), 'SupportCenterPage')
 const CabinetSupportPage = lazyPage(() => import('./pages/CabinetSupportPage'), 'CabinetSupportPage')
 const QuestionnaireClientPage = lazyPage(() => import('./pages/QuestionnaireClientPage'), 'QuestionnaireClientPage')
-const ClientDashboardPage = lazyPage(() => import('./features/client-portal/dashboard/ClientDashboardPage'), 'ClientDashboardPage')
+const ClientHomePage = lazyPage(() => import('./features/client-portal/home/ClientHomePage'), 'ClientHomePage')
 const ClientMissionsPage = lazyPage(() => import('./features/client-portal/missions/ClientMissionsPage'), 'ClientMissionsPage')
 const ClientMissionDetailPage = lazyPage(() => import('./features/client-portal/missions/ClientMissionDetailPage'), 'ClientMissionDetailPage')
 const ClientDocumentsPage = lazyPage(() => import('./features/client-portal/ClientDocumentsPage'), 'ClientDocumentsPage')
@@ -228,7 +228,7 @@ function AppRoutes(): JSX.Element {
           </ClientProtectedRoute>
         }
       >
-        <Route index element={<ClientDashboardPage />} />
+        <Route index element={<ClientHomePage />} />
         <Route path="missions" element={<ClientMissionsPage />} />
         <Route path="missions/:id" element={<ClientMissionDetailPage />} />
         <Route path="directives" element={<ClientDirectivesPage />} />

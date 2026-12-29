@@ -1,0 +1,78 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { RequestedDocument } from '../missions/exchanges/requestedDocuments'
+import { directivesTask, evaluationsTask, laterTask, missionTasks, sortTasks, taskSummary, type TaskAction, type DirectiveRow, type TaskMission } from './clientTasks'
+import { missionSteps } from './missionSteps'
+
+const mission = (o: Partial<TaskMission> = {}): TaskMission => ({
+  id: 'm1', name: 'Audit 2027', status: 'fieldwork', permission: 'approver', kind: 'audit', workflow_version: null, workflow_disabled_steps: [], client_id: 'cl', cabinet_id: 'ca', ...o,
+})
+const action = (o: Partial<TaskAction> = {}): TaskAction => ({
+  mission_id: 'm1', status: 'open', verification_status: 'pending', deadline: null, client_target_date: null, response_due_date: null, ...o,
+})
+// Seule la date limite compte ici.
+const doc = (dueDate: string | null): RequestedDocument => ({ dueDate } as RequestedDocument)
+
+describe('actions du client', () => {
+  beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date(2027, 0, 10, 12)) })
+  afterEach(() => { vi.useRealTimers() })
+
+  it('ne demande rien à un lecteur', () => {
+    const viewer = mission({ permission: 'viewer', status: 'client_review' })
+    expect(missionTasks(viewer, { documents: [doc(null)], pendingResults: 3, actions: [action()] })).toEqual([])
+    expect(laterTask(viewer, [action({ status: 'in_progress', deadline: '2027-03-01' })])).toBeNull()
+  })
+  it("ne propose la validation qu'à un approbateur, pendant la validation client", () => {
+    const ids = (m: Partial<TaskMission>): string[] => missionTasks(mission(m), { pendingResults: 2 }).map((t) => t.kind)
+    expect(ids({ status: 'client_review' })).toEqual(['results'])
+    expect(ids({ status: 'client_review', permission: 'contributor' })).toEqual([])
+    expect(ids({ status: 'closure' })).toEqual([])
+    expect(ids({ status: 'client_review', workflow_version: 'controle' })).toEqual([])
+  })
+  it('sépare les actions à répondre, à compléter, en retard et à venir', () => {
+    const actions = [
+      action({ response_due_date: '2027-01-08' }), action({ response_due_date: '2027-01-20' }), action({ status: 'client_responded' }),
+      action({ status: 'in_progress', verification_status: 'rejected', deadline: '2027-02-01' }),
+      action({ status: 'in_progress', verification_status: 'accepted', client_target_date: '2027-01-05' }),
+      action({ status: 'in_progress', verification_status: 'accepted', client_target_date: '2027-03-01' }),
+    ]
+    const tasks = missionTasks(mission({ status: 'closure' }), { actions })
+    expect(tasks.map((t) => [t.title, t.late])).toEqual([['Répondre à 2 actions correctives', true], ['Compléter la preuve de 1 action', false], ['Terminer 1 action en retard', true]])
+    expect(tasks[0].detail).toBe('Dont 1 en retard, date dépassée depuis le 8 janvier 2027')
+    expect(laterTask(mission(), actions)).toMatchObject({ title: '1 action à réaliser', late: false, due: '2027-03-01' })
+  })
+  it('suit la fermeture du questionnaire et de la mission', () => {
+    const questionnaire = { total: 40, remaining: 12, dueDate: '2027-01-15' }
+    expect(missionTasks(mission(), { questionnaire })[0]).toMatchObject({ title: 'Terminer le questionnaire', detail: '28 réponses sur 40. Avant le 15 janvier 2027' })
+    expect(missionTasks(mission({ status: 'internal_review' }), { questionnaire })).toEqual([])
+    expect(missionTasks(mission(), { questionnaire: { ...questionnaire, remaining: 0 } })).toEqual([])
+    expect(missionTasks(mission({ status: 'closure' }), { documents: [doc(null)] })).toEqual([])
+  })
+  it('une date limite est encore bonne le jour même', () => {
+    expect(missionTasks(mission(), { documents: [doc('2027-01-10')] })[0].late).toBe(false)
+    expect(missionTasks(mission(), { documents: [doc('2027-01-09')] })[0].late).toBe(true)
+  })
+  it('compte les directives et les évaluations qui attendent une réponse', () => {
+    const row = (status: string, verification_status: string, client_responded_at = '2027-01-02T10:00:00Z'): DirectiveRow =>
+      ({ status, verification_status, due_date: null, client_responded_at, verified_at: '2027-01-05T10:00:00Z' })
+    expect(directivesTask([row('todo', 'pending'), row('done', 'pending'), row('done', 'rejected'), row('done', 'verified')])[0].title).toBe('Répondre à 2 directives')
+    expect(directivesTask([row('done', 'verified'), row('done', 'rejected', '2027-01-06T10:00:00Z')])).toEqual([])
+    expect(evaluationsTask(['self_assessment', 'soumise'])[0].title).toBe('Compléter 1 évaluation')
+  })
+  it('classe : en retard, datées, bloquantes, sans date', () => {
+    const m = mission({ status: 'client_review' })
+    const tasks = [
+      ...missionTasks(m, { documents: [doc(null)] }), ...missionTasks(m, { pendingResults: 1 }),
+      ...missionTasks(m, { actions: [action({ response_due_date: '2027-01-20' })] }), ...missionTasks({ ...m, id: 'm2' }, { actions: [action({ response_due_date: '2027-01-02' })] }),
+    ]
+    expect(sortTasks(tasks).map((t) => `${t.kind}-${t.missionId}`)).toEqual(['plan-m2', 'plan-m1', 'results-m1', 'documents-m1'])
+    expect(taskSummary(tasks)).toBe('4 demandes vous attendent, dont 1 en retard.')
+    expect(taskSummary(sortTasks(tasks).slice(0, 1))).toBe('Une demande en retard vous attend.')
+    expect(taskSummary([])).toBe('Vous êtes à jour.')
+  })
+  it('montre les vraies étapes de chaque parcours', () => {
+    expect(missionSteps(mission({ status: 'client_review' }))).toMatchObject({ current: 4, labels: expect.arrayContaining(['Validation client']) })
+    const control = missionSteps(mission({ status: 'closure', workflow_version: 'controle' }))
+    expect([control.labels.length, control.labels[control.current], control.labels.includes('Validation client')]).toEqual([6, 'Clôture', false])
+    expect(missionSteps(mission({ status: 'initialization' })).current).toBe(0)
+  })
+})
