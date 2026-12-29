@@ -145,7 +145,8 @@ Deno.serve(async (req) => {
     // 6. Charger les questions du template
     const { data: questions, error: qErr } = await supabaseAdmin
       .from('questions')
-      .select('*')
+      // Copie lue par le client : seulement les champs utiles pour répondre, jamais '*'.
+      .select('id, template_id, code, text, description, question_type, options, is_required, sort_order, prefill_source, show_if')
       .eq('template_id', template.id)
       .order('sort_order')
 
