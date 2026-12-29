@@ -1,8 +1,9 @@
 import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '../../../lib/supabase'
 import { hasClientReviewPhase, PHASE_LABELS } from '../../missions/mission-constants'
+import type { ClientMission } from '../useClientMissions'
 
-export interface ClientMissionDetail {
+export interface ClientMissionDetail extends Pick<ClientMission, 'kind' | 'workflow_version' | 'workflow_disabled_steps'> {
   id: string
   name: string
   status: string
@@ -117,6 +118,10 @@ export function useClientMissionDetail(missionId: string | undefined): UseClient
       client_id: (m.client_id as string | null) ?? null,
       client_name: clientName,
       asks_decision: hasClientReviewPhase(m),
+      // Réponse REST non typée : colonnes fixées par le select ci-dessus.
+      kind: (m.kind as ClientMission['kind']) ?? null,
+      workflow_version: (m.workflow_version as ClientMission['workflow_version']) ?? null,
+      workflow_disabled_steps: (m.workflow_disabled_steps as string[] | null) ?? null,
     })
 
     // Fetch permission
@@ -125,6 +130,13 @@ export function useClientMissionDetail(missionId: string | undefined): UseClient
       { headers, signal }
     )
     if (signal?.aborted) return
+    // Une panne ne doit pas passer pour un rôle de lecteur : le client croirait n'avoir rien à faire.
+    if (!accessRes.ok) {
+      console.error('[useClientMissionDetail] accès:', accessRes.status)
+      setError('Erreur de chargement de la mission')
+      setLoading(false)
+      return
+    }
     const accessData = await accessRes.json() as { permission: string }[]
     setPermission(accessData?.[0]?.permission ?? 'viewer')
 
