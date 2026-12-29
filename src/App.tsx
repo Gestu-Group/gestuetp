@@ -275,8 +275,9 @@ function App() {
         <AccountStatusGate>
         <MfaGate>
         <PasswordExpiryGate>
+        <OnboardingWelcome>
         <AppRoutes />
-        <OnboardingWelcome />
+        </OnboardingWelcome>
         </PasswordExpiryGate>
         </MfaGate>
         </AccountStatusGate>

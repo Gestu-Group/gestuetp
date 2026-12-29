@@ -1,7 +1,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { corsHeaders } from '../_shared/cors.ts'
 import { sendEmail } from '../_shared/resend.ts'
-import { passwordResetTemplate } from '../_shared/email-templates/auth.ts'
+import { passwordResetEmail } from '../_shared/email-templates/auth.ts'
 import { resolveCabinetSiteUrl } from '../_shared/cabinet-site-url.ts'
 import { createSetupToken, buildSetupLink } from '../_shared/setup-token.ts'
 import { buildEmailFrom, loadCabinetEmailBranding } from '../_shared/email-branding.ts'
@@ -60,13 +60,12 @@ async function processReset(email: string): Promise<void> {
       console.warn('[request-password-reset] token:', tokenRes.error)
       return
     }
-    const link = buildSetupLink(siteUrl, tokenRes.raw)
+    const link = { url: buildSetupLink(siteUrl, tokenRes.raw), expiresAt: tokenRes.expiresAt }
 
     const branding = await loadCabinetEmailBranding(admin, u.organization_id)
     const sendResult = await sendEmail({
       to: u.email,
-      subject: `Réinitialisation de votre mot de passe (${branding?.cabinetName ?? 'Gëstu ETP'})`,
-      html: passwordResetTemplate({ firstName: u.first_name || u.email, link, branding }),
+      ...passwordResetEmail({ firstName: u.first_name, link, branding }),
       from: buildEmailFrom(branding),
       replyTo: branding?.supportEmail ?? undefined,
     })

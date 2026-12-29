@@ -1,7 +1,7 @@
 import { corsHeaders } from '../_shared/cors.ts'
 import { requirePlatformOwner, logAdminAction } from '../_shared/auth-platform-owner.ts'
 import { sendEmail } from '../_shared/resend.ts'
-import { memberInviteTemplate } from '../_shared/email-templates/auth.ts'
+import { teamInviteEmail } from '../_shared/email-templates/auth.ts'
 import { resolveCabinetSiteUrl } from '../_shared/cabinet-site-url.ts'
 import { createSetupToken, buildSetupLink } from '../_shared/setup-token.ts'
 import { buildEmailFrom, loadCabinetEmailBranding } from '../_shared/email-branding.ts'
@@ -137,15 +137,14 @@ Deno.serve(async (req) => {
     let invitationSent = false
     // Jeton maison (invitation, 24 h).
     const tokenRes = await createSetupToken(admin, { userId: newUserId, purpose: 'invite', ttlHours: 24, createdBy: owner.id })
-    const link = 'error' in tokenRes ? null : buildSetupLink(siteUrl, tokenRes.raw)
+    const link = 'error' in tokenRes ? null : { url: buildSetupLink(siteUrl, tokenRes.raw), expiresAt: tokenRes.expiresAt }
     if (!link) {
       console.warn('[admin-add-member] token:', 'error' in tokenRes ? tokenRes.error : 'no token')
     } else {
       const branding = await loadCabinetEmailBranding(admin, orgId)
       const sendResult = await sendEmail({
         to: email,
-        subject: `Invitation ${branding?.cabinetName ?? orgName} (${orgName})`,
-        html: memberInviteTemplate({ firstName, cabinetName: orgName, link, branding }),
+        ...teamInviteEmail({ firstName, email, orgName, link, branding }),
         from: buildEmailFrom(branding),
         replyTo: branding?.supportEmail ?? undefined,
       })

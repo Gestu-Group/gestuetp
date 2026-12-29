@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useLocation } from 'react-router-dom'
 import { useAuth } from '../../../hooks/useAuth'
+import { isAccessPath } from '../accessPaths'
 import { MfaEnrollment } from './MfaEnrollment'
 import { MfaChallenge } from './MfaChallenge'
 import { MfaLoader } from './MfaShell'
@@ -12,8 +13,6 @@ import { MfaLoader } from './MfaShell'
 //
 // Exemptions : pages d'authentification publiques (login, définition de mot de
 // passe, désinscription) - sinon on bloquerait le parcours avant même l'enrôlement.
-
-const EXEMPT_PREFIXES = ['/login', '/set-password', '/unsubscribe']
 
 export function MfaGate({ children }: { children: ReactNode }): JSX.Element {
   const { session, loading, aal, mfaLoading, refreshMfa } = useAuth()
@@ -26,7 +25,7 @@ export function MfaGate({ children }: { children: ReactNode }): JSX.Element {
   const start = useCallback(() => setActivating(userId), [userId])
   const finish = useCallback(async () => { await refreshMfa(); setActivating(null) }, [refreshMfa])
 
-  if (EXEMPT_PREFIXES.some((p) => pathname.startsWith(p))) return <>{children}</>
+  if (isAccessPath(pathname)) return <>{children}</>
   if (!session) return <>{children}</>
 
   const ready = !loading && !mfaLoading && aal !== null

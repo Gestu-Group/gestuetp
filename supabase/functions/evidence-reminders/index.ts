@@ -1,7 +1,7 @@
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2'
 import { corsHeaders } from '../_shared/cors.ts'
 import { sendEmail } from '../_shared/resend.ts'
-import { reminderHtml, reminderSubject, type ReminderContext } from '../_shared/email-templates/reminder.ts'
+import { reminderEmail, type ReminderContext } from '../_shared/email-templates/reminder.ts'
 import { buildEmailFrom, loadCabinetEmailBranding } from '../_shared/email-branding.ts'
 import { resolveOrgVocab } from '../_shared/vocab.ts'
 import { claimReminder, isCronCall, recordResendId, releaseReminder } from '../_shared/reminders.ts'
@@ -113,7 +113,6 @@ async function remind(admin: SupabaseClient, person: Recipient, items: DueRemind
       documents: claimed.map(({ request: r, ageDays }) => ({
         name: r.evidence_catalog?.name ?? 'Document demandé',
         controlCode: r.evidence_catalog?.control?.code ?? null,
-        requestedAt: r.created_at,
         ageDays,
         overdue: r.due_date !== null && r.status !== 'reissued',
       })),
@@ -126,8 +125,7 @@ async function remind(admin: SupabaseClient, person: Recipient, items: DueRemind
     }
     const result = await sendEmail({
       to: person.email,
-      subject: reminderSubject(palier, ctx),
-      html: reminderHtml(palier, ctx, { branding }),
+      ...reminderEmail(palier, ctx, branding),
       from: buildEmailFrom(branding),
       replyTo: branding?.supportEmail ?? undefined,
     })

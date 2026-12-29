@@ -1,8 +1,8 @@
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2'
 import { resolveCabinetSiteUrl } from './cabinet-site-url.ts'
 import { buildEmailFrom, type CabinetEmailBranding, loadCabinetEmailBranding } from './email-branding.ts'
-import type { ClientMailContext } from './email-templates/client-mail.ts'
-import { clientResultsHtml, clientResultsSubject, type ClientResultsMessage } from './email-templates/client-results.ts'
+import { clientEmail, type ClientMailParts } from './email-templates/client-mail.ts'
+import { clientResultsParts, type ClientResultsMessage } from './email-templates/client-results.ts'
 import { notifyMany } from './notify.ts'
 import { claimReminder, recordResendId, releaseReminder } from './reminders.ts'
 import { sendEmail } from './resend.ts'
@@ -109,8 +109,7 @@ export async function informClientApprovers(
   await emailContacts(admin, mission, approvers, {
     logType: `client_results_${message.kind}`,
     path: clientResultsPath(mission.id),
-    subject: clientResultsSubject(message, mission.name),
-    html: (ctx, branding) => clientResultsHtml(message, ctx, branding),
+    parts: clientResultsParts(message),
   })
 }
 
@@ -118,8 +117,7 @@ interface ContactMail {
   /** Sujet de l'envoi : un seul e-mail par personne, mission, sujet et jour. */
   logType: string
   path: string
-  subject: string
-  html: (ctx: ClientMailContext, branding: CabinetEmailBranding | null) => string
+  parts: ClientMailParts
 }
 
 /** E-mail aux contacts d'une mission, à la marque du cabinet. Ne jette jamais. */
@@ -150,8 +148,7 @@ async function emailContact(
     if (!claimed) return
     const result = await sendEmail({
       to: person.email,
-      subject: mail.subject,
-      html: mail.html({ firstName: person.first_name ?? '', missionName: mission.name, url }, branding),
+      ...clientEmail(mail.parts, { firstName: person.first_name ?? '', missionName: mission.name, url }, branding),
       from: buildEmailFrom(branding),
       replyTo: branding?.supportEmail ?? undefined,
     })

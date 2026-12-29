@@ -30,7 +30,7 @@ const author: Partial<Persona> = {
 }
 
 export const CLIENT_REVIEW: Scenario[] = [
-  { fn: 'send-to-client-review', label: 'approbateur prévenu par e-mail', persona: lead(ready, approved), call: send, want: 'fait', stores: '"type":"client_review"', leaves: ['awa@example.test', 'Résultats à valider', 'Awa &lt;b&gt;', '/client/missions/'] },
+  { fn: 'send-to-client-review', label: 'approbateur prévenu par e-mail', persona: lead(ready, approved), call: send, want: 'fait', stores: '"type":"client_review"', leaves: ['awa@example.test', 'Un résultat à valider', 'Awa &lt;b&gt;', '/client/missions/'] },
   { fn: 'send-to-client-review', label: 'aucun approbateur', persona: lead(ready, approved, null), call: send, want: 'conflit', stays: ['example.test'] },
   { fn: 'send-to-client-review', label: 'aucun approbateur, démonstration', persona: lead({ ...ready, is_demo: true }, approved, null), call: send, want: 'fait', stays: ['example.test'] },
   { fn: 'send-to-client-review', label: 'approbateurs illisibles', persona: lead(ready, approved, approver, { broken: ['client_mission_access'] }), call: send, want: 'panne' },

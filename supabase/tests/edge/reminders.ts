@@ -32,7 +32,7 @@ const NONE = '"sent":0'
 
 export const REMINDERS: Scenario[] = [
   { fn, label: 'échéance dépassée de 3 jours', persona: evidence(request(-3)), call: cron(), want: 'fait', text: '"sent":1', stores: `reminder_j3_${inDays(-3)}`, leaves: ['awa@example.test', 'Politique de sauvegarde', 'Awa &lt;b&gt;', '/client/missions/'] },
-  { fn, label: 'nouvelle échéance, nouveau rappel', persona: evidence(request(-8)), call: cron(), want: 'fait', stores: `reminder_j7_${inDays(-8)}`, leaves: ['Action requise'] },
+  { fn, label: 'nouvelle échéance, nouveau rappel', persona: evidence(request(-8)), call: cron(), want: 'fait', stores: `reminder_j7_${inDays(-8)}`, leaves: ['En retard de 8 jours', 'existe pas ?'] },
   { fn, label: 'échéance future', persona: evidence(request(5)), call: cron(), want: 'fait', text: NONE, stays: ['example.test'] },
   { fn, label: "demande renvoyée hier par l'auditeur", persona: evidence(request(-20, { status: 'reissued', auditor_decided_at: `${inDays(-1)}T10:00:00Z` })), call: cron(), want: 'fait', text: NONE, stays: ['example.test'] },
   { fn, label: 'rappel déjà envoyé', persona: evidence(request(-3), { duplicates: ['email_log'] }), call: cron(), want: 'fait', text: NONE, stays: ['example.test'] },

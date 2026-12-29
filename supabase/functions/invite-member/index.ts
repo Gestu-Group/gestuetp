@@ -4,7 +4,8 @@ import { mfaRefusal } from '../_shared/mfa.ts'
 import { logActivity } from '../_shared/audit-log.ts'
 import { canGrantRole, hasCabinetPerm } from '../_shared/cabinet-permissions.ts'
 import { sendEmail } from '../_shared/resend.ts'
-import { memberInviteTemplate } from '../_shared/email-templates/auth.ts'
+import { type SetupLink, teamInviteEmail } from '../_shared/email-templates/auth.ts'
+import { inviterName } from '../_shared/inviter.ts'
 import { resolveCabinetSiteUrl } from '../_shared/cabinet-site-url.ts'
 import { createSetupToken, buildSetupLink } from '../_shared/setup-token.ts'
 import { buildEmailFrom, loadCabinetEmailBranding } from '../_shared/email-branding.ts'
@@ -111,14 +112,7 @@ Deno.serve(async (req) => {
 
       const sendResult = await sendEmail({
         to: cleanEmail,
-        subject: `Invitation ${branding?.cabinetName ?? 'Gëstu Comply'} (${cabinetName})`,
-        html: memberInviteTemplate({
-          firstName: cleanFirstName,
-          cabinetName,
-          link: linkResult.link,
-          isResend: true,
-          branding,
-        }),
+        ...teamInviteEmail({ firstName: cleanFirstName, email: cleanEmail, orgName: cabinetName, resend: true, link: linkResult.link, branding }),
         from: buildEmailFrom(branding),
         replyTo: branding?.supportEmail ?? undefined,
       })
@@ -142,7 +136,7 @@ Deno.serve(async (req) => {
     // Vérifier que le rôle existe dans l'organisation
     const { data: role, error: roleError } = await supabaseAdmin
       .from('platform_roles')
-      .select('id, permissions')
+      .select('id, name, permissions')
       .eq('id', role_id!)
       .eq('organization_id', organization_id)
       .single()
@@ -213,12 +207,9 @@ Deno.serve(async (req) => {
     } else {
       const sendResult = await sendEmail({
         to: cleanEmail,
-        subject: `Invitation ${branding?.cabinetName ?? 'Gëstu Comply'} (${cabinetName})`,
-        html: memberInviteTemplate({
-          firstName: cleanFirstName,
-          cabinetName,
-          link: linkResult.link,
-          branding,
+        ...teamInviteEmail({
+          firstName: cleanFirstName, email: cleanEmail, orgName: cabinetName, link: linkResult.link, branding,
+          inviter: await inviterName(supabaseAdmin, cp.id), roleName: (role as { name: string | null }).name,
         }),
         from: buildEmailFrom(branding),
         replyTo: branding?.supportEmail ?? undefined,
@@ -247,7 +238,7 @@ Deno.serve(async (req) => {
 // Génère le lien de définition de mot de passe (jeton maison, 24 h) pour un
 // membre (par public.users.id). Résout d'abord l'id si on n'a que l'email (renvoi).
 // deno-lint-ignore no-explicit-any
-async function generateRecoveryLink(admin: any, email: string, organizationId: string): Promise<{ link: string | null; error: string | null }> {
+async function generateRecoveryLink(admin: any, email: string, organizationId: string): Promise<{ link: SetupLink | null; error: string | null }> {
   const { data: prof } = await admin
     .from('users')
     .select('id')
@@ -260,7 +251,7 @@ async function generateRecoveryLink(admin: any, email: string, organizationId: s
   const siteUrl = await resolveCabinetSiteUrl(admin, organizationId)
   const tokenRes = await createSetupToken(admin, { userId, purpose: 'invite', ttlHours: 24 })
   if ('error' in tokenRes) return { link: null, error: tokenRes.error }
-  return { link: buildSetupLink(siteUrl, tokenRes.raw), error: null }
+  return { link: { url: buildSetupLink(siteUrl, tokenRes.raw), expiresAt: tokenRes.expiresAt }, error: null }
 }
 
 function jsonResponse(data: Record<string, unknown>, status = 200): Response {
