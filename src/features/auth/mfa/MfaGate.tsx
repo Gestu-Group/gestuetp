@@ -1,3 +1,4 @@
+import { useCallback, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useLocation } from 'react-router-dom'
 import { useAuth } from '../../../hooks/useAuth'
@@ -15,15 +16,23 @@ import { MfaLoader } from './MfaShell'
 const EXEMPT_PREFIXES = ['/login', '/set-password', '/unsubscribe']
 
 export function MfaGate({ children }: { children: ReactNode }): JSX.Element {
-  const { session, loading, aal, mfaLoading } = useAuth()
+  const { session, loading, aal, mfaLoading, refreshMfa } = useAuth()
   const { pathname } = useLocation()
+  const userId = session?.user.id ?? null
+  // Valider le premier code ouvre aussitôt l'accès : on retient le compte en cours
+  // d'activation pour lui montrer la confirmation avant son espace.
+  const [activating, setActivating] = useState<string | null>(null)
+  if (!session && activating) setActivating(null)
+  const start = useCallback(() => setActivating(userId), [userId])
+  const finish = useCallback(async () => { await refreshMfa(); setActivating(null) }, [refreshMfa])
 
   if (EXEMPT_PREFIXES.some((p) => pathname.startsWith(p))) return <>{children}</>
   if (!session) return <>{children}</>
-  if (loading || mfaLoading || !aal) return <MfaLoader />
 
+  const ready = !loading && !mfaLoading && aal !== null
   // Aucun facteur vérifié atteignable (next = aal1) → enrôlement obligatoire.
-  if (aal.next === 'aal1') return <MfaEnrollment />
+  if (activating === userId || (ready && aal.next === 'aal1')) return <MfaEnrollment onStart={start} onDone={finish} />
+  if (!ready) return <MfaLoader />
   // Facteur présent mais session encore en AAL1 → challenge requis.
   if (aal.current === 'aal1' && aal.next === 'aal2') return <MfaChallenge />
 

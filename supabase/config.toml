@@ -38,3 +38,7 @@ verify_jwt = false
 # Définition du mot de passe via jeton d'invitation/reset maison (pas de session).
 [functions.set-password-with-token]
 verify_jwt = false
+
+# Validité d'un lien d'invitation ou d'oubli, sans le consommer (pas de session).
+[functions.check-setup-token]
+verify_jwt = false
