@@ -251,7 +251,7 @@ Deux patterns selon le contexte :
 - **En-tête** : fond blanc, bouclier et « Gëstu ETP » ; en marque blanche, logo ou nom du cabinet.
 - **Corps** : un titre, une phrase qui commence par « Bonjour », les informations utiles dans un encadré, un seul bouton.
 - **Pied** : raison de l'envoi, adresse d'assistance, désabonnement pour les rappels.
-- **Objet** : l'action attendue d'abord, puis la mission. Jamais de constat ni de contrôle dans un e-mail au client.
+- **Objet** : l'action attendue d'abord, puis la mission. Jamais de constat dans un e-mail au client : il se lit après connexion.
 
 **Règles :**
 1. **Échappement obligatoire** : tout contenu utilisateur (mission name, evidence name, etc.) est échappé par `renderEmail()`. Aucun `dangerouslySetInnerHTML`-équivalent en email.
