@@ -33,7 +33,7 @@ function legacyProof(search: string): LinkProof | null {
 async function readLink(hash: string, search: string): Promise<SetupLink> {
   const token = new URLSearchParams(hash.replace(/^#/, '')).get('setup_token')
   if (token) {
-    const res = await invokeEdgeFunction<CheckResponse>('check-setup-token', { setup_token: token })
+    const res = await invokeEdgeFunction<CheckResponse>('set-password-with-token', { setup_token: token, check: true })
     if (!res.ok || typeof res.data?.valid !== 'boolean') {
       // Contrôle en panne : on laisse continuer, le lien et les critères sont revérifiés à l'enregistrement.
       console.error('useSetupLink:', res.error ?? 'réponse inattendue')
