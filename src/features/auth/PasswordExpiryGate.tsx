@@ -4,6 +4,10 @@ import { useAuth } from '../../hooks/useAuth'
 import { usePasswordPolicy } from '../../hooks/usePasswordPolicy'
 import { checkPasswordRules, passwordMeetsPolicy } from '../../lib/passwordPolicy'
 import { PasswordCriteria } from '../../components/ui/PasswordCriteria'
+import { PasswordField } from '../../components/ui/PasswordField'
+import { CTA_CLASS } from '../../components/vault/authFieldStyles'
+import { AuthLayout } from './layout/AuthLayout'
+import { AuthNotice } from './layout/AuthNotice'
 import { useChangePassword } from '../profile/useChangePassword'
 
 // Barrière de rotation : montée sous MfaGate. Si la rotation est active et le mot
@@ -53,31 +57,24 @@ function ForcedPasswordChange(): JSX.Element {
   const canSubmit = passwordMeetsPolicy(password, policy) && confirmMatches && current !== '' && !changing
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[#1B4332] px-4">
-      <form onSubmit={handleSubmit} className="w-full max-w-sm rounded-2xl bg-white p-8 shadow-xl">
-        <h1 className="text-[17px] font-semibold text-gray-900">Mot de passe expiré</h1>
-        <p className="mt-2 text-[13px] leading-relaxed text-gray-500">
-          Par mesure de sécurité, votre mot de passe doit être renouvelé pour continuer.
-        </p>
-        <input type="password" value={current} onChange={(e) => setCurrent(e.target.value)}
-          placeholder="Mot de passe actuel" aria-label="Mot de passe actuel" autoComplete="current-password" required
-          className="mt-5 w-full rounded-lg border border-gray-200 px-3 py-2 text-[13px]" />
-        <input type="password" value={password} onChange={(e) => setPassword(e.target.value)}
-          placeholder="Nouveau mot de passe" autoComplete="new-password" required
-          className="mt-3 w-full rounded-lg border border-gray-200 px-3 py-2 text-[13px]" />
-        <input type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)}
-          placeholder="Confirmer" autoComplete="new-password" required
-          className="mt-3 w-full rounded-lg border border-gray-200 px-3 py-2 text-[13px]" />
-        {confirm.length > 0 && !confirmMatches && (
-          <p className="mt-2 text-[12px] text-red-500">Les mots de passe ne correspondent pas.</p>
-        )}
-        <PasswordCriteria password={password} policy={policy} tone="light" className="mt-3" />
-        {error && <p className="mt-3 text-[12px] text-red-500">{error}</p>}
-        <button type="submit" disabled={!canSubmit}
-          className="mt-5 w-full rounded-lg bg-[#1B4332] py-2.5 text-[13px] font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50">
-          {changing ? 'Mise à jour...' : 'Définir le nouveau mot de passe'}
+    <AuthLayout title="Mot de passe expiré" subtitle="Choisissez un nouveau mot de passe pour continuer.">
+      <form onSubmit={handleSubmit} className="space-y-5">
+        {error && <AuthNotice tone="error" title={error} />}
+        <PasswordField id="expired-current" label="Mot de passe actuel" value={current} onChange={setCurrent} autoComplete="current-password" disabled={changing} />
+        <div>
+          <PasswordField id="expired-new" label="Nouveau mot de passe" value={password} onChange={setPassword} autoComplete="new-password" disabled={changing} />
+          <PasswordCriteria password={password} policy={policy} tone="light" className="mt-3" />
+        </div>
+        <div>
+          <PasswordField id="expired-confirm" label="Confirmer le nouveau mot de passe" value={confirm} onChange={setConfirm} autoComplete="new-password" disabled={changing} />
+          {confirm.length > 0 && !confirmMatches && (
+            <p className="mt-2 text-[14px] text-[#9B2C20]">Les mots de passe ne correspondent pas.</p>
+          )}
+        </div>
+        <button type="submit" disabled={!canSubmit} className={CTA_CLASS}>
+          {changing ? 'Mise à jour...' : 'Enregistrer et continuer'}
         </button>
       </form>
-    </div>
+    </AuthLayout>
   )
 }

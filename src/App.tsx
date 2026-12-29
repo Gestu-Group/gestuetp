@@ -5,6 +5,7 @@ import { AuthProvider } from './features/auth/AuthContext'
 import { EditionProvider, useEdition } from './features/edition/EditionContext'
 import { APP_MODULES } from './features/edition/moduleRegistry'
 import { riskOverviewEnabled } from './features/risk/riskOverviewFlag'
+import { AccountStatusGate } from './features/auth/AccountStatusGate'
 import { MfaGate } from './features/auth/mfa/MfaGate'
 import { PasswordExpiryGate } from './features/auth/PasswordExpiryGate'
 import { OnboardingWelcome } from './features/onboarding/OnboardingWelcome'
@@ -271,12 +272,14 @@ function App() {
         <DemoLensProvider>
         <EditionProvider>
         <RecorderProvider>
+        <AccountStatusGate>
         <MfaGate>
         <PasswordExpiryGate>
         <AppRoutes />
         <OnboardingWelcome />
         </PasswordExpiryGate>
         </MfaGate>
+        </AccountStatusGate>
         </RecorderProvider>
         </EditionProvider>
         </DemoLensProvider>
