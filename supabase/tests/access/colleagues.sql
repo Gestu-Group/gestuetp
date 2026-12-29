@@ -536,6 +536,8 @@ insert into essais (qui, quoi, attendu, sql) values
   ('approbateur', 'voir qui conduit une autre mission', 'refus', $q$select 1 from public.client_mission_contacts() c where c.mission_id not in (select public.get_my_client_mission_ids())$q$),
   ('approbateur', 'lire la fiche du chef de mission', 'refus', $q$select 1 from public.users where id = pg_temp.id('chef')$q$),
   ('chef', 'lire les contacts réservés au client', 'refus', $q$select 1 from public.client_mission_contacts()$q$),
+  ('approbateur', 'lire la fiche du cabinet', 'refus', $q$select 1 from public.organizations o join public.missions m on m.cabinet_id = o.id where m.id = pg_temp.id('mission_client')$q$),
+  ('approbateur', 'lire la fiche de son organisation', 'permis', $q$select 1 from public.organizations o join public.missions m on m.client_id = o.id where m.id = pg_temp.id('mission_client')$q$),
   ('approbateur', 'lire directement les contestations', 'refus', $q$select 1 from public.result_contests$q$),
   ('approbateur', 'compter ses résultats en attente', 'permis', $q$select 1 from public.client_pending_results() p where p.mission_id = pg_temp.id('mission_client') and p.pending = 1$q$),
   ('approbateur', 'contester sans passer par le serveur', 'refus', $q$select public.decide_client_result(pg_temp.id('client_in_review'), pg_temp.id('approbateur'), false, 'x', false, null)$q$),
