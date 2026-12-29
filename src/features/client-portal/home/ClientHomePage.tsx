@@ -9,6 +9,7 @@ import { CARD, HomeSection } from './HomeSection'
 import { HomeError, HomeWithoutMission } from './HomeUnavailable'
 import { LaterSection } from './LaterSection'
 import { LatestNews } from './LatestNews'
+import { MissionContactCard } from './MissionContactCard'
 import { NextInterviewCard } from './NextInterviewCard'
 import { TaskRow } from './TaskRow'
 import { TodoSection } from './TodoSection'
@@ -67,6 +68,7 @@ function HomeContent({ home, readOnly }: { home: ClientHomeApi; readOnly: boolea
           {(interview !== null || home.interviewFailed) && (
             <NextInterviewCard interview={interview} missionId={interview?.mission.id ?? null} missionName={interview?.mission.name} failed={home.interviewFailed} />
           )}
+          {only && <MissionContactCard contact={only} />}
           <LatestNews />
         </div>
       </div>
