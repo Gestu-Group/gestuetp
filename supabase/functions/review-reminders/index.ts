@@ -2,7 +2,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2'
 import { corsHeaders } from '../_shared/cors.ts'
 import { sendEmail } from '../_shared/resend.ts'
 import { loadCabinetEmailBranding, buildEmailFrom, type CabinetEmailBranding } from '../_shared/email-branding.ts'
-import { reviewReminderHtml, reviewSubject, reviewInAppLabel, type ReviewPalier } from '../_shared/email-templates/review-reminder.ts'
+import { reviewReminderEmail, reviewInAppLabel, type ReviewPalier } from '../_shared/email-templates/review-reminder.ts'
 import { notify } from '../_shared/notify.ts'
 import { claimReminder, isCronCall, recordResendId, releaseReminder } from '../_shared/reminders.ts'
 
@@ -135,7 +135,7 @@ Deno.serve(async (req) => {
         const logType = `review_${palier}_${c.next_review_at!.slice(0, 10)}`
         const inAppType = `inapp_${logType}`
         const ctx = {
-          recipientFirstName: user.first_name || 'à vous',
+          recipientFirstName: user.first_name ?? '',
           assujettiName: org?.name ?? 'Assujetti',
           frameworkName: fwMap.get(c.framework_id) ?? 'Référentiel',
           dueDate: c.next_review_at!, daysUntil,
@@ -160,7 +160,7 @@ Deno.serve(async (req) => {
         }
         try {
           const branding = await getBranding(reg)
-          const r = await sendEmail({ to: user.email, subject: reviewSubject(palier, ctx), html: reviewReminderHtml(palier, ctx, branding), from: buildEmailFrom(branding) })
+          const r = await sendEmail({ to: user.email, ...reviewReminderEmail(palier, ctx, branding), from: buildEmailFrom(branding), replyTo: branding?.supportEmail ?? undefined })
           if (r.error) throw new Error(r.error)
           await recordResendId(admin, uid, logType, c.id, r.id)
           sent++

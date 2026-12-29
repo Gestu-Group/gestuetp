@@ -5,6 +5,7 @@ import { ACTION_PLAN } from './action-plan.ts'
 import { EXCHANGES } from './exchanges.ts'
 import { CLIENT_REVIEW } from './client-review.ts'
 import { PASSWORDS } from './passwords.ts'
+import { EMAILS } from './emails.ts'
 import { REMINDERS } from './reminders.ts'
 import { STEPS } from './steps.ts'
 
@@ -91,7 +92,7 @@ const invited: Partial<Persona> = { role: 'client', team: true, row: { status: '
 
 export const SCENARIOS: Scenario[] = [
   ...STEPS,
-  ...REMINDERS,
+  ...EMAILS, ...REMINDERS,
   { fn: 'client-review-assessment', label: 'approbateur invité par le cabinet', persona: invited, call: clientReview, want: 'accepté' },
   { fn: 'client-review-assessment', label: 'invité sans droit sur la mission', persona: { ...invited, team: false }, call: clientReview, want: 'refusé' },
   { fn: 'client-review-assessment', label: 'invité pour un autre client', persona: { ...invited, row: { status: 'client_review', client_org_id: 'autre' } }, call: clientReview, want: 'refusé' },

@@ -2,7 +2,9 @@ import { createClient } from 'npm:@supabase/supabase-js@2'
 import { corsHeaders } from '../_shared/cors.ts'
 import { logActivity } from '../_shared/audit-log.ts'
 import { sendEmail } from '../_shared/resend.ts'
-import { clientInviteTemplate } from '../_shared/email-templates.ts'
+import type { SetupLink } from '../_shared/email-templates/auth.ts'
+import { portalInviteEmail } from '../_shared/email-templates/portal-invite.ts'
+import { inviterName } from '../_shared/inviter.ts'
 import { buildEmailFrom, loadCabinetEmailBranding } from '../_shared/email-branding.ts'
 import { resolveCabinetSiteUrl } from '../_shared/cabinet-site-url.ts'
 import { createSetupToken, buildSetupLink } from '../_shared/setup-token.ts'
@@ -67,7 +69,7 @@ Deno.serve(async (req) => {
       contactId = c.id; isNew = true
     }
 
-    let inviteLink: string | null = null
+    let inviteLink: SetupLink | null = null
     if (isNew) {
       const { data: authUsers } = await admin.auth.admin.listUsers()
       const existingAuth = authUsers?.users?.find((u) => u.email === email)
@@ -96,20 +98,18 @@ Deno.serve(async (req) => {
     if (userId) {
       const siteUrl = await resolveCabinetSiteUrl(admin, caller.organization_id)
       const tokenRes = await createSetupToken(admin, { userId, purpose: 'invite', ttlHours: 24 })
-      inviteLink = 'error' in tokenRes ? null : buildSetupLink(siteUrl, tokenRes.raw)
+      inviteLink = 'error' in tokenRes ? null : { url: buildSetupLink(siteUrl, tokenRes.raw), expiresAt: tokenRes.expiresAt }
     }
 
     let emailSent = false
     if (inviteLink) {
-      const { data: vendor } = await admin.from('organizations').select('name').eq('id', vendorOrgId).single()
       const { data: reg } = await admin.from('organizations').select('name').eq('id', caller.organization_id).single()
       const branding = await loadCabinetEmailBranding(admin, caller.organization_id)
       const r = await sendEmail({
         to: email,
-        subject: `Invitation : évaluation sécurité (${(vendor?.name as string) ?? 'votre société'})`,
-        html: clientInviteTemplate({
-          contactName: name, cabinetName: (reg?.name as string) ?? 'Autorité de régulation',
-          missionTitle: 'Auto-évaluation sécurité', inviteLink, branding,
+        ...portalInviteEmail({
+          kind: 'fournisseur', contactName: name, email, orgName: (reg?.name as string) ?? 'Autorité de régulation',
+          inviter: await inviterName(admin, caller.id), existing: !isNew, link: inviteLink, branding,
         }),
         from: buildEmailFrom(branding), replyTo: branding?.supportEmail ?? undefined,
       })

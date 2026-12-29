@@ -1,7 +1,7 @@
 import { corsHeaders } from '../_shared/cors.ts'
 import { requirePlatformOwner, logAdminAction } from '../_shared/auth-platform-owner.ts'
 import { sendEmail } from '../_shared/resend.ts'
-import { cabinetOwnerInviteTemplate } from '../_shared/email-templates/auth.ts'
+import { ownerInviteEmail } from '../_shared/email-templates/auth.ts'
 import { resolveCabinetSiteUrl } from '../_shared/cabinet-site-url.ts'
 import { createSetupToken, buildSetupLink } from '../_shared/setup-token.ts'
 import { loadCabinetEmailBranding } from '../_shared/email-branding.ts'
@@ -183,19 +183,15 @@ Deno.serve(async (req) => {
     const siteUrl = await resolveCabinetSiteUrl(admin, orgId)
     let invitationSent = false
     const tokenRes = await createSetupToken(admin, { userId: ownerProfileId, purpose: 'invite', ttlHours: 24, createdBy: owner.id })
-    const link = 'error' in tokenRes ? null : buildSetupLink(siteUrl, tokenRes.raw)
+    const link = 'error' in tokenRes ? null : { url: buildSetupLink(siteUrl, tokenRes.raw), expiresAt: tokenRes.expiresAt }
     if (!link) {
       console.warn('[admin-create-cabinet] token warning:', 'error' in tokenRes ? tokenRes.error : 'no token')
     } else {
+      const to = body.owner_email.trim().toLowerCase()
+      const branding = await loadCabinetEmailBranding(admin, orgId)
       const sendResult = await sendEmail({
-        to: body.owner_email.trim().toLowerCase(),
-        subject: `Bienvenue sur Gëstu ETP (${body.name})`,
-        html: cabinetOwnerInviteTemplate({
-          firstName: body.owner_first_name.trim(),
-          cabinetName: body.name,
-          link,
-          branding: await loadCabinetEmailBranding(admin, orgId),
-        }),
+        to,
+        ...ownerInviteEmail({ firstName: body.owner_first_name.trim(), email: to, orgName: body.name, link, branding }),
       })
       if (sendResult.error) {
         console.warn('[admin-create-cabinet] sendEmail warning:', sendResult.error)

@@ -246,21 +246,15 @@ Deux patterns selon le contexte :
 
 ## 10. Templates email (Resend)
 
-**Provider** : Resend, helper `supabase/functions/_shared/resend.ts`. Sender par défaut `noreply@gestucomply.com`.
+**Un seul gabarit** : `supabase/functions/_shared/email-templates/layout.ts` (`renderEmail`). Les modèles fournissent des textes en clair ; mise en page, échappement et version texte s'y font une seule fois.
 
-**Charpente commune (table-based pour compatibilité Outlook / Gmail / Apple Mail)** :
-
-| Bloc | Style |
-|------|-------|
-| Header | Fond `#1B4332` · pavé or 36×36 · titre Gëstu (« ë » or) + sous-titre produit en majuscules |
-| Body | Fond blanc · padding 28 px · titre 18 px gras forest-900 · corps 14 px lh 1.65 |
-| Card de contexte | Fond `#FAFAF8` · bordure `#E5E7EB` · radius 10 px · meta en 12 px gris |
-| Stripe ton | Bordure gauche 3 px colorée selon palier (bleu / ambre / rouge) |
-| CTA principal | Bouton plein vert forêt (J+3 et J+7) ou or (J+14 urgence) |
-| Footer | Fond `#FAFAF8` · 11 px · lien désabonnement obligatoire |
+- **En-tête** : fond blanc, bouclier et « Gëstu ETP » ; en marque blanche, logo ou nom du cabinet.
+- **Corps** : un titre, une phrase qui commence par « Bonjour », les informations utiles dans un encadré, un seul bouton.
+- **Pied** : raison de l'envoi, adresse d'assistance, désabonnement pour les rappels.
+- **Objet** : l'action attendue d'abord, puis la mission. Jamais de constat dans un e-mail au client : il se lit après connexion.
 
 **Règles :**
-1. **Échappement obligatoire** : tout contenu utilisateur (mission name, evidence name, etc.) passe par `escapeHtml()`. Aucun `dangerouslySetInnerHTML`-équivalent en email.
+1. **Échappement obligatoire** : tout contenu utilisateur (mission name, evidence name, etc.) est échappé par `renderEmail()`. Aucun `dangerouslySetInnerHTML`-équivalent en email.
 2. **Lien de désabonnement** : présent dans CHAQUE email automatique (relance, digest). Pointe vers `/unsubscribe?token=...`.
 3. **Ton qui escalade** : J+3 courtois, J+7 ferme, J+14 final (mention escalade direction).
 4. **Largeur max 600 px** : conforme aux clients mail. Pas de CSS Grid / Flexbox dans les emails - `<table>` uniquement.

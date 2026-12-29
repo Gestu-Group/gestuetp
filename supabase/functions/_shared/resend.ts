@@ -6,6 +6,8 @@ interface SendEmailParams {
   to: string
   subject: string
   html: string
+  /** Même message sans mise en forme. */
+  text?: string
   /** "Audit&Co Sénégal via Gëstu <noreply@gestugroup.com>" ou défaut Gëstu */
   from?: string
   /** Reply-To pour rediriger les réponses vers le support cabinet */
@@ -17,7 +19,7 @@ interface ResendResponse {
   error?: string
 }
 
-export async function sendEmail({ to, subject, html, from, replyTo }: SendEmailParams): Promise<ResendResponse> {
+export async function sendEmail({ to, subject, html, text, from, replyTo }: SendEmailParams): Promise<ResendResponse> {
   const apiKey = Deno.env.get('RESEND_API_KEY')
   if (!apiKey) {
     console.error('[resend] RESEND_API_KEY non configurée')
@@ -32,6 +34,7 @@ export async function sendEmail({ to, subject, html, from, replyTo }: SendEmailP
     subject,
     html,
   }
+  if (text) payload.text = text
   if (replyTo) {
     payload.reply_to = [replyTo]
   }

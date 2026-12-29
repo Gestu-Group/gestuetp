@@ -2,7 +2,9 @@ import { createClient } from 'npm:@supabase/supabase-js@2'
 import { corsHeaders } from '../_shared/cors.ts'
 import { logActivity } from '../_shared/audit-log.ts'
 import { sendEmail } from '../_shared/resend.ts'
-import { clientInviteTemplate } from '../_shared/email-templates.ts'
+import type { SetupLink } from '../_shared/email-templates/auth.ts'
+import { portalInviteEmail } from '../_shared/email-templates/portal-invite.ts'
+import { inviterName } from '../_shared/inviter.ts'
 import { buildEmailFrom, loadCabinetEmailBranding } from '../_shared/email-branding.ts'
 import { resolveCabinetSiteUrl } from '../_shared/cabinet-site-url.ts'
 import { createSetupToken, buildSetupLink } from '../_shared/setup-token.ts'
@@ -116,7 +118,7 @@ Deno.serve(async (req) => {
     // Le lien de mot de passe (jeton maison) sert UNIQUEMENT à composer l'email :
     // il n'est jamais renvoyé dans la réponse HTTP (séparation des tâches - un
     // auditeur ne doit pas pouvoir récupérer le jeton du client et poser son mdp).
-    let inviteLink: string | null = null
+    let inviteLink: SetupLink | null = null
     let emailSent = false
 
     if (existingContacts && existingContacts.length > 0) {
@@ -227,7 +229,7 @@ Deno.serve(async (req) => {
 
         // Lien de définition de mot de passe (jeton maison, 24 h) - immunisé aux scanners.
         const tokenRes = await createSetupToken(admin, { userId: newUser.id as string, purpose: 'invite', ttlHours: 24 })
-        inviteLink = 'error' in tokenRes ? null : buildSetupLink(siteUrl, tokenRes.raw)
+        inviteLink = 'error' in tokenRes ? null : { url: buildSetupLink(siteUrl, tokenRes.raw), expiresAt: tokenRes.expiresAt }
       }
 
       // Lier le user_id au contact et passer en status invited
@@ -263,7 +265,7 @@ Deno.serve(async (req) => {
     if (!inviteLink && userId) {
       // Utilisateur existant : lien de définition de mot de passe (jeton maison, 24 h).
       const tokenRes = await createSetupToken(admin, { userId, purpose: 'invite', ttlHours: 24 })
-      inviteLink = 'error' in tokenRes ? null : buildSetupLink(siteUrl, tokenRes.raw)
+      inviteLink = 'error' in tokenRes ? null : { url: buildSetupLink(siteUrl, tokenRes.raw), expiresAt: tokenRes.expiresAt }
     }
 
     if (inviteLink) {
@@ -276,13 +278,9 @@ Deno.serve(async (req) => {
 
       const emailResult = await sendEmail({
         to: email,
-        subject: `Invitation au portail client : ${missionTitle}`,
-        html: clientInviteTemplate({
-          contactName: contact_name,
-          cabinetName,
-          missionTitle,
-          inviteLink,
-          branding,
+        ...portalInviteEmail({
+          kind: 'client', contactName: contact_name, email, orgName: cabinetName, missionName: missionTitle,
+          inviter: await inviterName(admin, callerProfile.id), existing: !isNewUser, link: inviteLink, branding,
         }),
         from: buildEmailFrom(branding),
         replyTo: branding?.supportEmail ?? undefined,
