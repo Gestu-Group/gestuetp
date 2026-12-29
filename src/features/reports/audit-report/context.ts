@@ -36,6 +36,16 @@ export interface EvidenceDoc {
   created_at: string
 }
 
+/** Réserve de l'entité auditée sur un résultat validé, avec l'échange qui la précède. */
+export interface ClientReserve {
+  assessmentId: string
+  text: string
+  expressedAt: string
+  expressedBy: string | null
+  position: string | null
+  response: string | null
+}
+
 export interface AuditReportData {
   mission: MissionDetail
   members: MissionMemberRow[]
@@ -55,6 +65,7 @@ export interface AuditReportData {
   cabinetPrimaryColor: string | null
   cabinetAccentColor: string | null
   evidenceDocs: EvidenceDoc[]
+  clientReserves?: ClientReserve[]
   /** Décoré par createContext, pas requis côté loader. */
   totals?: AuditTotals
   domainStats?: DomainStat[]

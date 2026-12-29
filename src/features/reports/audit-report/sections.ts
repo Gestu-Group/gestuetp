@@ -15,7 +15,7 @@ import { memberName, statusLabel, truncate } from './utils'
 import {
   clientLabel, describeVerdict, generateActionPlanNarrative, generateConclusionNarrative,
   generateContextNarrative, generateDomainNarrative, generateExecutiveNarrative,
-  generateMethodologyNarrative, generateNCFactSheet, generateRecommendationNarrative,
+  generateMethodologyNarrative, generateNCFactSheet, generateRecommendationNarrative, reservesConclusion,
 } from '../auditReportNarratives'
 
 // ── Section 01 — Contexte ─────────────────────────────────────────────────
@@ -174,6 +174,9 @@ function drawNCFactSheet(ctx: DocContext, a: AssessmentWithControl, idx: number,
   drawNCBlock(ctx, 'Impact', sheet.impact, RED)
   drawNCBlock(ctx, 'Recommandation', sheet.recommendation, GREEN)
   drawNCBlock(ctx, 'Justification de la classification', sheet.severityRationale, TEXT_700)
+  if (ctx.data.clientReserves?.some((r) => r.assessmentId === a.id)) {
+    drawNCBlock(ctx, 'Position de l’entité auditée', 'Résultat validé avec réserve. Le détail figure en section 08, consacrée aux réserves de l’entité auditée.', ORANGE)
+  }
 
   // Méta-données pied de fiche
   checkPage(ctx, 14)
@@ -304,12 +307,13 @@ export function drawSection07ActionPlan(ctx: DocContext): void {
   }
 }
 
-// ── Section 08 — Conclusion + signataires ─────────────────────────────────
+// ── Section 08, ou 09 s'il y a des réserves — Conclusion + signataires ─────────────────────────────────
 
-export function drawSection08Conclusion(ctx: DocContext, _clientLogo: LogoData | null): void {
-  drawSectionBanner(ctx, '08', 'Conclusion et opinion d’audit', 'Verdict argumenté, conditions de délivrance et signatures')
+export function drawConclusion(ctx: DocContext, _clientLogo: LogoData | null): void {
+  const reserves = ctx.data.clientReserves?.length ?? 0
+  drawSectionBanner(ctx, reserves > 0 ? '09' : '08', 'Conclusion et opinion d’audit', 'Verdict argumenté, conditions de délivrance et signatures')
 
-  writeParagraphs(ctx, generateConclusionNarrative(ctx.data), { gap: 4 })
+  writeParagraphs(ctx, [...generateConclusionNarrative(ctx.data), ...(reserves > 0 ? [reservesConclusion(reserves)] : [])], { gap: 4 })
 
   // Encadré verdict
   const v = describeVerdict(ctx.data.totals.conformityScore, ctx.data.totals.ncMajor)
