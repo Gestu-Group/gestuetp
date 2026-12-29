@@ -1,18 +1,20 @@
 import { useRef, useState, useCallback } from 'react'
 import type { FormEvent } from 'react'
-import { useMfa } from './useMfa'
+import { INVALID_CODE, useMfa } from './useMfa'
 import { useAuth } from '../../../hooks/useAuth'
 import { MfaShell } from './MfaShell'
 import { OtpInput } from '../../../components/ui/OtpInput'
+import { CTA_CLASS } from '../../../components/vault/authFieldStyles'
+import { AuthNotice } from '../layout/AuthNotice'
+import { LostDeviceHelp } from './LostDeviceHelp'
 
 // Challenge à la connexion : l'utilisateur a déjà un ou plusieurs facteurs TOTP
 // vérifiés et saisit le code de l'un d'eux pour élever la session en AAL2. Le code se soumet
 // automatiquement dès les 6 chiffres saisis ; sur erreur il est vidé et refocalisé.
 
 export function MfaChallenge(): JSX.Element {
-  const { refreshMfa, signOut, profile, session } = useAuth()
+  const { refreshMfa } = useAuth()
   const { busy, error, verifyAnyFactor } = useMfa()
-  const account = profile?.email ?? session?.user?.email ?? null
   const [code, setCode] = useState('')
   const [attempt, setAttempt] = useState(0)
   const verifyingRef = useRef(false)
@@ -29,27 +31,19 @@ export function MfaChallenge(): JSX.Element {
   const onSubmit = (e: FormEvent): void => { e.preventDefault(); void submit(code) }
 
   return (
-    <MfaShell title="Vérification en deux étapes" subtitle="Saisissez le code de votre application">
-      {account && (
-        <div className="mb-5 flex items-center justify-center gap-2 rounded-lg bg-gray-50 px-3 py-2 text-[13px] text-gray-500">
-          <span className="text-gray-400">Compte&nbsp;:</span>
-          <span className="truncate font-medium text-gray-700">{account}</span>
-        </div>
-      )}
-      <form onSubmit={onSubmit} className="space-y-4">
+    <MfaShell title="Vérification en deux étapes" subtitle="Saisissez le code à 6 chiffres affiché dans votre application d'authentification.">
+      <form onSubmit={onSubmit} className="space-y-6">
+        {error && (
+          <AuthNotice tone="error" title={error}>
+            {error === INVALID_CODE && 'Attendez le prochain code dans votre application, puis saisissez-le.'}
+          </AuthNotice>
+        )}
         <OtpInput key={attempt} value={code} onChange={setCode} onComplete={submit} disabled={busy} autoFocus invalid={!!error} />
-        {error ? <p className="text-center text-sm" style={{ color: 'var(--color-error)' }}>{error}</p> : null}
-        <button
-          type="submit" disabled={busy || code.length < 6}
-          className="w-full rounded-lg py-3 font-semibold text-white transition-opacity disabled:opacity-50"
-          style={{ backgroundColor: 'var(--color-forest-900)' }}
-        >
+        <button type="submit" disabled={busy || code.length < 6} className={CTA_CLASS}>
           {busy ? 'Vérification...' : 'Vérifier'}
         </button>
       </form>
-      <button onClick={() => { void signOut() }} className="mt-5 w-full text-center text-xs text-gray-400 hover:text-gray-600">
-        Se déconnecter
-      </button>
+      <div className="mt-4"><LostDeviceHelp /></div>
     </MfaShell>
   )
 }

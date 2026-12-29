@@ -8,8 +8,6 @@ cd "$(dirname "$0")/.."
 
 # Exceptions : fichier|raison. Ajouter une ligne est un choix à justifier en relecture.
 EXCEPTIONS='
-src/components/vault/VaultBrandPanel.tsx|connexion : écran hors menu
-src/features/branding/BrandedBrandPanel.tsx|connexion : écran hors menu
 src/pages/UnsubscribePage.tsx|page publique hors menu
 src/features/hub/ProductLauncher.tsx|Hub : écran hors menu
 src/features/hub/HubCockpit.tsx|Hub : écran hors menu

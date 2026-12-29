@@ -6,6 +6,7 @@ import type { TotpEnrollment } from './useMfa'
 import { useAuth } from '../../../hooks/useAuth'
 import { MfaShell } from './MfaShell'
 import { OtpInput } from '../../../components/ui/OtpInput'
+import { CTA_CLASS } from '../../../components/vault/authFieldStyles'
 
 // Enrôlement TOTP forcé : affiché quand la MFA est obligatoire et qu'aucun
 // facteur vérifié n'existe. Bloque l'accès tant que le facteur n'est pas confirmé.
@@ -13,7 +14,7 @@ import { OtpInput } from '../../../components/ui/OtpInput'
 // indépendamment du format de qr_code renvoyé par gotrue.
 
 export function MfaEnrollment(): JSX.Element {
-  const { refreshMfa, signOut } = useAuth()
+  const { refreshMfa } = useAuth()
   const { busy, error, enrollTotp, verifyCode } = useMfa()
   const [enroll, setEnroll] = useState<TotpEnrollment | null>(null)
   const [qrPng, setQrPng] = useState<string | null>(null)
@@ -48,7 +49,7 @@ export function MfaEnrollment(): JSX.Element {
   const onSubmit = (ev: FormEvent): void => { ev.preventDefault(); void submit(code) }
 
   return (
-    <MfaShell title="Sécurisez votre compte" subtitle="Authentification à deux facteurs requise">
+    <MfaShell title="Sécurisez votre compte" subtitle="Ajoutez une application d'authentification à votre compte.">
       {loadErr ? (
         <p className="text-sm" style={{ color: 'var(--color-error)' }}>
           Configuration indisponible pour le moment. Rechargez la page ou réessayez plus tard.
@@ -57,11 +58,11 @@ export function MfaEnrollment(): JSX.Element {
         <p className="text-sm text-gray-500">Préparation en cours&hellip;</p>
       ) : (
         <>
-          <p className="text-[13px] text-gray-500 leading-relaxed mb-4">
+          <p className="text-[14px] text-gray-700 leading-[22px] mb-4">
             Une dernière étape, en 30 secondes. La double authentification protège votre compte :
             même si votre mot de passe était compromis, personne ne pourrait se connecter sans ce second facteur.
           </p>
-          <ol className="text-sm text-gray-600 space-y-1 mb-4 list-decimal list-inside">
+          <ol className="text-[14px] text-gray-700 space-y-1 mb-4 list-decimal list-inside">
             <li>Ouvrez votre application d&apos;authentification (Google Authenticator, Microsoft Authenticator, Authy&hellip;).</li>
             <li>Scannez ce QR code, puis saisissez le code à 6 chiffres généré.</li>
           </ol>
@@ -73,13 +74,13 @@ export function MfaEnrollment(): JSX.Element {
                 className="w-44 h-44 rounded-lg border border-gray-200 bg-white p-2"
               />
             ) : (
-              <div className="w-44 h-44 rounded-lg border border-gray-200 bg-gray-50 flex items-center justify-center text-xs text-gray-400">
+              <div className="w-44 h-44 rounded-lg border border-gray-200 bg-gray-50 flex items-center justify-center text-xs text-gray-600">
                 Génération du QR&hellip;
               </div>
             )}
           </div>
           <details className="mb-4">
-            <summary className="text-xs text-gray-500 cursor-pointer">Impossible de scanner&nbsp;? Saisie manuelle</summary>
+            <summary className="text-[14px] text-gray-700 cursor-pointer py-2">Impossible de scanner&nbsp;? Saisie manuelle</summary>
             <code className="block mt-2 text-xs bg-gray-50 border border-gray-200 rounded p-2 break-all">{enroll.secret}</code>
           </details>
           <form onSubmit={onSubmit} className="space-y-3">
@@ -87,17 +88,13 @@ export function MfaEnrollment(): JSX.Element {
             {error ? <p className="text-center text-sm" style={{ color: 'var(--color-error)' }}>{error}</p> : null}
             <button
               type="submit" disabled={busy || code.length < 6}
-              className="w-full text-white font-semibold rounded-lg py-3 disabled:opacity-50"
-              style={{ backgroundColor: 'var(--color-forest-900)' }}
+              className={CTA_CLASS}
             >
               {busy ? 'Vérification...' : 'Activer et continuer'}
             </button>
           </form>
         </>
       )}
-      <button onClick={() => { void signOut() }} className="mt-5 text-xs text-gray-400 hover:text-gray-600 w-full text-center">
-        Se déconnecter
-      </button>
     </MfaShell>
   )
 }
