@@ -1,7 +1,7 @@
 import { useState, useCallback } from 'react'
-import { supabase } from '../../../lib/supabase'
-import { readInvokeError } from '../../../lib/edgeError'
-import type { EvidenceDeclineReason } from '../../../types/database.types'
+import { supabase } from '../../../../lib/supabase'
+import { readInvokeError } from '../../../../lib/edgeError'
+import type { EvidenceDeclineReason } from '../../../../types/database.types'
 
 interface DeclineParams {
   evidenceRequestIds: string[]
@@ -9,9 +9,11 @@ interface DeclineParams {
   justification: string
 }
 
+interface Outcome { ok: boolean; error?: string }
+
 interface DeclineResult {
-  declineDocument: (params: DeclineParams) => Promise<{ ok: boolean; error?: string }>
-  cancelDeclaration: (evidenceRequestIds: string[]) => Promise<{ ok: boolean; error?: string }>
+  declineDocument: (params: DeclineParams) => Promise<Outcome>
+  cancelDeclaration: (evidenceRequestIds: string[]) => Promise<Outcome>
   submitting: boolean
 }
 

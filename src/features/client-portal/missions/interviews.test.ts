@@ -5,7 +5,7 @@ import { durationLabel, interviewWhen, upcomingInterviews, type ClientInterview 
 
 const base: ClientInterview = {
   id: 'i', title: 'Sauvegardes', scheduled_date: '2098-06-30', scheduled_time: '10:30:00', duration_minutes: 90,
-  location: null, status: 'scheduled', auditor_name: null, topics: [],
+  location: null, status: 'scheduled', auditor_name: null, topics: [], reschedule_requested_at: null,
 }
 
 describe('entretiens du portail', () => {

@@ -214,6 +214,7 @@ begin
   insert into ids values ('entretien', v_id);
   insert into public.audit_topics (mission_id, name) values (m.id, 'Test sujet') returning id into v_ver;
   insert into public.interview_topics (interview_id, topic_id) values (v_id, v_ver);
+  insert into public.interview_reschedule_requests (interview_id, mission_id, message, requested_by) values (v_id, m.id, 'Test', pg_temp.id('approbateur'));
   -- Contact en lecture seule, et questionnaires : mission en cours, mission clôturée.
   v_auth := gen_random_uuid(); v_user := gen_random_uuid();
   insert into auth.users (id, email, aud, role) values (v_auth, v_auth || '@collegue.test', 'authenticated', 'authenticated');
@@ -349,6 +350,15 @@ insert into essais (qui, quoi, attendu, sql) values
   ('serveur', 'supprimer une mission avec ses documents et demandes', 'permis', $q$insert into public.documents (mission_id, uploaded_by, file_name, file_path, evidence_request_id) values (pg_temp.id('mission'), pg_temp.id('approbateur'), 'x', 'x', pg_temp.id('demande')); delete from public.missions where id = pg_temp.id('mission_debut'); select 1 where not exists (select 1 from public.missions where id = pg_temp.id('mission_debut'))$q$),
   ('approbateur', 'recalculer les demandes sans passer par le serveur', 'refus', $q$select public.refresh_evidence_requests(pg_temp.id('mission'))$q$),
   ('approbateur', 'annuler un entretien', 'refus', $q$update public.interview_schedules set status = 'cancelled' where id = pg_temp.id('entretien')$q$),
+  ('approbateur', 'voir que sa demande d''un autre horaire est en cours', 'permis', $q$select 1 from public.client_mission_interviews(pg_temp.id('mission')) i where i.id = pg_temp.id('entretien') and i.reschedule_requested_at is not null$q$),
+  ('approbateur', 'lire directement les demandes d''horaire', 'refus', $q$select 1 from public.interview_reschedule_requests$q$),
+  ('approbateur', 'demander un autre horaire sans passer par le serveur', 'refus', $q$insert into public.interview_reschedule_requests (interview_id, mission_id, message) values (pg_temp.id('entretien'), pg_temp.id('mission'), 'x')$q$),
+  ('auditeur', 'lire la demande d''un autre horaire', 'permis', $q$select 1 from public.interview_reschedule_requests where interview_id = pg_temp.id('entretien')$q$),
+  ('seul', 'lire les demandes d''horaire d''un autre cabinet', 'refus', $q$select 1 from public.interview_reschedule_requests where interview_id = pg_temp.id('entretien')$q$),
+  ('auditeur', 'fermer une demande d''horaire sans prévenir le client', 'refus', $q$update public.interview_reschedule_requests set handled_at = now()$q$),
+  ('auditeur', 'changer l''horaire ferme la demande', 'permis', $q$update public.interview_schedules set scheduled_time = '15:00' where id = pg_temp.id('entretien'); select 1 from public.interview_reschedule_requests where interview_id = pg_temp.id('entretien') and handled_at is not null$q$),
+  ('auditeur', 'changer le lieu garde la demande', 'permis', $q$update public.interview_schedules set location = 'Salle C' where id = pg_temp.id('entretien'); select 1 from public.interview_reschedule_requests where interview_id = pg_temp.id('entretien') and handled_at is null$q$),
+  ('serveur', 'ouvrir une demande d''horaire sur un entretien annulé', 'erreur 23514 interview_not_ahead', $q$update public.interview_schedules set status = 'cancelled' where id = pg_temp.id('entretien'); insert into public.interview_reschedule_requests (interview_id, mission_id, message) values (pg_temp.id('entretien'), pg_temp.id('mission'), 'x')$q$),
   ('auditeur', 'annuler un entretien', 'permis', $q$update public.interview_schedules set status = 'cancelled' where id = pg_temp.id('entretien')$q$),
   ('approbateur', 'lire une demande de document', 'permis', $q$select 1 from public.mission_evidence_requests where id = pg_temp.id('demande')$q$),
   ('approbateur', 'classer une demande de document', 'refus', $q$update public.mission_evidence_requests set status = 'accepted' where id = pg_temp.id('demande')$q$),

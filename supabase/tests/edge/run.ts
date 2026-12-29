@@ -8,7 +8,7 @@ import { SCENARIOS } from './scenarios.ts'
 
 /** « isolé » : refusé ou introuvable. « invalide » : rejeté (400). Aucun des deux n'écrit. */
 type Want = 'refusé' | 'isolé' | 'accepté' | 'invalide' | 'retenu' | 'fait' | 'conflit' | 'panne' | 'essai' | '401'
-interface Job { fn: string; label: string; persona: Persona; call: Call; want: Want; itemized?: boolean; text?: string; stores?: string; deletes?: string; leaves?: string[]; stays?: string[] }
+interface Job { fn: string; label: string; persona: Persona; call: Call; want: Want; itemized?: boolean; text?: string; stores?: string; deletes?: string; leaves?: string[]; stays?: string[]; hides?: string }
 
 const [root, configPath, filter] = Deno.args
 const GENERIC: Record<string, unknown> = {
@@ -48,6 +48,7 @@ function verdict(j: Job, o: Outcome): boolean {
   if (o.status === 0) return false
   const sent = o.sent.join('\n')
   if (j.stores && !o.stored.some((s) => s.includes(j.stores!))) return false
+  if (j.hides && o.stored.some((s) => s.includes(j.hides!))) return false
   if (j.deletes && !o.writes.includes(`DELETE ${j.deletes}`)) return false
   if (j.leaves?.some((t) => !sent.includes(t)) || j.stays?.some((t) => sent.includes(t))) return false
   if (j.want === '401') return o.status === 401 && o.writes.length === 0 && (!j.text || o.text.includes(j.text))
@@ -77,7 +78,7 @@ const present = [...Deno.readDirSync(root)].filter((d) => d.isDirectory && !d.na
 const gaps = inventory(present)
 const jobs: Job[] = present.filter((fn) => RULES[fn]).flatMap((fn) => jobsFor(fn, RULES[fn]))
 for (const s of SCENARIOS) {
-  if (present.includes(s.fn)) jobs.push({ fn: s.fn, label: s.label, persona: { ...INSIDER, ...s.persona }, call: s.call, want: s.want, text: s.text, stores: s.stores, deletes: s.deletes, leaves: s.leaves, stays: s.stays })
+  if (present.includes(s.fn)) jobs.push({ fn: s.fn, label: s.label, persona: { ...INSIDER, ...s.persona }, call: s.call, want: s.want, text: s.text, stores: s.stores, hides: s.hides, deletes: s.deletes, leaves: s.leaves, stays: s.stays })
 }
 const selected = filter ? jobs.filter((j) => filter.split(',').includes(j.fn)) : jobs
 const outcomes = await pool(selected, 8, async (j) => (await run(root, j.fn, j.persona, [j.call]))[0])

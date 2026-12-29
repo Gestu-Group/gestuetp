@@ -25,6 +25,8 @@ export interface Scenario {
   /** Textes qui doivent, ou ne doivent pas, figurer dans ce qui part vers l'IA ou la messagerie. */
   leaves?: string[]
   stays?: string[]
+  /** Texte qui ne doit être enregistré nulle part. */
+  hides?: string
 }
 
 function orgChartFile(): FormData {

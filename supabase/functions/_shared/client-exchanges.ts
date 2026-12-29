@@ -21,7 +21,8 @@ export type ExchangeMessage =
   | { kind: 'documents'; count: number; dueDate: string }
   | { kind: 'reissued'; name: string; comment: string }
   | { kind: 'questionnaire'; dueDate: string | null }
-  | { kind: 'interview_scheduled' | 'interview_updated' | 'interview_postponed' | 'interview_cancelled'; title: string; when: string }
+  | { kind: 'interviews_planned'; count: number; from: string }
+  | { kind: 'interview_scheduled' | 'interview_updated' | 'interview_postponed' | 'interview_cancelled' | 'interview_kept'; title: string; when: string }
 
 function wording(m: ExchangeMessage): { title: string; body: string; intro: string } {
   switch (m.kind) {
@@ -45,16 +46,27 @@ function wording(m: ExchangeMessage): { title: string; body: string; intro: stri
         intro: `un questionnaire attend vos réponses${due}. Vous pouvez le remplir en plusieurs fois.`,
       }
     }
+    case 'interviews_planned':
+      return {
+        title: 'Entretiens prévus', body: `${m.count} entretiens sont prévus à partir du ${frenchDate(m.from)}.`,
+        intro: `${m.count} entretiens sont prévus à partir du ${frenchDate(m.from)}.`,
+      }
     case 'interview_scheduled':
       return { title: `Entretien prévu : ${m.title}`, body: m.when, intro: `un entretien est prévu ${m.when}.` }
     case 'interview_updated':
       return { title: `Entretien modifié : ${m.title}`, body: `Nouvel horaire ou lieu : ${m.when}.`, intro: `un entretien a été modifié. Il est maintenant prévu ${m.when}.` }
     case 'interview_postponed':
       return { title: `Entretien reporté : ${m.title}`, body: `Il était prévu ${m.when}. L'équipe vous proposera une autre date.`, intro: `l'entretien prévu ${m.when} est reporté. L'équipe d'audit vous proposera une autre date.` }
+    case 'interview_kept':
+      return { title: `Horaire maintenu : ${m.title}`, body: `L'entretien reste prévu ${m.when}.`, intro: `l'équipe d'audit a lu votre demande. L'entretien reste prévu ${m.when}.` }
     case 'interview_cancelled':
       return { title: `Entretien annulé : ${m.title}`, body: `Il était prévu ${m.when}.`, intro: `l'entretien prévu ${m.when} est annulé.` }
   }
 }
+
+/** Rubrique de l'onglet « Échanges » ouverte par le lien (reprise par exchangeSections.ts). */
+const section = (kind: ExchangeMessage['kind']): string =>
+  kind === 'questionnaire' ? 'questionnaire' : kind.startsWith('interview') ? 'entretiens' : 'documents'
 
 /** Empreinte courte : un avis identique ne part qu'une fois par jour, un nouvel horaire ou une nouvelle date part toujours. */
 async function fingerprint(text: string): Promise<string> {
@@ -71,7 +83,7 @@ export async function informClientOfExchange(
     const target = { ...mission, client_id: mission.client_id }
     const people = await findMissionContacts(admin, target, ACTION_ROLES)
     if (people.length === 0) return
-    const path = `/client/missions/${mission.id}?onglet=echanges`
+    const path = `/client/missions/${mission.id}?onglet=echanges&rubrique=${section(message.kind)}`
     const { title, body, intro } = wording(message)
     await notifyMany(admin, people.map((p) => p.id), { type: 'invitation', title, body, link: path, metadata: { mission_id: mission.id } })
     const subject = `Échanges : ${mission.name}`

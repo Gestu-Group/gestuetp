@@ -28,6 +28,8 @@ const decline = (action: string, justification?: string): Call => ({ body: { evi
 const interview = { id: 'x', mission_id: 'm', title: 'Sauvegardes', scheduled_date: '2098-06-30', scheduled_time: '10:30:00', location: 'Salle B', notes: 'Note interne', status: 'scheduled' }
 const planner = (more: Record<string, unknown> = {}): Partial<Persona> => ({ ...team, tables: { ...team.tables, interview_schedules: { ...interview, ...more } } })
 const announce = (event: string): Call => ({ body: { interview_id: 'x', event } })
+const requester = (more: Record<string, unknown> = {}): Partial<Persona> => ({ ...client, tables: { interview_schedules: { ...interview, auditor_id: 'meneur', ...more } } })
+const change = (message: string): Call => ({ body: { interview_id: 'x', message } })
 const inDays = (n: number): string => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10)
 
 export const EXCHANGES: Scenario[] = [
@@ -72,6 +74,17 @@ export const EXCHANGES: Scenario[] = [
   { fn: 'notify-interview', label: 'entretien passé, rien à annoncer', persona: planner({ scheduled_date: '2020-01-01' }), call: announce('updated'), want: 'essai' },
   { fn: 'notify-interview', label: 'fausse annulation, rien à annoncer', persona: planner(), call: announce('cancelled'), want: 'essai' },
   { fn: 'notify-interview', label: 'annulation enregistrée', persona: planner({ status: 'cancelled' }), call: announce('cancelled'), want: 'fait', stores: 'Entretien annulé' },
+  { fn: 'notify-interview', label: 'plusieurs entretiens, un seul message', persona: planner(), call: { body: { interview_ids: ['x', 'y'], event: 'scheduled' } }, want: 'fait', stores: 'Entretiens prévus' },
+  { fn: 'notify-interview', label: 'horaire maintenu, demande fermée', persona: planner(), call: announce('kept'), want: 'fait', stores: 'Horaire maintenu' },
+  { fn: 'request-interview-change', label: 'chef prévenu avec le message', persona: requester(), call: change('Plutôt jeudi matin'), want: 'fait', stores: 'Plutôt jeudi matin' },
+  { fn: 'request-interview-change', label: 'auditeur de l’entretien prévenu', persona: requester(), call: change('x'), want: 'fait', stores: '"user_id":"meneur"' },
+  { fn: 'request-interview-change', label: 'auditeur sorti de l’équipe, pas prévenu', persona: { ...requester(), tables: { ...requester({ auditor_id: 'parti' }).tables, mission_members: null } }, call: change('x'), want: 'fait', hides: '"user_id":"parti"' },
+  { fn: 'request-interview-change', label: 'inscrit dans la piste d’audit', persona: requester(), call: change('x'), want: 'fait', stores: '"action":"interview.change_requested"' },
+  { fn: 'request-interview-change', label: 'sans message', persona: requester(), call: change('  '), want: 'invalide' },
+  { fn: 'request-interview-change', label: 'message trop long', persona: requester(), call: change('a'.repeat(1001)), want: 'invalide' },
+  { fn: 'request-interview-change', label: 'entretien passé', persona: requester({ scheduled_date: '2020-01-01' }), call: change('x'), want: 'conflit' },
+  { fn: 'request-interview-change', label: 'entretien annulé', persona: requester({ status: 'cancelled' }), call: change('x'), want: 'conflit' },
+  { fn: 'request-interview-change', label: 'après la clôture', persona: { ...requester(), row: { ...client.row, status: 'closure' } }, call: change('x'), want: 'conflit' },
   { fn: 'notify-interview', label: 'avis inconnu', persona: planner(), call: announce('toString'), want: 'invalide' },
   { fn: 'notify-interview', label: 'hors équipe', persona: { ...planner(), team: false }, call: announce('deleted'), want: 'refusé' },
 ]
