@@ -104,7 +104,7 @@ export function MissionDetailPage(){
           <MissionScopingTab key={params.get('sub') ?? 'cadrage'} mission={mission} members={members} domains={domains} client={cabinetClient} onRefetch={refetch} initialSubTab={parseScopingTab(params.get('sub'))} />
         )}
         {activeTab === 'planning' && userRole.isPrivileged && (
-          <MissionPlanningTab mission={mission} domains={domains} members={members} assignments={assignments} onRefetch={refetch} />
+          <MissionPlanningTab key={params.get('sub') === 'entretiens' ? 'entretiens' : 'programme'} openInterviews={params.get('sub') === 'entretiens'} mission={mission} domains={domains} members={members} assignments={assignments} onRefetch={refetch} />
         )}
         {activeTab === 'fieldwork' && (
           <MissionFieldworkTab key={visitKey} mission={mission} domains={domains} members={members} assignments={assignments} onRefetch={refetch} initialControlId={controlToOpen} />

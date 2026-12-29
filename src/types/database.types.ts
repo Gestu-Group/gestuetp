@@ -759,6 +759,18 @@ export interface ResultContest {
   response_at: string | null
 }
 
+/** Demande d'un autre horaire par le client (migration 00410). */
+export interface InterviewRescheduleRequest {
+  id: string
+  interview_id: string
+  mission_id: string
+  message: string
+  requested_by: string | null
+  requested_by_name: string | null
+  created_at: string
+  handled_at: string | null
+}
+
 export interface AssessmentValidationInsert {
   id?: string
   assessment_id: string
@@ -2170,6 +2182,12 @@ export interface Database {
         Update: ClientContactUpdate & Rec
         Relationships: []
       }
+      interview_reschedule_requests: {
+        Row: InterviewRescheduleRequest & Rec
+        Insert: never & Rec
+        Update: never & Rec
+        Relationships: []
+      }
       interview_schedules: {
         Row: InterviewSchedule & Rec
         Insert: InterviewScheduleInsert & Rec
@@ -2257,6 +2275,7 @@ export interface Database {
           status: InterviewStatus
           auditor_name: string | null
           topics: string[]
+          reschedule_requested_at: string | null
         }[]
       }
       client_mission_results: {

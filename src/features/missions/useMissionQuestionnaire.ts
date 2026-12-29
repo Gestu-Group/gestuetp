@@ -99,7 +99,10 @@ export function useMissionQuestionnaire(missionId: string | undefined): UseMissi
 
       if (abortController.signal.aborted) return
 
-      if (!respErr) {
+      if (respErr) {
+        console.error('useMissionQuestionnaire réponses:', respErr.message)
+        setError('Impossible de charger les réponses du questionnaire.')
+      } else {
         setResponses((respData ?? []) as unknown as QuestionnaireResponseData[])
       }
 
