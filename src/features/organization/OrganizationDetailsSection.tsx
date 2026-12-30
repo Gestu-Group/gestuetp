@@ -42,7 +42,7 @@ export function OrganizationDetailsSection({
         <div className="flex-1">
           <label htmlFor="org-country" className="block text-[13px] font-medium text-gray-700 mb-1">Pays</label>
           <select id="org-country" value={country} onChange={(e) => onCountry(e.target.value)} disabled={disabled}
-            className="block w-full h-[38px] rounded-lg border border-gray-200 px-3 text-[13px] outline-none focus:border-forest-500 focus:ring-2 focus:ring-forest-100 disabled:bg-gray-50 appearance-none bg-[url('data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2212%22%20height%3D%2212%22%20fill%3D%22%236B7280%22%20viewBox%3D%220%200%2016%2016%22%3E%3Cpath%20d%3D%22M8%2011L3%206h10z%22/%3E%3C/svg%3E')] bg-no-repeat bg-[right_12px_center]">
+            className="block w-full h-[38px] rounded-lg border border-gray-200 px-3 text-[13px] outline-none focus:border-forest-500 focus:ring-2 focus:ring-forest-100 disabled:bg-gray-50">
             <option value="">S&eacute;lectionner</option>
             {PAYS_OPTIONS.map((opt) => (<option key={opt} value={opt}>{opt}</option>))}
           </select>

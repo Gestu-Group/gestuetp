@@ -1,15 +1,17 @@
-import { useState, useEffect, useCallback, useMemo } from 'react'
+import { useState, useCallback } from 'react'
 import { useParams, useSearchParams } from 'react-router-dom'
-import { supabase } from '../lib/supabase'
 import { useMissionDetail } from '../features/missions/useMissionDetail'
-import { useAuditorAssessments } from '../features/missions/useAuditorAssessments'
 import { useAllAssessments } from '../features/missions/useAllAssessments'
 import { useMissionProgress } from '../features/missions/useMissionProgress'
 import { useMissionUserRole } from '../features/missions/useMissionUserRole'
-import { AUDITOR_FORBIDDEN_TABS, parseScopingTab, type MissionTab } from '../features/missions/missionTab'
+import { parseScopingTab, type MissionTab, type ScopingTab } from '../features/missions/missionTab'
 import { useMissionTab } from '../features/missions/useMissionTab'
-import { MissionDetailHeader } from '../features/missions/MissionDetailHeader'
-import { MissionStepper } from '../features/missions/MissionStepper'
+import { useCabinetClientOf } from '../features/missions/useCabinetClientOf'
+import { useMissionExclusions } from '../features/missions/planning/useMissionExclusions'
+import { MissionDateDialog } from '../features/missions/frame/MissionDateDialog'
+import { MissionHeader } from '../features/missions/frame/MissionHeader'
+import { useFrameHeight } from '../features/missions/frame/useFrameHeight'
+import { MissionStepBar } from '../features/missions/frame/MissionStepBar'
 import { MissionOverviewTab } from '../features/missions/overview/MissionOverviewTab'
 import { MissionScopingTab } from '../features/missions/scoping/MissionScopingTab'
 import { MissionPlanningTab } from '../features/missions/planning/MissionPlanningTab'
@@ -22,86 +24,59 @@ import { MissionClosureTab } from '../features/missions/closure/MissionClosureTa
 import { MissionActionPlanTab } from '../features/missions/action-plan/MissionActionPlanTab'
 import { LoadingSpinner } from '../components/ui/LoadingSpinner'
 import { ErrorAlert } from '../components/ui/ErrorAlert'
-import { fetchEngagementContext, EMPTY_ENGAGEMENT_CONTEXT } from '../features/clients/engagementContext'
-import { fetchClientIdentity } from '../features/clients/clientNodeIdentity'
-import type { CabinetClient } from '../types/database.types'
 
-export function MissionDetailPage(){
+export function MissionDetailPage(): JSX.Element {
   const { id } = useParams<{ id: string }>()
   const { mission, members, assignments, domains, loading, error, refetch: refetchMission } = useMissionDetail(id)
   const userRole = useMissionUserRole(mission)
-  const { assessments, refetch: refetchAssessments } = useAuditorAssessments(id)
-  const { assessments: allAssessments, loading: allLoading, refetch: refetchAllAssessments } = useAllAssessments(id)
-  const refetch = useCallback(() => { refetchMission(); refetchAssessments(); refetchAllAssessments() }, [refetchMission, refetchAssessments, refetchAllAssessments])
-  // Pour les auditeurs, on restreint le calcul de progression aux contrôles
-  // qui leur sont affectés. Sinon le stepper afficherait par exemple
-  // "5/93" (mission complète) alors que l'auditeur n'a accès qu'à 61
-  // contrôles, ce qui est trompeur.
-  const progressScope = !userRole.isPrivileged && !userRole.loading ? userRole.assignedControlIds : undefined
-  const progress = useMissionProgress(mission, allAssessments, domains, progressScope)
   const { activeTab, setActiveTab, assessmentId, openAssessment, visitKey, choosing } = useMissionTab(userRole, Boolean(mission))
+  // Relu à chaque changement d'écran : les nombres suivent le travail fait dans les autres onglets.
+  const { assessments: allAssessments, loading: allLoading, failed, refetch: refetchAllAssessments } = useAllAssessments(id, activeTab)
+  const refetch = useCallback(() => { refetchMission(); refetchAllAssessments() }, [refetchMission, refetchAllAssessments])
   const controlToOpen = allAssessments.find((a) => a.id === assessmentId)?.control_id
   const targetLoading = choosing || (Boolean(assessmentId) && allLoading && allAssessments.length === 0)
   const [params] = useSearchParams()
-  const [cabinetClient, setCabinetClient] = useState<CabinetClient | null>(null)
+  const [scopingSubTab, setScopingSubTab] = useState<ScopingTab | undefined>(undefined)
+  const cabinetClient = useCabinetClientOf(mission?.cabinet_id, mission?.client_id)
+  const [editingDate, setEditingDate] = useState(false)
+  const frame = useFrameHeight()
+  // Les exclusions se modifient dans le cadrage : on les relit en changeant d'écran.
+  const excluded = useMissionExclusions(id, activeTab)
+  const progress = useMissionProgress({
+    mission, assignments, domains, excluded, assessments: allAssessments, role: userRole,
+    known: !failed && !(allLoading && allAssessments.length === 0),
+  })
 
-  // Filtre les phases du Stepper pour les auditeurs.
-  const visiblePhases = useMemo(() => {
-    if (userRole.isPrivileged) return progress.phases
-    return progress.phases.filter((p) => !AUDITOR_FORBIDDEN_TABS.has(p.key as MissionTab))
-  }, [progress.phases, userRole.isPrivileged])
-
-  // Fetch CabinetClient linked to this mission's client_id
-  useEffect(() => {
-    if (!mission?.client_id || !mission?.cabinet_id) return
-    const ac = new AbortController()
-
-    void (async () => {
-      const { data } = await supabase
-        .from('cabinet_clients')
-        .select('*')
-        .eq('cabinet_id', mission.cabinet_id)
-        .eq('client_org_id', mission.client_id)
-        .limit(1)
-        .abortSignal(ac.signal)
-      if (ac.signal.aborted || !data || data.length === 0) return
-      // Identité (P1c.2, nœud) + contexte (P1b, engagement_profiles).
-      const [ident, ctx] = await Promise.all([
-        fetchClientIdentity(mission.client_id, ac.signal),
-        fetchEngagementContext(mission.cabinet_id, mission.client_id, ac.signal),
-      ])
-      if (ac.signal.aborted) return
-      setCabinetClient({ ...EMPTY_ENGAGEMENT_CONTEXT, ...data[0], ...(ident ?? {}), ...(ctx ?? {}) } as unknown as CabinetClient)
-    })()
-
-    return () => ac.abort()
-  }, [mission?.client_id, mission?.cabinet_id])
-
-  const handleCtaClick = useCallback(() => {
-    if (progress.nextAction) {
-      setActiveTab(progress.nextAction.tab as MissionTab)
-    }
-  }, [progress.nextAction, setActiveTab])
+  const goTo = useCallback((tab: MissionTab, sub?: string) => {
+    setActiveTab(tab)
+    setScopingSubTab(tab === 'scoping' ? parseScopingTab(sub ?? null) : undefined)
+  }, [setActiveTab])
 
   if (loading || targetLoading) return error ? <ErrorAlert message={error} /> : <LoadingSpinner />
   if (error) return <ErrorAlert message={error} />
   if (!mission) return <ErrorAlert message="Mission introuvable." />
+  // Rôle pas encore connu : ne rien montrer, plutôt qu'une vue qui change ensuite.
+  if (!progress) return <LoadingSpinner />
+  const editDate = userRole.isPrivileged && mission.status !== 'closure' ? () => setEditingDate(true) : undefined
 
   return (
-    <div className="-m-7">
-      <MissionDetailHeader mission={mission} progress={progress} onCtaClick={handleCtaClick} />
-      <MissionStepper phases={visiblePhases} activeTab={activeTab} onTabChange={(t) => setActiveTab(t as MissionTab)} showAuditedRisks={mission.cabinet_id !== mission.client_id} />
+    <div className="-m-4 lg:-m-6">
+      <div ref={frame} className="z-20 border-b border-gray-200 bg-white px-4 lg:sticky lg:-top-6 lg:px-6">
+        <MissionHeader mission={mission} onEditDate={editDate} />
+        <MissionStepBar steps={progress.steps} activeTab={activeTab} onOpen={goTo} />
+      </div>
 
       {/* Un changement de phase repart d'un onglet neuf ; une simple actualisation garde filtres et sélection. */}
-      <div key={mission.status} className="p-7">
+      <div key={mission.status} className="p-4 lg:p-6">
         {activeTab === 'overview' && (
-          <MissionOverviewTab mission={mission} members={members} assessments={assessments} domains={domains} progress={progress} onRefetch={refetch} />
+          <MissionOverviewTab mission={mission} members={members} assignments={assignments} assessments={allAssessments} excluded={excluded}
+            progress={progress} role={userRole} failed={failed} onRefetch={refetch} onGo={goTo} onEditDate={editDate} />
         )}
         {activeTab === 'audited_risks' && mission.cabinet_id !== mission.client_id && (
           <MissionAuditedRisksTab missionId={mission.id} />
         )}
         {activeTab === 'scoping' && userRole.isPrivileged && (
-          <MissionScopingTab key={params.get('sub') ?? 'cadrage'} mission={mission} members={members} domains={domains} client={cabinetClient} onRefetch={refetch} initialSubTab={parseScopingTab(params.get('sub'))} />
+          <MissionScopingTab key={params.get('sub') ?? 'cadrage'} mission={mission} members={members} domains={domains} client={cabinetClient} onRefetch={refetch} initialSubTab={scopingSubTab ?? parseScopingTab(params.get('sub'))} />
         )}
         {activeTab === 'planning' && userRole.isPrivileged && (
           <MissionPlanningTab key={params.get('sub') === 'entretiens' ? 'entretiens' : 'programme'} openInterviews={params.get('sub') === 'entretiens'} mission={mission} domains={domains} members={members} assignments={assignments} onRefetch={refetch} />
@@ -113,7 +88,7 @@ export function MissionDetailPage(){
           <MissionReviewTab mission={mission} />
         )}
         {activeTab === 'internal_review' && userRole.isPrivileged && (
-          <MissionInternalReviewTab mission={mission} onStatusChange={refetch} />
+          <MissionInternalReviewTab mission={mission} onStatusChange={refetch} onOpenValidations={() => goTo('review')} />
         )}
         {activeTab === 'client_review' && userRole.isPrivileged && (
           <MissionClientReviewTab mission={mission} onOpenControl={openAssessment} />
@@ -125,6 +100,7 @@ export function MissionDetailPage(){
           <MissionActionPlanTab mission={mission} />
         )}
       </div>
+      {editingDate && <MissionDateDialog mission={mission} onClose={() => setEditingDate(false)} onSaved={refetchMission} />}
     </div>
   )
 }

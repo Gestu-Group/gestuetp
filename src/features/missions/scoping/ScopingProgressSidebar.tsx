@@ -1,162 +1,76 @@
-import { useMemo } from 'react'
-import { Users, Mail, FileText, Check, Circle } from 'lucide-react'
+import { Check, FileText, TriangleAlert, Users } from 'lucide-react'
 import { Badge } from '../../../components/ui/Badge'
-import { isStepEnabled } from '../mission-constants'
-import type { MissionDetail, MissionMemberRow } from '../useMissionDetail'
-import type { MissionExclusion, MissionRisk, CabinetClient } from '../../../types/database.types'
+import type { CabinetClient } from '../../../types/database.types'
+import type { ScopingTab } from '../missionTab'
+import { PRIMARY_BUTTON, SECONDARY_BUTTON } from '../../../components/ui/buttonStyles'
+import type { ScopingItem } from './scopingChecklist'
+
+export interface ScopingNotice { ok: boolean; text: string }
 
 interface ScopingProgressSidebarProps {
-  mission: MissionDetail
-  members: MissionMemberRow[]
   client: CabinetClient | null
-  exclusions: MissionExclusion[]
-  risks: MissionRisk[]
-  questionnaireProgress: number
-  documentsReceived: number
-  documentsExpected: number
-  onRemindClient: () => void
+  items: ScopingItem[]
   onGenerateNote: () => void
   onValidateScoping: () => void
   /** Chef de mission, associé ou permission d'affecter l'équipe. */
   canValidateScoping: boolean
   onInvitePortal: () => void
-  onNavigate: (tab: 'scope' | 'questionnaire' | 'documents' | 'risks') => void
+  onNavigate: (tab: ScopingTab) => void
   actionLoading: boolean
-  actionSuccess: string | null
-  /** Moteur Contr\u00f4le (RFC 0003) : Cadrage all\u00e9g\u00e9 \u2014 Questionnaire optionnel, Risques retir\u00e9. */
-  isControle?: boolean
+  notice: ScopingNotice | null
 }
 
-type ChecklistTab = 'scope' | 'questionnaire' | 'documents' | 'risks'
-interface CheckItem { label: string; done: boolean; active: boolean; tab?: ChecklistTab }
+const TITLE = 'mb-3 text-[13px] font-semibold text-gray-900'
+const IMPACT = { fort: ['Fort', 'red'], moyen: ['Moyen', 'gold'], faible: ['Faible', 'gray'] } as const
 
-export function ScopingProgressSidebar({ mission, client, risks, questionnaireProgress, documentsReceived, documentsExpected, onRemindClient, onGenerateNote, onValidateScoping, canValidateScoping, onInvitePortal, onNavigate, actionLoading, actionSuccess, isControle = false }: ScopingProgressSidebarProps) {
-  const checklist = useMemo((): CheckItem[] => {
-    // Sous-\u00e9tapes d\u00e9s\u00e9lectionnables via le template (RFC 0009). isStepEnabled
-    // int\u00e8gre l'implicite moteur (controle masque Risques).
-    const showDocuments = isStepEnabled(mission, 'scoping.documents')
-    const showRisks = isStepEnabled(mission, 'scoping.risks')
-    // Questionnaire requis dans la checklist = moteur audit ET non d\u00e9s\u00e9lectionn\u00e9.
-    const questionnaireRequired = !isControle && isStepEnabled(mission, 'scoping.questionnaire')
-
-    const hasScope = mission.status !== 'initialization'
-    const questSent = mission.status !== 'initialization'
-    const questDone = questionnaireProgress === 100
-    const docsDone = documentsExpected > 0 && documentsReceived >= documentsExpected
-    const risksValidated = risks.length > 0
-    const items: CheckItem[] = [
-      { label: 'P\u00e9rim\u00e8tre d\u00e9fini', done: hasScope, active: !hasScope, tab: 'scope' },
-    ]
-    if (questionnaireRequired) {
-      items.push(
-        { label: 'Questionnaire envoy\u00e9', done: questSent, active: hasScope && !questSent, tab: 'questionnaire' },
-        { label: `Questionnaire compl\u00e9t\u00e9 (${questionnaireProgress}%)`, done: questDone, active: questSent && !questDone, tab: 'questionnaire' },
-      )
-    }
-    if (showDocuments) {
-      items.push({
-        label: documentsExpected === 0
-          ? 'Documents demand\u00e9s au client'
-          : `Documents re\u00e7us (${documentsReceived}/${documentsExpected})`,
-        done: docsDone,
-        active: (questionnaireRequired ? questSent : hasScope) && !docsDone,
-        tab: 'documents',
-      })
-    }
-    if (showRisks) {
-      items.push({ label: 'Risques initiaux valid\u00e9s', done: risksValidated, active: !risksValidated, tab: 'risks' })
-    }
-    items.push({ label: 'Note de cadrage valid\u00e9e', done: false, active: false })
-    return items
-  }, [mission, questionnaireProgress, documentsReceived, documentsExpected, risks, isControle])
-
-  const doneCount = checklist.filter((c) => c.done).length
-  const pct = Math.round((doneCount / checklist.length) * 100)
-
+export function ScopingProgressSidebar({ client, items, onGenerateNote, onValidateScoping, canValidateScoping, onInvitePortal, onNavigate, actionLoading, notice }: ScopingProgressSidebarProps): JSX.Element {
+  const wide = `${SECONDARY_BUTTON} w-full gap-2`
   return (
-    <div className="flex flex-col overflow-y-auto bg-[#FAFAF8]">
-      {/* Progress score */}
-      <div className="p-4 border-b border-gray-200 text-center">
-        <p className="text-4xl font-extrabold text-forest-700">{pct}%</p>
-        <p className="text-[11px] text-gray-500 mt-1">Cadrage compl&eacute;t&eacute;</p>
-        <div className="h-1.5 bg-gray-200 rounded-full mt-3 mx-4">
-          <div className="h-1.5 rounded-full bg-forest-500 transition-all" style={{ width: `${pct}%` }} />
-        </div>
-      </div>
+    <div className="divide-y divide-gray-200 bg-[#FAFAF8]">
+      <section className="p-4">
+        <h3 className={TITLE}>Pour terminer le cadrage</h3>
+        <ul>
+          {items.map((item) => (
+            <li key={item.key}>
+              <button type="button" onClick={() => onNavigate(item.key)} className="-mx-2 flex min-h-11 w-[calc(100%+1rem)] items-center gap-3 rounded-lg px-2 py-2 text-left hover:bg-forest-50">
+                <span role="img" aria-label={item.done ? 'Fait' : 'À faire'} className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${item.done ? 'bg-forest-700 text-white' : 'border-2 border-gray-400 bg-white'}`}>
+                  {item.done && <Check size={13} />}
+                </span>
+                <span className="min-w-0 leading-tight">
+                  <span className="block text-[13px] font-medium text-gray-900">{item.label}</span>
+                  <span className="block text-xs text-gray-600">{item.detail}</span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </section>
 
-      {/* Checklist */}
-      <div className="p-4 border-b border-gray-200">
-        <h4 className="text-[11px] font-semibold uppercase tracking-wide text-gray-500 mb-3">Checklist de cadrage</h4>
-        {checklist.map((item, i) => {
-          const isClickable = !!item.tab
-          return (
-            <div
-              key={i}
-              onClick={isClickable ? () => onNavigate(item.tab!) : undefined}
-              className={`flex items-center gap-2.5 py-2 border-b border-gray-50 last:border-b-0 -mx-2 px-2 rounded ${
-                isClickable ? 'cursor-pointer hover:bg-forest-50/50 transition-colors' : ''
-              }`}
-            >
-              <CheckIcon done={item.done} active={item.active} />
-              <span className={`text-xs ${item.done ? 'text-gray-300 line-through' : 'text-gray-700'}`}>{item.label}</span>
-            </div>
-          )
-        })}
-      </div>
-
-
-
-      {/* Regulations */}
       {client && client.exigences_reglementaires.length > 0 && (
-        <div className="p-4 border-b border-gray-200">
-          <h4 className="text-[11px] font-semibold uppercase tracking-wide text-gray-500 mb-3">R&eacute;glementations</h4>
-          <div className="space-y-1.5">
-            {client.exigences_reglementaires.map((e, i) => (
-              <div key={i} className="flex items-center gap-2 text-[11px]">
-                <Badge label={e.impact === 'fort' ? 'Fort' : e.impact === 'moyen' ? 'Moyen' : 'Faible'} variant={e.impact === 'fort' ? 'red' : e.impact === 'moyen' ? 'gold' : 'gray'} />
-                <span className="text-gray-700 truncate">{e.nom}</span>
-              </div>
-            ))}
-          </div>
-        </div>
+        <section className="p-4">
+          <h3 className={TITLE}>Réglementations</h3>
+          <ul className="space-y-2">
+            {client.exigences_reglementaires.map((e) => {
+              const [label, variant] = e.impact === 'fort' ? IMPACT.fort : e.impact === 'moyen' ? IMPACT.moyen : IMPACT.faible
+              return <li key={e.nom} className="flex items-start gap-2 text-[13px] text-gray-800"><Badge label={label} variant={variant} /><span className="min-w-0">{e.nom}</span></li>
+            })}
+          </ul>
+        </section>
       )}
 
-      {/* Success message */}
-      {actionSuccess && (
-        <div className="mx-4 mt-4 p-2.5 bg-green-50 border border-green-200 rounded-lg text-xs text-green-700 text-center">
-          <Check size={14} className="inline mr-1" />{actionSuccess}
-        </div>
-      )}
-
-      {/* Actions */}
-      <div className="p-4">
-        <h4 className="text-[11px] font-semibold uppercase tracking-wide text-gray-500 mb-3">Actions</h4>
-        <div className="flex flex-col gap-2">
-          <button onClick={onInvitePortal} disabled={actionLoading}
-            className="flex items-center gap-2 px-3.5 py-2.5 border border-forest-200 rounded-lg text-xs text-forest-700 bg-forest-50 hover:bg-forest-100 hover:border-forest-300 transition-colors text-left disabled:opacity-50 font-medium">
-            <Users size={15} className="w-5 text-center" /> Inviter au portail
-          </button>
-          <button onClick={onRemindClient} disabled={actionLoading}
-            className="flex items-center gap-2 px-3.5 py-2.5 border border-gray-200 rounded-lg text-xs text-gray-700 bg-white hover:bg-forest-50 hover:border-forest-300 transition-colors text-left disabled:opacity-50">
-            <Mail size={15} className="w-5 text-center" /> Relancer le client
-          </button>
-          <button onClick={onGenerateNote} disabled={actionLoading}
-            className="flex items-center gap-2 px-3.5 py-2.5 border border-gray-200 rounded-lg text-xs text-gray-700 bg-white hover:bg-forest-50 hover:border-forest-300 transition-colors text-left disabled:opacity-50">
-            <FileText size={15} className="w-5 text-center" /> G&eacute;n&eacute;rer la note de cadrage
-          </button>
-          <button onClick={onValidateScoping} disabled={actionLoading || !canValidateScoping}
-            title={canValidateScoping ? undefined : 'Réservé au chef de mission, à l’associé ou aux personnes qui affectent l’équipe'}
-            className="flex items-center gap-2 px-3.5 py-2.5 rounded-lg text-xs font-semibold bg-forest-700 text-white hover:bg-forest-900 transition-colors disabled:opacity-50">
-            <Check size={15} className="w-5 text-center" /> Valider le cadrage
-          </button>
-        </div>
-      </div>
+      <section className="space-y-2 p-4">
+        <h3 className={TITLE}>Actions</h3>
+        {notice && (
+          <p role={notice.ok ? 'status' : 'alert'} className={`flex items-start gap-2 rounded-lg border p-3 text-[13px] ${notice.ok ? 'border-green-200 bg-green-50 text-green-800' : 'border-red-200 bg-red-50 text-red-800'}`}>
+            {notice.ok ? <Check size={16} aria-hidden="true" className="mt-0.5 shrink-0" /> : <TriangleAlert size={16} aria-hidden="true" className="mt-0.5 shrink-0" />}
+            <span>{notice.text}</span>
+          </p>
+        )}
+        <button type="button" onClick={onInvitePortal} disabled={actionLoading} className={wide}><Users size={16} aria-hidden="true" /> Inviter au portail</button>
+        <button type="button" onClick={onGenerateNote} disabled={actionLoading} className={wide}><FileText size={16} aria-hidden="true" /> Générer la note de cadrage</button>
+        <button type="button" onClick={onValidateScoping} disabled={actionLoading || !canValidateScoping} className={`${PRIMARY_BUTTON} w-full gap-2`}><Check size={16} aria-hidden="true" /> Valider le cadrage</button>
+        {!canValidateScoping && <p className="text-xs text-gray-600">Réservé au chef de mission, à l&rsquo;associé et aux personnes qui affectent l&rsquo;équipe.</p>}
+      </section>
     </div>
   )
-}
-
-function CheckIcon({ done, active }: { done: boolean; active: boolean }) {
-  if (done) return <div className="w-5 h-5 rounded-full bg-green-600 text-white flex items-center justify-center shrink-0"><Check size={11} /></div>
-  if (active) return <div className="w-5 h-5 rounded-full bg-blue-500 text-white flex items-center justify-center shrink-0"><Circle size={8} /></div>
-  return <div className="w-5 h-5 rounded-full bg-gray-200 text-gray-300 flex items-center justify-center text-[10px] shrink-0">&middot;</div>
 }

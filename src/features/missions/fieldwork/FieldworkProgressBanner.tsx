@@ -1,4 +1,4 @@
-import { ArrowRight, Check } from 'lucide-react'
+import { ArrowRight } from 'lucide-react'
 
 interface FieldworkProgressBannerProps {
   visible: boolean
@@ -65,7 +65,7 @@ export function FieldworkLaunchReviewBanner({
     : `${submittedCount}/${totalReference} contrôles soumis.${draftCount > 0 ? ` ${draftCount} en brouillon.` : ''}${notStartedCount > 0 ? ` ${notStartedCount} non commencé${plural}.` : ''}`
   const subline = allDone
     ? 'Vous pouvez lancer la revue interne.'
-    : 'Vous pouvez lancer la revue sans attendre les contrôles restants.'
+    : 'Vous pouvez lancer la revue ; les contrôles restants devront être validés avant sa fin.'
 
   return (
     <div className="flex items-center justify-between p-4 mb-4 bg-forest-50 border border-forest-300 rounded-xl">
@@ -77,15 +77,6 @@ export function FieldworkLaunchReviewBanner({
         className="px-5 py-2.5 bg-forest-700 text-white rounded-lg text-[13px] font-semibold hover:bg-forest-900 transition-colors shrink-0">
         <ArrowRight size={14} className="inline" /> Lancer la revue interne
       </button>
-    </div>
-  )
-}
-
-export function FieldworkTransitionBanner({ message }: { message: string | null }) {
-  if (!message) return null
-  return (
-    <div className="p-3 mb-4 bg-green-50 border border-green-200 rounded-xl text-xs text-green-700">
-      <Check size={14} className="inline mr-1" />{message}
     </div>
   )
 }

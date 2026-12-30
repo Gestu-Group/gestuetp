@@ -28,7 +28,9 @@ import type { SmartPlanProposal, SmartPlanAssignment } from './SmartPlanPreviewM
 import { PlanningWorkloadSection } from './PlanningWorkloadSection'
 import { PlanningGanttSection } from './PlanningGanttSection'
 import { PlanningNextInterview } from './PlanningNextInterview'
-import { PlanningActionsSection } from './PlanningActionsSection'
+import { useMissionExclusions } from './useMissionExclusions'
+import { scopeDomains } from '../frame/missionCounts'
+import { PlanningNotice, type PlanningNoticeData } from './PlanningNotice'
 import { LoadingSpinner } from '../../../components/ui/LoadingSpinner'
 import { ErrorAlert } from '../../../components/ui/ErrorAlert'
 import type { DomainWithControls } from '../../frameworks/useFrameworkDetail'
@@ -56,6 +58,9 @@ export function MissionPlanningTab({ mission, domains, members, assignments, onR
   const { createInterview, createInterviews, updateInterview, deleteInterview, saving: interviewSaving, error: interviewError } = useInterviews(refetchPlanning)
   const { syncTopics, syncActors } = useInterviewRelations()
   const { topics: auditTopics } = useAuditTopics(mission.framework_id, mission.id)
+  // Même périmètre que le serveur : les contrôles écartés au cadrage ne sont ni comptés ni listés.
+  const excluded = useMissionExclusions(mission.id)
+  const inScope = useMemo(() => scopeDomains(domains, excluded), [domains, excluded])
   const [activeTab, setActiveTab] = useState<PlanTab>(openInterviews ? 'entretiens' : 'programme')
   // Sous-étape Entretiens désélectionnable via le template (RFC 0009).
   const showInterviews = isStepEnabled(mission, 'planning.interviews')
@@ -72,7 +77,7 @@ export function MissionPlanningTab({ mission, domains, members, assignments, onR
   const [generatingMatrix, setGeneratingMatrix] = useState(false)
   const [generating, setGenerating] = useState(false)
   const planFlag = useFeatureFlag('smart_plan_mission')
-  const [genSuccess, setGenSuccess] = useState<string | null>(null)
+  const [notice, setNotice] = useState<PlanningNoticeData | null>(null)
   const [aiSkip, setAiSkip] = useState<string | null>(null)
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [selection, setSelection] = useState<Set<string>>(new Set())
@@ -91,13 +96,13 @@ export function MissionPlanningTab({ mission, domains, members, assignments, onR
 
     if (rpcError) {
       console.error('transition_mission_to_fieldwork:', rpcError.message)
-      setGenSuccess('Erreur lors de la validation.')
+      setNotice({ ok: false, text: 'La planification n’a pas été validée. Réessayez dans un instant.' })
       return
     }
 
     const result = data as { ok: boolean; error?: string; missing?: { key: string; label: string; count: number; total: number }[] } | null
     if (result?.ok) {
-      setGenSuccess('Planification validée. La mission passe en phase Travaux.')
+      setNotice({ ok: true, text: 'Planification validée. La mission passe en phase Travaux.' })
       onRefetch()
       refetchPlanning()
       return
@@ -106,11 +111,11 @@ export function MissionPlanningTab({ mission, domains, members, assignments, onR
     // Server rejected the transition — show the missing items
     if (result?.missing && result.missing.length > 0) {
       setServerMissing(result.missing)
-      setGenSuccess('Validation refusée par le serveur. Vérifiez les prérequis ci-dessus.')
+      setNotice({ ok: false, text: 'Planification non validée : complétez les prérequis ci-dessous.' })
       refetchPlanning()
     } else {
-      const errCode = result?.error ?? 'unknown'
-      setGenSuccess(`Validation refusée (${errCode}).`)
+      console.error('transition_mission_to_fieldwork:', result?.error ?? 'réponse vide')
+      setNotice({ ok: false, text: result?.error === 'forbidden' ? 'Seuls le chef de mission et l’associé peuvent lancer les travaux.' : 'Planification non validée. Rechargez la page, puis réessayez.' })
     }
   }, [mission.id, onRefetch, refetchPlanning])
 
@@ -119,7 +124,7 @@ export function MissionPlanningTab({ mission, domains, members, assignments, onR
     setActiveTab('programme')
   }, [])
 
-  const totalControls = domains.reduce((s, d) => s + d.controls.length, 0)
+  const totalControls = inScope.reduce((s, d) => s + d.controls.length, 0)
   const controlIdToCode = useMemo(() => {
     const m = new Map<string, string>()
     for (const d of domains) for (const c of d.controls) m.set(c.id, c.code)
@@ -155,7 +160,7 @@ export function MissionPlanningTab({ mission, domains, members, assignments, onR
 
   const handleGenerate = useCallback(async () => {
     setGenerating(true)
-    setGenSuccess(null)
+    setNotice(null)
     setAiSkip(null)
 
     // 1. Call AI Edge Function
@@ -173,16 +178,16 @@ export function MissionPlanningTab({ mission, domains, members, assignments, onR
       const detail = await readInvokeError(fnError, data, 'Erreur inconnue')
       console.error('SmartPlan error:', detail, 'data:', data)
       // Fallback: use local rule-based generation
-      const result = generateWorkProgram(mission.id, domains, members, assignments)
+      const result = generateWorkProgram(mission.id, inScope, members, assignments)
       const planOk = await batchUpsert(result.plannings)
       if (result.assignments.length > 0) await assignControls(mission.id, result.assignments)
       setGenerating(false)
       if (planOk) {
-        setGenSuccess(`Programme g\u00e9n\u00e9r\u00e9 (mode local) : ${result.plannings.length} contr\u00f4les planifi\u00e9s.`)
+        setNotice({ ok: true, text: `Programme g\u00e9n\u00e9r\u00e9 (mode local) : ${result.plannings.length} contr\u00f4les planifi\u00e9s.` })
         refetchPlanning()
         onRefetch()
       } else {
-        setGenSuccess('Erreur lors de la g\u00e9n\u00e9ration.')
+        setNotice({ ok: false, text: 'Le programme n’a pas été enregistré. Réessayez dans un instant.' })
       }
       return
     }
@@ -204,7 +209,7 @@ export function MissionPlanningTab({ mission, domains, members, assignments, onR
 
     setGenerating(false)
     setPreview({ proposals, assignments: aiAssignments })
-  }, [mission.id, domains, members, assignments, batchUpsert, assignControls, refetchPlanning, onRefetch])
+  }, [mission.id, inScope, members, assignments, batchUpsert, assignControls, refetchPlanning, onRefetch])
 
   const handleApplyPreview = useCallback(async (selectedIds: Set<string>): Promise<void> => {
     if (!preview) return
@@ -233,7 +238,7 @@ export function MissionPlanningTab({ mission, domains, members, assignments, onR
     setApplyingPreview(false)
     setPreview(null)
     if (planOk) {
-      setGenSuccess(`SmartPlan appliqu\u00e9 : ${filteredProposals.length} contr\u00f4le${filteredProposals.length > 1 ? 's' : ''} mis \u00e0 jour, ${filteredAssignments.length} affectation${filteredAssignments.length > 1 ? 's' : ''}.`)
+      setNotice({ ok: true, text: `SmartPlan appliqu\u00e9 : ${filteredProposals.length} contr\u00f4le${filteredProposals.length > 1 ? 's' : ''} mis \u00e0 jour, ${filteredAssignments.length} affectation${filteredAssignments.length > 1 ? 's' : ''}.` })
       refetchPlanning()
       onRefetch()
     }
@@ -280,14 +285,7 @@ export function MissionPlanningTab({ mission, domains, members, assignments, onR
             </div>
           </div>
         )}
-        {genSuccess && !generating && (
-          <div className={`px-4 py-2.5 border-b flex items-center justify-between ${genSuccess.includes('Erreur') ? 'bg-red-50 border-red-200' : 'bg-green-50 border-green-200'}`}>
-            <p className={`text-xs font-medium ${genSuccess.includes('Erreur') ? 'text-red-700' : 'text-green-700'}`}>
-              {genSuccess.includes('Erreur') ? '\u26A0' : '\u2713'} {genSuccess}
-            </p>
-            <button onClick={() => setGenSuccess(null)} className="text-xs text-gray-400 hover:text-gray-600">{'\u2715'}</button>
-          </div>
-        )}
+        {notice && !generating && <PlanningNotice notice={notice} onClose={() => setNotice(null)} />}
         {aiSkip && (
           <div className="px-4 py-2.5 border-b border-gray-100">
             <AiPreflightPanel reason={aiSkip} onDismiss={() => setAiSkip(null)} />
@@ -297,7 +295,7 @@ export function MissionPlanningTab({ mission, domains, members, assignments, onR
         {/* Validation gate */}
         {activeTab === 'programme' && (
           <PlanningValidationGate
-            domains={domains}
+            domains={inScope}
             plannings={plannings}
             assignments={assignments}
             contacts={contacts}
@@ -313,7 +311,7 @@ export function MissionPlanningTab({ mission, domains, members, assignments, onR
         {/* Risk callout */}
         {activeTab === 'programme' && (
           <PlanningRiskCallout
-            domains={domains}
+            domains={inScope}
             plannings={plannings}
             assignments={assignments}
             topics={auditTopics}
@@ -335,7 +333,7 @@ export function MissionPlanningTab({ mission, domains, members, assignments, onR
         {activeTab === 'programme' && (
           <WorkProgramTable
             missionId={mission.id}
-            domains={domains}
+            domains={inScope}
             plannings={plannings}
             assignments={assignments}
             members={members}
@@ -370,7 +368,7 @@ export function MissionPlanningTab({ mission, domains, members, assignments, onR
         <SmartPlanPreviewModal
           proposals={preview.proposals}
           assignments={preview.assignments}
-          domains={domains}
+          domains={inScope}
           currentPlannings={plannings}
           currentAssignments={assignments}
           members={members}
@@ -423,7 +421,9 @@ export function MissionPlanningTab({ mission, domains, members, assignments, onR
             const created = await createInterviews(specs.map((s) => ({ data: s.base, relations: { topicIds: s.topicIds, actorIds: s.actorIds } })))
             setGeneratingMatrix(false)
             setShowMatrix(false)
-            setGenSuccess(`${created} entretien${created > 1 ? 's' : ''} généré${created > 1 ? 's' : ''} depuis la matrice.`)
+            setNotice(created > 0
+              ? { ok: true, text: `${created} entretien${created > 1 ? 's' : ''} généré${created > 1 ? 's' : ''} depuis la matrice.` }
+              : { ok: false, text: 'Aucun entretien n’a été créé. Réessayez dans un instant.' })
             refetchPlanning()
           }}
           onClose={() => setShowMatrix(false)}
@@ -453,9 +453,8 @@ export function MissionPlanningTab({ mission, domains, members, assignments, onR
         <div className="w-[340px] shrink-0 flex flex-col overflow-y-auto bg-[#FAFAF8] border-l border-gray-200">
           <PlanningBudgetBanner assignments={assignments} totalControls={totalControls} />
           <PlanningWorkloadSection members={members} assignments={assignments} totalControls={totalControls} />
-          <PlanningGanttSection domains={domains} startDate={mission.start_date} endDate={mission.end_date} />
+          <PlanningGanttSection domains={inScope} startDate={mission.start_date} endDate={mission.end_date} />
           <PlanningNextInterview interviews={interviews} topics={auditTopics} />
-          <PlanningActionsSection />
         </div>
       )}
     </div>

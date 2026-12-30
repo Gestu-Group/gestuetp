@@ -2,6 +2,17 @@ import type { ReviewAssessment } from '../useReviewAssessments'
 
 export type ReviewStage = 'lead_review' | 'associate_review'
 
+/** Étape de revue de l'utilisateur sur cette mission, ou null s'il ne peut pas valider. */
+export function resolveReviewStage(
+  profileId: string | undefined,
+  leadId: string | null | undefined,
+  associateId: string | null | undefined,
+): ReviewStage | null {
+  if (profileId && profileId === associateId) return 'associate_review'
+  if (profileId && profileId === leadId) return 'lead_review'
+  return null
+}
+
 /** Pendant la validation client, « in_review » veut dire « attend le client ». */
 export function isWithClient(status: string, missionStatus: string): boolean {
   return missionStatus === 'client_review' && status === 'in_review'
