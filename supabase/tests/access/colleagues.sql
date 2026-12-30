@@ -566,6 +566,13 @@ insert into essais (qui, quoi, attendu, sql) values
   ('serveur', 'supprimer un auditeur sans perdre ses évaluations', 'permis', $q$delete from public.users where id = pg_temp.id('partant'); select 1 from public.control_assessments where id = pg_temp.id('evaluation_partant') and auditor_id is null$q$),
   ('auditeur', 'déposer le logo d''un client de son cabinet', 'permis', $q$insert into storage.objects (bucket_id, name) values ('client-branding', 'client-logos/' || pg_temp.id('fiche_client') || '/test')$q$),
   ('seul', 'déposer le logo du client d''un autre cabinet', 'refus', $q$insert into storage.objects (bucket_id, name) values ('client-branding', 'client-logos/' || pg_temp.id('fiche_client') || '/test')$q$),
+  -- Décisions du chef de mission et de l'associé
+  ('auditeur', 'répondre à une observation du client', 'refus', $q$update public.assessment_observations set response_text = 'x', response_action = 'kept' where assessment_id = pg_temp.id('client_approved')$q$),
+  ('chef', 'répondre à une observation du client', 'permis', $q$update public.assessment_observations set response_text = 'x', response_action = 'kept' where assessment_id = pg_temp.id('client_approved')$q$),
+  ('chef', 'répondre au nom d''un collègue', 'refus', $q$with u as (update public.assessment_observations set response_text = 'x', response_action = 'kept', response_by = pg_temp.id('auditeur') where assessment_id = pg_temp.id('client_approved') returning response_by) select 1 from u where response_by = pg_temp.id('auditeur')$q$),
+  ('chef', 'réécrire sa réponse', 'refus', $q$do $x$ begin update public.assessment_observations set response_text = 'x', response_action = 'kept' where assessment_id = pg_temp.id('client_approved'); end $x$; update public.assessment_observations set response_text = 'y' where assessment_id = pg_temp.id('client_approved')$q$),
+  ('auditeur', 'lancer les travaux', 'refus', $q$select 1 where (public.transition_mission_to_fieldwork(pg_temp.id('mission')) ->> 'error') is distinct from 'forbidden'$q$),
+  ('chef', 'lancer les travaux', 'permis', $q$select 1 where (public.transition_mission_to_fieldwork(pg_temp.id('mission')) ->> 'error') is distinct from 'forbidden'$q$),
   -- Date de fin prévue (00415)
   ('chef', 'changer la date de fin', 'permis', $q$select 1 where public.set_mission_end_date(pg_temp.id('mission'), current_date + 90) = 'ok'$q$),
   ('auditeur', 'changer la date de fin', 'refus', $q$select 1 where public.set_mission_end_date(pg_temp.id('mission'), current_date + 90) = 'ok'$q$),
