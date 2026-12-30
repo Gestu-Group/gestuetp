@@ -2,6 +2,7 @@ import { createContext, useEffect, useState, useCallback, useRef } from 'react'
 import type { ReactNode } from 'react'
 import type { Session, AuthError } from '@supabase/supabase-js'
 import { supabase } from '../../lib/supabase'
+import { clearRecentFiles } from '../../lib/recentFiles'
 import type { User } from '../../types/database.types'
 
 type Aal = 'aal1' | 'aal2'
@@ -84,7 +85,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     supabase.auth.getSession().then(({ data: { session: s } }) => onSession(s))
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_e, s) => onSession(s))
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, s) => {
+      if (event === 'SIGNED_OUT') clearRecentFiles()
+      onSession(s)
+    })
 
     return () => { abortController.abort(); subscription.unsubscribe() }
   }, [fetchProfile, loadAal])
@@ -110,6 +114,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signOut = useCallback(async () => {
     const { error } = await supabase.auth.signOut()
     if (error) console.error('Erreur deconnexion:', error.message)
+    clearRecentFiles()
     setProfile(null); profileRef.current = null
     setAal(null); aalRef.current = null
   }, [])

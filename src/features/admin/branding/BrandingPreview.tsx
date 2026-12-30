@@ -71,7 +71,7 @@ export function BrandingPreview({ cabinetName, branding, draft }: Props): JSX.El
       <div className="p-4">
         <div className="mx-auto max-w-[760px] border border-gray-200 rounded-lg overflow-hidden shadow-sm">
           {tab === 'login' && <PreviewLogin {...ctx} surfaceMode={resolveOverride(draft.loginSurface, ctx.surfaceMode)} />}
-          {tab === 'hub' && <PreviewHub {...ctx} surfaceMode={resolveOverride(draft.hubSurface, ctx.surfaceMode)} />}
+          {tab === 'hub' && <PreviewHub {...ctx} />}
           {tab === 'composants' && <PreviewComponents {...ctx} />}
           {tab === 'email' && (
             <PreviewEmail

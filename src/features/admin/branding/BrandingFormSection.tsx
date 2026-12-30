@@ -17,7 +17,6 @@ export interface BrandingDraft {
   darkLogoTreatment: DarkLogoTreatment
   surfaceMode: BrandSurfaceMode
   loginSurface: SurfaceOverride
-  hubSurface: SurfaceOverride
   portalSurface: SurfaceOverride
 }
 
@@ -53,7 +52,6 @@ export function BrandingFormSection({ cabinetId, branding, suggestedColors, onDr
   const [darkLogoTreatment, setDarkLogoTreatment] = useState<DarkLogoTreatment>(branding?.dark_logo_treatment ?? 'chip')
   const [surfaceMode, setSurfaceMode] = useState<BrandSurfaceMode>(branding?.brand_surface_mode ?? 'dark')
   const [loginSurface, setLoginSurface] = useState<SurfaceOverride>(branding?.login_surface_mode ?? 'auto')
-  const [hubSurface, setHubSurface] = useState<SurfaceOverride>(branding?.hub_surface_mode ?? 'auto')
   const [portalSurface, setPortalSurface] = useState<SurfaceOverride>(branding?.portal_surface_mode ?? 'auto')
   const [showReason, setShowReason] = useState(false)
   const [reason, setReason] = useState('')
@@ -70,7 +68,6 @@ export function BrandingFormSection({ cabinetId, branding, suggestedColors, onDr
     setDarkLogoTreatment(branding?.dark_logo_treatment ?? 'chip')
     setSurfaceMode(branding?.brand_surface_mode ?? 'dark')
     setLoginSurface(branding?.login_surface_mode ?? 'auto')
-    setHubSurface(branding?.hub_surface_mode ?? 'auto')
     setPortalSurface(branding?.portal_surface_mode ?? 'auto')
     setAppliedSuggestion(false)
   }, [branding])
@@ -89,8 +86,8 @@ export function BrandingFormSection({ cabinetId, branding, suggestedColors, onDr
 
   // Live emission du draft pour la prévisualisation
   useEffect(() => {
-    onDraftChange?.({ primary, accent, supportEmail, emailFromName, footerText, darkLogoTreatment, surfaceMode, loginSurface, hubSurface, portalSurface })
-  }, [primary, accent, supportEmail, emailFromName, footerText, darkLogoTreatment, surfaceMode, loginSurface, hubSurface, portalSurface, onDraftChange])
+    onDraftChange?.({ primary, accent, supportEmail, emailFromName, footerText, darkLogoTreatment, surfaceMode, loginSurface, portalSurface })
+  }, [primary, accent, supportEmail, emailFromName, footerText, darkLogoTreatment, surfaceMode, loginSurface, portalSurface, onDraftChange])
 
   const applySuggestionExplicit = () => {
     if (!suggestedColors) return
@@ -130,7 +127,8 @@ export function BrandingFormSection({ cabinetId, branding, suggestedColors, onDr
         dark_logo_treatment: darkLogoTreatment,
         brand_surface_mode: surfaceMode,
         login_surface_mode: loginSurface === 'auto' ? null : loginSurface,
-        hub_surface_mode: hubSurface === 'auto' ? null : hubSurface,
+        // Le Hub est toujours clair : l'ancien choix est conservé en base, sans effet.
+        hub_surface_mode: branding?.hub_surface_mode ?? null,
         portal_surface_mode: portalSurface === 'auto' ? null : portalSurface,
       },
     })
@@ -209,11 +207,9 @@ export function BrandingFormSection({ cabinetId, branding, suggestedColors, onDr
         </div>
         <PerScreenSurface
           login={loginSurface}
-          hub={hubSurface}
           portal={portalSurface}
           onChange={(screen, v) => {
             if (screen === 'login') setLoginSurface(v)
-            else if (screen === 'hub') setHubSurface(v)
             else setPortalSurface(v)
           }}
         />

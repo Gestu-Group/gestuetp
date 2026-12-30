@@ -18,7 +18,7 @@ export function GestuLockup(): JSX.Element {
           <path d="M26 23V31" opacity="0.5" />
         </g>
       </svg>
-      <span role="img" aria-label="Gëstu ETP" className="text-[24px] font-extrabold leading-8 tracking-[-0.02em]">
+      <span role="img" aria-label="Gëstu ETP" className="whitespace-nowrap text-[24px] font-extrabold leading-8 tracking-[-0.02em]">
         G
         <span className="relative inline-block">
           e

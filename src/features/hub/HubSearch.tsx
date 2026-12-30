@@ -1,123 +1,108 @@
-/**
- * HubSearch - command palette du Hub (RFC Hub UX). Champ dans le hero + popover de
- * résultats groupés (modules / missions / assujettis), navigation directe au clavier.
- * ⌘K/Ctrl+K met le focus sur le champ. Données cloisonnées par la RLS (useHubSearch).
- */
-
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Search } from 'lucide-react'
-import type { HubProduct } from '../../lib/hubProducts'
+import { useEdition } from '../edition/EditionContext'
 import { useVocab } from '../edition/useVocab'
-import { useHubSearch } from './useHubSearch'
+import { HubSearchPanel, optionId } from './HubSearchPanel'
+import type { SearchRow } from './HubSearchPanel'
+import { spaceText } from './spaceLook'
+import { MIN_CHARS, useHubSearch } from './useHubSearch'
+import type { SearchHit } from './useHubSearch'
+import type { HubSpace } from './useHubSpaces'
 
-interface HubSearchProps {
-  products: HubProduct[]
-  isEnterable: (p: HubProduct) => boolean
-  onOpen: (p: HubProduct) => void
-}
-
-interface Row { key: string; group: string; label: string; sublabel?: string; run: () => void }
-
-export function HubSearch({ products, isEnterable, onOpen }: HubSearchProps): JSX.Element {
+/** Recherche du Hub : espaces, missions, clients ou assujettis. Raccourci : ⌘K ou Ctrl+K. */
+export function HubSearch({ spaces }: { spaces: HubSpace[] }): JSX.Element {
   const navigate = useNavigate()
   const vocab = useVocab()
+  const { hasCapability } = useEdition()
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
   const boxRef = useRef<HTMLDivElement>(null)
-  const { missions, entities, loading } = useHubSearch(query)
+  const { missions, clients, entities, loading, error, retry } = useHubSearch(query)
+  const q = query.trim()
 
-  const rows = useMemo<Row[]>(() => {
-    const q = query.trim().toLowerCase()
-    if (q.length < 2) return []
-    const close = (): void => { setOpen(false); setQuery('') }
-    const mods: Row[] = products.filter(isEnterable)
-      .filter((p) => p.name.toLowerCase().includes(q) || p.title.toLowerCase().includes(q))
-      .map((p) => ({ key: `mod-${p.name}`, group: 'Modules', label: p.name, sublabel: p.title, run: () => { close(); onOpen(p) } }))
-    const miss: Row[] = missions.map((m) => ({ key: `mis-${m.id}`, group: vocab.missionTerm, label: m.label, run: () => { close(); navigate(`${vocab.missionRouteBase}/${m.id}`) } }))
-    const ents: Row[] = entities.map((e) => ({ key: `ent-${e.id}`, group: vocab.entitiesTitle, label: e.label, sublabel: e.sublabel, run: () => { close(); navigate(`${vocab.entityRouteBase}/${e.id}`) } }))
-    return [...mods, ...miss, ...ents]
-  }, [query, products, isEnterable, onOpen, missions, entities, vocab, navigate])
+  const rows = useMemo<SearchRow[]>(() => {
+    if (q.length < MIN_CHARS) return []
+    const low = q.toLowerCase()
+    const group = (name: string, base: string, hits: SearchHit[]): SearchRow[] =>
+      hits.map((h) => ({ key: `${base}-${h.id}`, group: name, label: h.label, detail: h.detail, to: `${base}/${h.id}` }))
+    return [
+      ...spaces.filter((s) => s.name.toLowerCase().includes(low) || spaceText(s).toLowerCase().includes(low))
+        .map((s) => ({ key: s.name, group: 'Espaces', label: s.name, detail: spaceText(s), to: s.to })),
+      ...group(vocab.missionTerm, vocab.missionRouteBase, missions),
+      ...group('Clients', '/clients', clients),
+      ...group(vocab.entitiesTitle, vocab.entityRouteBase, entities),
+    ]
+  }, [q, spaces, missions, clients, entities, vocab])
 
-  useEffect(() => { setActive(0) }, [rows.length])
+  useEffect(() => { setActive(0) }, [q])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); inputRef.current?.focus() }
     }
+    const onDown = (e: MouseEvent): void => {
+      if (boxRef.current && !boxRef.current.contains(e.target as Node)) setOpen(false) // la cible d'un clic est toujours un nœud
+    }
     document.addEventListener('keydown', onKey)
-    return () => document.removeEventListener('keydown', onKey)
+    document.addEventListener('mousedown', onDown)
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      document.removeEventListener('mousedown', onDown)
+    }
   }, [])
 
+  const shown = open && q.length >= MIN_CHARS
+  const current = Math.min(active, rows.length - 1)
+
+  const activeId = shown && rows.length > 0 ? optionId(rows[current].key) : undefined
+
   useEffect(() => {
-    if (!open) return
-    const onDown = (e: MouseEvent): void => { if (boxRef.current && !boxRef.current.contains(e.target as Node)) setOpen(false) }
-    document.addEventListener('mousedown', onDown)
-    return () => document.removeEventListener('mousedown', onDown)
-  }, [open])
+    if (activeId) document.getElementById(activeId)?.scrollIntoView({ block: 'nearest' })
+  }, [activeId])
 
-  const onKeyDown = useCallback((e: ReactKeyboardEvent): void => {
-    if (e.key === 'Escape') { setOpen(false); inputRef.current?.blur(); return }
-    if (!rows.length) return
-    if (e.key === 'ArrowDown') { e.preventDefault(); setActive((i) => Math.min(i + 1, rows.length - 1)) }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); setActive((i) => Math.max(i - 1, 0)) }
-    else if (e.key === 'Enter') { e.preventDefault(); rows[active]?.run() }
-  }, [rows, active])
+  const onKeyDown = (e: ReactKeyboardEvent): void => {
+    if (e.key === 'Escape') { setOpen(false); return }
+    if (!shown || rows.length === 0) return
+    if (e.key === 'ArrowDown') { e.preventDefault(); setActive((current + 1) % rows.length) }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setActive((current - 1 + rows.length) % rows.length) }
+    else if (e.key === 'Enter') { e.preventDefault(); navigate(rows[current].to) }
+  }
 
-  const showPopover = open && query.trim().length >= 2
+  const who = hasCapability('supervision') ? vocab.entityPlural : hasCapability('client_portal') ? 'clients' : null
+  const what = vocab.missionTerm.toLowerCase()
 
   return (
-    <div ref={boxRef} className="relative mx-auto w-full max-w-[460px]">
-      <div className="flex items-center gap-2.5 rounded-xl border border-[rgb(var(--hub-fg)/0.16)] bg-[rgb(var(--hub-fg)/0.06)] px-3.5 py-2.5 transition-shadow focus-within:border-[#D4A843] focus-within:shadow-[0_0_0_3px_rgba(212,168,67,0.22)]">
-        <Search size={17} className="shrink-0 text-[rgb(var(--hub-fg)/0.6)]" />
+    <div
+      ref={boxRef}
+      className="relative w-full max-w-[640px]"
+      onBlur={(e) => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setOpen(false) }}
+    >
+      <label htmlFor="hub-recherche" className="sr-only">Rechercher</label>
+      <div className="flex min-h-12 items-center gap-3 rounded-[10px] border border-gray-500 bg-white px-4 text-gray-600 focus-within:outline-2 focus-within:-outline-offset-1 focus-within:outline-forest-500">
+        <Search size={18} aria-hidden="true" className="shrink-0" />
         <input
           ref={inputRef}
+          id="hub-recherche"
+          type="search"
           value={query}
           onChange={(e) => { setQuery(e.target.value); setOpen(true) }}
           onFocus={() => setOpen(true)}
           onKeyDown={onKeyDown}
           role="combobox"
-          aria-expanded={showPopover}
-          aria-controls="hub-search-results"
-          placeholder="Rechercher un module, une mission, un assujetti..."
-          className="min-w-0 flex-1 bg-transparent text-[14px] text-[rgb(var(--hub-fg))] outline-none placeholder:text-[rgb(var(--hub-fg)/0.5)]"
+          autoComplete="off"
+          aria-expanded={shown}
+          aria-controls="hub-resultats"
+          aria-activedescendant={activeId}
+          placeholder={who ? `Rechercher ${what} et ${who}` : `Rechercher ${what}`}
+          className="h-11 min-w-0 flex-1 border-0 bg-transparent p-0 text-[16px] text-gray-900 shadow-none outline-none text-ellipsis placeholder:text-gray-600! focus:border-0 focus:shadow-none focus:outline-none"
         />
-        <kbd className="shrink-0 rounded-md border border-[rgb(var(--hub-fg)/0.18)] px-1.5 py-0.5 font-mono text-[11px] text-[rgb(var(--hub-fg)/0.6)]">⌘K</kbd>
       </div>
-
-      {showPopover && (
-        <div
-          id="hub-search-results"
-          role="listbox"
-          className="absolute left-0 right-0 top-full z-20 mt-2 max-h-[320px] overflow-y-auto rounded-xl border border-[rgb(var(--hub-fg)/0.15)] bg-[#16281F] p-2 text-left shadow-[0_18px_44px_rgba(0,0,0,0.5)]"
-        >
-          {rows.length === 0 ? (
-            <p className="px-2.5 py-3 text-[13px] text-[rgb(var(--hub-fg)/0.6)]">{loading ? 'Recherche...' : 'Aucun résultat.'}</p>
-          ) : (
-            rows.map((r, i) => (
-              <div key={r.key}>
-                {(i === 0 || rows[i - 1].group !== r.group) && (
-                  <p className="px-2.5 pb-1 pt-2 text-[10px] font-bold uppercase tracking-wider text-[rgb(var(--hub-fg)/0.55)]">{r.group}</p>
-                )}
-                <button
-                  type="button"
-                  role="option"
-                  aria-selected={active === i}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onMouseEnter={() => setActive(i)}
-                  onClick={r.run}
-                  className={`flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left text-[13px] transition-colors ${active === i ? 'bg-[rgb(var(--hub-fg)/0.1)] text-[rgb(var(--hub-fg))]' : 'text-[rgb(var(--hub-fg)/0.8)]'}`}
-                >
-                  <span className="flex-1 truncate">{r.label}</span>
-                  {r.sublabel && <span className="shrink-0 truncate text-[12px] text-[rgb(var(--hub-fg)/0.5)]">{r.sublabel}</span>}
-                </button>
-              </div>
-            ))
-          )}
-        </div>
+      {shown && (
+        <HubSearchPanel query={q} rows={rows} current={current} loading={loading} error={error} onRetry={retry} onHover={setActive} />
       )}
     </div>
   )
