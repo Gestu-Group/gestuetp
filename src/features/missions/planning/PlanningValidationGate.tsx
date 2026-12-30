@@ -126,11 +126,11 @@ export function PlanningValidationGate({ domains, assignments, contacts, intervi
 
   return (
     <div className={`mx-4 mt-3 rounded-xl border ${containerCls} overflow-hidden`}>
-      <div className={`px-4 py-2.5 flex items-center gap-3 ${open || (serverMissing && serverMissing.length > 0) ? 'border-b border-gray-200/60' : ''}`}>
+      <div className={`px-4 py-2.5 flex flex-wrap items-center gap-3 ${open || (serverMissing && serverMissing.length > 0) ? 'border-b border-gray-200/60' : ''}`}>
         <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${blockersOk ? (allGreen ? 'bg-green-500 text-white' : 'bg-amber-500 text-white') : 'bg-red-500 text-white'}`}>
           {blockersOk ? (allGreen ? <Check size={16} /> : <AlertTriangle size={16} />) : <Lock size={16} />}
         </div>
-        <div className="flex-1 min-w-0">
+        <div className="min-w-0 flex-1 basis-48">
           <p className="text-[13px] font-bold text-gray-900">{headerLabel}</p>
           <p className="text-[11px] text-gray-500 leading-snug">
             {open ? 'Vérifiez les prérequis ci-dessous avant de basculer en phase Travaux.' : 'Prérequis à satisfaire avant de basculer en phase Travaux.'}

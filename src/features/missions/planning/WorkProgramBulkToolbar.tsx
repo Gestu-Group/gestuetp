@@ -34,6 +34,8 @@ export function WorkProgramBulkToolbar({
 
       {/* Assign auditor */}
       <select
+        data-tone="dark"
+        aria-label="Affecter les contrôles sélectionnés à"
         defaultValue=""
         disabled={saving}
         onChange={(e) => {
@@ -42,7 +44,7 @@ export function WorkProgramBulkToolbar({
             e.target.value = ''
           }
         }}
-        className="text-[11px] bg-forest-900/40 border border-forest-900 rounded-lg px-2 py-1 text-white outline-none disabled:opacity-50"
+        className="max-w-[220px] text-[13px] bg-forest-900/40 border border-forest-900 rounded-lg px-2 py-1 text-white outline-none disabled:opacity-50"
       >
         <option value="" className="text-gray-700">Affecter &agrave;...</option>
         {auditors.map((a) => (

@@ -44,7 +44,7 @@ export function ReviewSummaryStrip({ missionId, refreshToken }: { missionId: str
 
   if (!summary) return null
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-forest-200 bg-forest-50/50 px-7 py-2 text-[12.5px]">
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-forest-200 bg-forest-50/50 px-4 py-2 lg:px-6 text-[12.5px]">
       <span className="inline-flex items-center gap-1.5 font-semibold text-forest-900">
         <History size={14} /> Revue de « {summary.sourceName} »
       </span>

@@ -2520,6 +2520,7 @@ export interface Database {
     }
     Views: Record<string, never>
     Functions: {
+      set_mission_end_date: { Args: { p_mission_id: string; p_end_date: string }; Returns: string }
       client_mission_interviews: {
         Args: { p_mission: string }
         Returns: {

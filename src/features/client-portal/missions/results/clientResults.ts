@@ -124,4 +124,4 @@ export function scoreBand(score: number): ScoreBand {
 export const formatDate = (iso: string): string =>
   new Date(iso).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })
 
-export const plural = (n: number, one: string, many: string): string => `${n} ${n > 1 ? many : one}`
+export { plural } from '../../../../lib/plural'
