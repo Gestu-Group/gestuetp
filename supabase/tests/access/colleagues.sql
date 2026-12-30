@@ -566,6 +566,11 @@ insert into essais (qui, quoi, attendu, sql) values
   ('serveur', 'supprimer un auditeur sans perdre ses évaluations', 'permis', $q$delete from public.users where id = pg_temp.id('partant'); select 1 from public.control_assessments where id = pg_temp.id('evaluation_partant') and auditor_id is null$q$),
   ('auditeur', 'déposer le logo d''un client de son cabinet', 'permis', $q$insert into storage.objects (bucket_id, name) values ('client-branding', 'client-logos/' || pg_temp.id('fiche_client') || '/test')$q$),
   ('seul', 'déposer le logo du client d''un autre cabinet', 'refus', $q$insert into storage.objects (bucket_id, name) values ('client-branding', 'client-logos/' || pg_temp.id('fiche_client') || '/test')$q$),
+  -- Date de fin prévue (00415)
+  ('chef', 'changer la date de fin', 'permis', $q$select 1 where public.set_mission_end_date(pg_temp.id('mission'), current_date + 90) = 'ok'$q$),
+  ('auditeur', 'changer la date de fin', 'refus', $q$select 1 where public.set_mission_end_date(pg_temp.id('mission'), current_date + 90) = 'ok'$q$),
+  ('seul', 'changer la date de fin d''un autre cabinet', 'refus', $q$select 1 where public.set_mission_end_date(pg_temp.id('mission'), current_date + 90) = 'ok'$q$),
+  ('chef', 'fixer une date de fin hors limites', 'refus', $q$select 1 where public.set_mission_end_date(pg_temp.id('mission'), current_date + 9000) = 'ok'$q$),
   -- Serveur (Edge Functions)
   ('serveur', 'supprimer un risque revu', 'permis', $q$delete from public.risk_scenarios where id = pg_temp.id('risque_revu')$q$),
   ('serveur', 'changer le statut', 'permis', $q$update public.control_assessments set status = 'approved' where id = pg_temp.id('soumis')$q$),

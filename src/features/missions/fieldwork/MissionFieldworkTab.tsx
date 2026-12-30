@@ -18,7 +18,6 @@ import { useToast } from '../../../hooks/useToast'
 import {
   FieldworkProgressBanner,
   FieldworkLaunchReviewBanner,
-  FieldworkTransitionBanner,
 } from './FieldworkProgressBanner'
 import { FieldworkBulkToolbar } from './FieldworkBulkToolbar'
 import { useMissionStatusEvents } from '../useMissionStatusEvents'
@@ -81,7 +80,6 @@ export function MissionFieldworkTab({ mission, domains, members, assignments, on
     return returns.length > 0 ? returns[returns.length - 1] : null
   }, [statusEvents])
   const state = useFieldworkState(assessments, refetchAll, patchLocal, initialControlId)
-  const [reviewTransition, setReviewTransition] = useState<string | null>(null)
   const [confirmLaunch, setConfirmLaunch] = useState(false)
   const [launching, setLaunching] = useState(false)
   // Sélection de masse (RFC UX Lot 3) - par control_id.
@@ -110,16 +108,14 @@ export function MissionFieldworkTab({ mission, domains, members, assignments, on
 
   const handleLaunchReview = useCallback(async () => {
     setLaunching(true)
-    setReviewTransition(null)
     if (!(await advanceMissionStatus(mission.id, 'fieldwork', 'internal_review'))) {
-      setReviewTransition('Erreur lors de la transition.')
+      toast.error('La revue interne n’a pas été lancée. Réessayez dans un instant.')
       setLaunching(false)
       return
     }
     setLaunching(false)
     setConfirmLaunch(false)
     toast.success('Mission passée en revue interne')
-    setReviewTransition('Mission passée en revue interne.')
     onRefetch()
   }, [mission.id, onRefetch, toast])
 
@@ -225,7 +221,7 @@ export function MissionFieldworkTab({ mission, domains, members, assignments, on
   }
 
   return (
-    <div className="flex flex-col min-h-0" style={{ height: 'calc(100dvh - 96px)' }}>
+    <div className="flex min-h-0 flex-col lg:h-[calc(100dvh-104px-var(--mission-frame,140px))] lg:min-h-[480px]">
       {mission.status === 'fieldwork' && latestReturn && (
         <div className="flex items-start gap-3 p-4 mb-4 bg-amber-50 border border-amber-200 rounded-xl">
           <RotateCcw size={18} className="text-amber-600 shrink-0 mt-0.5" />
@@ -258,7 +254,6 @@ export function MissionFieldworkTab({ mission, domains, members, assignments, on
         notStartedCount={notStartedCount}
         onLaunch={() => setConfirmLaunch(true)}
       />
-      <FieldworkTransitionBanner message={reviewTransition} />
 
       <ConfirmDialog
         open={confirmLaunch}
@@ -273,8 +268,9 @@ export function MissionFieldworkTab({ mission, domains, members, assignments, on
             {draftCount > 0 ? ` · ${draftCount} en brouillon` : ''}
             {notStartedCount > 0 ? ` · ${notStartedCount} non commencé${notStartedCount > 1 ? 's' : ''}` : ''}.
             <br />
-            Les contrôles non soumis ne seront pas inclus dans la revue. Vous pourrez renvoyer la
-            mission en Travaux si nécessaire.
+            {submittedCount < totalReference
+              ? 'Les contrôles restants devront être évalués puis validés : la revue interne ne se termine pas sans eux.'
+              : 'Chaque contrôle sera relu et validé avant la suite de la mission.'}
           </>
         }
       />
@@ -306,8 +302,8 @@ export function MissionFieldworkTab({ mission, domains, members, assignments, on
         />
       )}
 
-      <div className="flex flex-1 min-h-0 border border-gray-200 rounded-xl overflow-hidden bg-white">
-        <div className="w-80 shrink-0 overflow-y-auto">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-gray-200 bg-white lg:flex-row">
+        <div className="max-h-80 shrink-0 overflow-y-auto border-b border-gray-200 lg:max-h-none lg:w-80 lg:border-b-0">
           <FieldworkSidebar
             domains={filteredDomains}
             assessments={assessments}
@@ -347,9 +343,9 @@ export function MissionFieldworkTab({ mission, domains, members, assignments, on
               </div>
               <p className="text-sm font-semibold text-gray-700 mb-1">S&eacute;lectionnez un contr&ocirc;le</p>
               <p className="text-xs text-gray-400 leading-relaxed">
-                {assessments.length} contr&ocirc;le{assessments.length > 1 ? 's' : ''} disponible{assessments.length > 1 ? 's' : ''} dans la liste &agrave; gauche.
+                {assessments.length} contr&ocirc;le{assessments.length > 1 ? 's' : ''} disponible{assessments.length > 1 ? 's' : ''} dans la liste.
                 {draftCount > 0 && (
-                  <> {draftCount} en brouillon &mdash; commencez ou reprenez votre travail.</>
+                  <> {draftCount} en brouillon : commencez ou reprenez votre travail.</>
                 )}
               </p>
             </div>

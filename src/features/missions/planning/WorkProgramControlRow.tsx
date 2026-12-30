@@ -40,9 +40,10 @@ export function WorkProgramControlRow({ control, assignment, auditors, onAssign,
         {/* Auditeur */}
         <td className="pl-2 pr-4 py-2.5 align-top">
           <select
+            aria-label={`Auditeur : ${control.name}`}
             value={assignment?.auditor_id ?? ''}
             onChange={(e) => { if (e.target.value) onAssign(control.id, e.target.value) }}
-            className={`text-[11px] border rounded px-1.5 py-1 outline-none focus:border-forest-500 w-full max-w-[130px] bg-transparent ${
+            className={`text-[11px] border rounded px-1.5 py-1 outline-none focus:border-forest-500 w-full min-w-[150px] bg-transparent ${
               assignment ? 'border-transparent hover:border-gray-200' : 'border-gray-200'
             }`}
           >

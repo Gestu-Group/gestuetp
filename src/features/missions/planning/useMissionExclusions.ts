@@ -5,8 +5,9 @@ import { supabase } from '../../../lib/supabase'
  * Contrôles exclus du périmètre d'une mission (mission_exclusions), scopés par la
  * RLS. Permet au gate et au programme de travail d'ignorer ces contrôles, en
  * cohérence avec le RPC serveur transition_mission_to_fieldwork (mig 00372).
+ * `refreshToken` : relit la liste quand cette valeur change.
  */
-export function useMissionExclusions(missionId: string | undefined): Set<string> {
+export function useMissionExclusions(missionId: string | undefined, refreshToken?: unknown): Set<string> {
   const [ids, setIds] = useState<Set<string>>(new Set())
 
   useEffect(() => {
@@ -26,7 +27,7 @@ export function useMissionExclusions(missionId: string | undefined): Set<string>
 
     void load()
     return () => ac.abort()
-  }, [missionId])
+  }, [missionId, refreshToken])
 
   return ids
 }

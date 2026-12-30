@@ -11,6 +11,7 @@
     "lint": "eslint .",
     "check:entities": "bash scripts/check-html-entities.sh",
     "check:width": "bash scripts/check-page-width.sh",
+    "check:select": "bash scripts/check-select-arrow.sh",
     "check:accents": "bash scripts/check-french-accents.sh",
     "preview": "vite preview"
   },
