@@ -3,18 +3,19 @@ import { NavLink, useNavigate } from 'react-router-dom'
 import { GestuLogo } from '../GestuLogo'
 import shieldSvg from '../../assets/logo-shield.svg'
 import { CoBrandingFooter } from '../../features/branding/CoBrandingFooter'
-import { LayoutGrid, LifeBuoy, Inbox, UserCircle, ChevronLeft } from 'lucide-react'
+import { LayoutGrid, ChevronLeft } from 'lucide-react'
 import {
-  OrganizationIcon, LogoutIcon, BellIcon,
+  LogoutIcon,
   CollapseIcon, ExpandIcon, ChevronUpIcon,
 } from '../icons/NavIcons'
 import { useAuth } from '../../hooks/useAuth'
 import { useCabinetPermissions } from '../../hooks/useCabinetPermissions'
 import { useNotifications } from '../../features/notifications/useNotifications'
+import { useEdition } from '../../features/edition/EditionContext'
 import { useVocab } from '../../features/edition/useVocab'
+import { accountMenuGroups } from './accountMenu'
 import { useSidebarNavItems } from './useSidebarNav'
 import type { User } from '../../types/database.types'
-import type { ReactNode } from 'react'
 
 interface SidebarProps {
   profile: User | null
@@ -22,29 +23,11 @@ interface SidebarProps {
   onClose: () => void
 }
 
-interface MenuItem { to: string; label: string; icon: ReactNode }
-interface MenuGroup { label: string; items: MenuItem[] }
-
 export function Sidebar({ profile, open, onClose }: SidebarProps) {
   const { signOut } = useAuth()
   const { canManageMembers, canEditOrganization, canManageRoles } = useCabinetPermissions()
-  const hasOrgAccess = canManageMembers || canEditOrganization || canManageRoles
-
-  // Menu profil groupé par nature (Compte / Organisation / Aide). La section
-  // Organisation n'apparaît qu'avec une permission d'administration.
-  const menuGroups: MenuGroup[] = [
-    { label: 'Compte', items: [
-      { to: '/compte', label: 'Mon compte', icon: <UserCircle size={20} strokeWidth={1.5} /> },
-      { to: '/notifications', label: 'Notifications', icon: <BellIcon /> },
-    ] },
-    ...(hasOrgAccess ? [{ label: 'Organisation', items: [
-      { to: '/organisation', label: 'Organisation', icon: <OrganizationIcon /> },
-    ] }] : []),
-    { label: 'Aide', items: [
-      { to: '/aide', label: "Centre d'aide", icon: <LifeBuoy size={20} strokeWidth={1.5} /> },
-      ...(canManageMembers ? [{ to: '/demandes-support', label: 'Demandes support', icon: <Inbox size={20} strokeWidth={1.5} /> }] : []),
-    ] },
-  ]
+  const { hasCapability } = useEdition()
+  const menuGroups = accountMenuGroups({ canManageMembers, canEditOrganization, canManageRoles, supervises: hasCapability('supervision') })
   const { unreadCount } = useNotifications()
   const vocab = useVocab()
   const { mainItems, groupItems } = useSidebarNavItems(profile?.organization_id)

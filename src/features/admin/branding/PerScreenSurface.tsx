@@ -5,22 +5,20 @@ const OPTS: { value: SurfaceOverride; label: string }[] = [
   { value: 'light', label: 'Clair' },
   { value: 'dark', label: 'Sombre' },
 ]
-const SCREENS: { key: 'login' | 'hub' | 'portal'; label: string }[] = [
+const SCREENS: { key: 'login' | 'portal'; label: string }[] = [
   { key: 'login', label: 'Connexion' },
-  { key: 'hub', label: 'Hub' },
   { key: 'portal', label: 'Portail client' },
 ]
 
 interface Props {
   login: SurfaceOverride
-  hub: SurfaceOverride
   portal: SurfaceOverride
-  onChange: (screen: 'login' | 'hub' | 'portal', value: SurfaceOverride) => void
+  onChange: (screen: 'login' | 'portal', value: SurfaceOverride) => void
 }
 
 // Section admin : polarité surchargeable par écran. Les couleurs restent globales.
-export function PerScreenSurface({ login, hub, portal, onChange }: Props): JSX.Element {
-  const valueOf = (k: 'login' | 'hub' | 'portal'): SurfaceOverride => (k === 'login' ? login : k === 'hub' ? hub : portal)
+export function PerScreenSurface({ login, portal, onChange }: Props): JSX.Element {
+  const valueOf = (k: 'login' | 'portal'): SurfaceOverride => (k === 'login' ? login : portal)
   return (
     <div className="col-span-2">
       <label className="block text-[11px] uppercase tracking-wider text-gray-500 font-semibold mb-1.5">Polarité par écran</label>
@@ -43,7 +41,7 @@ export function PerScreenSurface({ login, hub, portal, onChange }: Props): JSX.E
           </div>
         ))}
       </div>
-      <p className="text-[11px] text-gray-400 mt-1.5">Auto = polarité globale ci-dessus. Surcharge par écran si besoin (ex : connexion claire pour un logo foncé, hub sombre).</p>
+      <p className="text-[11px] text-gray-400 mt-1.5">Auto = polarité globale ci-dessus. Surcharge par écran si besoin (ex : connexion claire pour un logo foncé). Le Hub est toujours clair, avec un bandeau à la couleur du cabinet.</p>
     </div>
   )
 }

@@ -1,56 +1,40 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import type { HubProduct } from '../../lib/hubProducts'
 
 interface HubProductsState {
   products: HubProduct[]
   loading: boolean
+  error: boolean
+  retry: () => void
 }
 
-/**
- * Catalogue produits du Hub (RFC 0006, couche ① — table `products`, migration 00198).
- * Remplace le tableau HUB_PRODUCTS en dur. L'état `active` de base vient de
- * `active_default` ; la surcharge dynamique (souscription Risk/Policy) et les stats
- * live restent calculées par l'appelant (HubCockpit).
- */
+/** Modules publiés du catalogue (table `products`), dans leur ordre d'affichage. */
 export function useHubProducts(): HubProductsState {
   const [products, setProducts] = useState<HubProduct[]>([])
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+  const retry = useCallback(() => setAttempt((n) => n + 1), [])
 
   useEffect(() => {
-    let active = true
     const controller = new AbortController()
+    setLoading(true)
     void (async () => {
-      const { data, error } = await supabase
+      const { data, error: readError } = await supabase
         .from('products')
-        .select('name, title, description, accent_color, badge, active_default, sort_order')
+        .select('name, title, accent_color')
+        .eq('is_published', true)
         .order('sort_order', { ascending: true })
         .abortSignal(controller.signal)
-      if (!active) return
-      if (error) {
-        console.error('useHubProducts:', error.message)
-        setProducts([])
-        setLoading(false)
-        return
-      }
-      setProducts(
-        (data ?? []).map((p) => ({
-          name: p.name,
-          title: p.title,
-          description: p.description,
-          color: p.accent_color,
-          active: p.active_default,
-          badge: p.badge,
-          stats: [],
-        })),
-      )
+      if (controller.signal.aborted) return
+      if (readError) console.error('useHubProducts:', readError.message)
+      setError(Boolean(readError))
+      setProducts((data ?? []).map((p) => ({ name: p.name, title: p.title, color: p.accent_color })))
       setLoading(false)
     })()
-    return () => {
-      active = false
-      controller.abort()
-    }
-  }, [])
+    return () => controller.abort()
+  }, [attempt])
 
-  return { products, loading }
+  return { products, loading, error, retry }
 }

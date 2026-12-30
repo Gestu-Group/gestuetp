@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../hooks/useAuth'
@@ -20,7 +20,10 @@ interface EditionState {
   loading: boolean
   capabilities: Set<Capability>
   hasCapability: (cap: Capability) => boolean
-  /** Overrides de vocabulaire de l'org (RFC 0002, P1) — vide si non personnalisé. */
+  /** Les droits n'ont pas pu être lus : `capabilities` est vide sans que ce soit un refus. */
+  error: boolean
+  retry: () => void
+  /** Overrides de vocabulaire de l'org (RFC 0002, P1) - vide si non personnalisé. */
   vocab: Map<string, string>
 }
 
@@ -30,6 +33,8 @@ export function EditionProvider({ children }: { children: ReactNode }): JSX.Elem
   const { profile } = useAuth()
   const [capabilities, setCapabilities] = useState<Set<Capability>>(new Set())
   const [vocab, setVocab] = useState<Map<string, string>>(new Map())
+  const [error, setError] = useState(false)
+  const [attempt, setAttempt] = useState(0)
   // Org pour laquelle les capacités ont été RÉSOLUES. `undefined` = pas encore tenté.
   const [resolvedOrg, setResolvedOrg] = useState<string | null | undefined>(undefined)
 
@@ -38,6 +43,7 @@ export function EditionProvider({ children }: { children: ReactNode }): JSX.Elem
     if (!orgId) {
       setCapabilities(new Set())
       setVocab(new Map())
+      setError(false)
       setResolvedOrg(null)
       return
     }
@@ -54,13 +60,16 @@ export function EditionProvider({ children }: { children: ReactNode }): JSX.Elem
 
       const caps = Array.isArray(capRes.data) ? (capRes.data as Capability[]) : []
       setCapabilities(new Set(caps))
+      setError(Boolean(capRes.error))
       const vocRows = Array.isArray(vocRes.data) ? (vocRes.data as Array<{ key: string; value: string }>) : []
       setVocab(new Map(vocRows.map((r) => [r.key, r.value])))
       setResolvedOrg(orgId) // résolue (même en cas d'erreur RPC : caps vides)
     })()
 
     return () => ctrl.abort()
-  }, [profile?.organization_id])
+  }, [profile?.organization_id, attempt])
+
+  const retry = useCallback(() => { setResolvedOrg(undefined); setAttempt((n) => n + 1) }, [])
 
   // `loading` DÉRIVÉ au rendu (race-free) : un profil avec une org non encore résolue
   // compte comme « en chargement » dès le premier rendu, sans attendre l'effet — évite
@@ -71,7 +80,7 @@ export function EditionProvider({ children }: { children: ReactNode }): JSX.Elem
   const hasCapability = (cap: Capability): boolean => capabilities.has(cap)
 
   return (
-    <EditionContext.Provider value={{ loading, capabilities, hasCapability, vocab }}>
+    <EditionContext.Provider value={{ loading, capabilities, hasCapability, vocab, error, retry }}>
       {children}
     </EditionContext.Provider>
   )
