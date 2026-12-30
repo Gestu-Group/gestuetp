@@ -1,18 +1,12 @@
 import { useState } from 'react'
+import { Check, ChevronDown, ChevronRight } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import { Check, ChevronDown, ChevronRight, X } from 'lucide-react'
 import { useOnboardingTasks } from './useOnboardingTasks'
 import { useDismissedTips } from '../../hooks/useDismissedTips'
 
 /**
- * Barre « Prise en main » (onboarding — placement P2). Remplace l'ancienne carte
- * centrale : une barre fine et discrète qui vit sous la top-bar sans encombrer le
- * lanceur, et se déplie en panneau détaillé à la demande.
- *
- * Réutilise useOnboardingTasks (tâches composées par profil + complétion DÉRIVÉE
- * des données — jamais un booléen « fait ») et useDismissedTips (clé
- * onboarding.checklist). Auto-masquée quand tout est fait ou refermée.
- * `tone` : « dark » sur le Hub, « light » sur le portail.
+ * « Prise en main », sur le Hub. Les étapes dépendent des droits de la personne et leur
+ * avancement est déduit des données. Disparaît quand tout est fait, ou une fois masquée.
  */
 const TIP_KEY = 'onboarding.checklist'
 const OPEN_KEY = 'gestu.onboarding.panelOpen'
@@ -24,12 +18,7 @@ function readStoredOpen(): boolean | null {
   } catch { return null }
 }
 
-interface Props {
-  tone?: 'light' | 'dark'
-  className?: string
-}
-
-export function OnboardingProgress({ tone = 'light', className = '' }: Props): JSX.Element | null {
+export function OnboardingProgress(): JSX.Element | null {
   const { loading, tasks, doneCount, totalCount } = useOnboardingTasks()
   const { isDismissed, dismiss, loading: tipLoading } = useDismissedTips()
   const [override, setOverride] = useState<boolean | null>(readStoredOpen)
@@ -40,18 +29,6 @@ export function OnboardingProgress({ tone = 'light', className = '' }: Props): J
 
   // Ouvert par défaut pour un tout nouveau compte (rien de fait), replié ensuite.
   const open = override ?? doneCount === 0
-  const dark = tone === 'dark'
-  const pct = Math.round((doneCount / totalCount) * 100)
-  const remaining = totalCount - doneCount
-
-  const shell = dark
-    ? 'border-[rgb(var(--hub-fg)/0.12)] bg-[rgb(var(--hub-fg)/0.04)]'
-    : 'border-gray-200 bg-white shadow-sm'
-  const strong = dark ? 'text-[rgb(var(--hub-fg)/0.92)]' : 'text-gray-900'
-  const muted = dark ? 'text-[rgb(var(--hub-fg)/0.5)]' : 'text-gray-400'
-  const track = dark ? 'bg-[rgb(var(--hub-fg)/0.14)]' : 'bg-gray-200'
-  const rowHover = dark ? 'hover:bg-[rgb(var(--hub-fg)/0.05)]' : 'hover:bg-gray-50'
-  const divide = dark ? 'border-[rgb(var(--hub-fg)/0.1)]' : 'border-gray-100'
 
   const toggle = (): void => {
     const next = !open
@@ -60,48 +37,37 @@ export function OnboardingProgress({ tone = 'light', className = '' }: Props): J
   }
 
   return (
-    <div className={`mx-auto w-full max-w-[960px] rounded-xl border ${shell} ${className}`}>
-      <div className="flex items-center gap-3 px-3.5 py-2.5">
-        <button type="button" onClick={toggle} aria-expanded={open} className="flex flex-1 items-center gap-3 text-left">
-          {open
-            ? <ChevronDown size={16} className={`shrink-0 ${muted}`} />
-            : <ChevronRight size={16} className={`shrink-0 ${muted}`} />}
-          <span className={`shrink-0 text-[12.5px] font-bold ${strong}`}>Prise en main</span>
-          <span className={`hidden h-1.5 max-w-[220px] flex-1 overflow-hidden rounded-full sm:block ${track}`}>
-            <span className="block h-full rounded-full bg-[#D4A843]" style={{ width: `${pct}%` }} />
-          </span>
-          <span className={`shrink-0 font-mono text-[11px] font-bold ${muted}`}>{doneCount}/{totalCount}</span>
-          <span className={`shrink-0 text-[11.5px] ${muted}`}>· encore {remaining} étape{remaining > 1 ? 's' : ''}</span>
-        </button>
-        <button type="button" onClick={() => void dismiss(TIP_KEY)} aria-label="Masquer la prise en main" className={`shrink-0 rounded-md p-1 ${muted} hover:opacity-80`}>
-          <X size={14} />
+    <section aria-labelledby="hub-prise-en-main" className="rounded-xl border border-gray-200 bg-white px-3 py-2 sm:px-4">
+      <div className="flex items-center gap-2">
+        <h2 id="hub-prise-en-main" className="min-w-0 flex-1">
+          <button type="button" onClick={toggle} aria-expanded={open} aria-controls="hub-etapes" className="flex min-h-11 w-full items-center gap-3 rounded-lg px-1 text-left">
+            {open ? <ChevronDown size={18} aria-hidden="true" className="shrink-0 text-gray-600" /> : <ChevronRight size={18} aria-hidden="true" className="shrink-0 text-gray-600" />}
+            <span className="flex min-w-0 flex-wrap items-baseline gap-x-3">
+              <span className="text-[16px] font-semibold leading-6 text-gray-900">Prise en main</span>
+              <span className="text-[14px] leading-5 text-gray-700">{doneCount} étape{doneCount > 1 ? 's' : ''} sur {totalCount} terminée{doneCount > 1 ? 's' : ''}</span>
+            </span>
+          </button>
+        </h2>
+        <button type="button" onClick={() => void dismiss(TIP_KEY)} aria-label="Masquer la prise en main" className="min-h-11 shrink-0 rounded-lg px-3 text-[14px] font-semibold text-gray-700 hover:bg-gray-100">
+          Masquer
         </button>
       </div>
 
       {open && (
-        <ul className={`max-h-[46vh] overflow-y-auto border-t px-2 pb-2 pt-1 ${divide}`}>
+        <ul id="hub-etapes" className="pb-1">
           {tasks.map((t) => (
             <li key={t.key}>
-              <Link
-                to={t.to}
-                className={`flex items-center gap-3 rounded-lg px-2 py-2 text-[12.5px] transition-colors ${t.done ? '' : rowHover}`}
-              >
-                <span
-                  className={`grid h-[18px] w-[18px] shrink-0 place-items-center rounded-md border ${
-                    t.done
-                      ? 'border-[#2f7d5b] bg-[#2f7d5b] text-white'
-                      : dark ? 'border-[rgb(var(--hub-fg)/0.25)]' : 'border-gray-300'
-                  }`}
-                >
-                  {t.done && <Check size={11} strokeWidth={3} />}
+              <Link to={t.to} className="flex min-h-11 items-center gap-3 rounded-lg px-1 text-[14px] leading-5 hover:bg-forest-50">
+                <span aria-hidden="true" className={`grid h-5 w-5 shrink-0 place-items-center rounded-full border ${t.done ? 'border-forest-700 bg-forest-700 text-white' : 'border-gray-500'}`}>
+                  {t.done && <Check size={12} strokeWidth={3} />}
                 </span>
-                <span className={`flex-1 ${t.done ? `${muted} line-through` : strong}`}>{t.label}</span>
-                {!t.done && <ChevronRight size={15} className="text-[#D4A843]" />}
+                <span className={`flex-1 ${t.done ? 'text-gray-600' : 'font-medium text-gray-900'}`}>{t.label}{t.done && <span className="sr-only">, terminé</span>}</span>
+                {!t.done && <ChevronRight size={16} aria-hidden="true" className="text-gray-600" />}
               </Link>
             </li>
           ))}
         </ul>
       )}
-    </div>
+    </section>
   )
 }

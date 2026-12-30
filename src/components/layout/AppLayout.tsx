@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Outlet } from 'react-router-dom'
 import { useAuth } from '../../hooks/useAuth'
 import { useVocab } from '../../features/edition/useVocab'
+import { useRecordRecentFile } from './useRecordRecentFile'
 import { Sidebar } from './Sidebar'
 import { TopBar } from './TopBar'
 import { DemoModeBanner } from '../../features/demo/DemoModeBanner'
@@ -12,6 +13,7 @@ export function AppLayout() {
   const { profile } = useAuth()
   const vocab = useVocab()
   const [sidebarOpen, setSidebarOpen] = useState(false)
+  useRecordRecentFile()
 
   return (
     <div className="flex h-screen bg-page-bg">
