@@ -24,7 +24,6 @@ const EMPTY_DRAFT: BrandingDraft = {
   darkLogoTreatment: 'chip',
   surfaceMode: 'dark',
   loginSurface: 'auto',
-  hubSurface: 'auto',
   portalSurface: 'auto',
 }
 

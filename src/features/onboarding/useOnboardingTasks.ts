@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from 'react'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../hooks/useAuth'
 import { useCabinetPermissions } from '../../hooks/useCabinetPermissions'
+import { useEdition } from '../edition/EditionContext'
 
 /**
  * Tâches de « Prise en main » (onboarding Phase 2), COMPOSÉES par les permissions
@@ -37,6 +38,8 @@ interface CabinetData {
 export function useOnboardingTasks(): OnboardingState {
   const { profile } = useAuth()
   const perms = useCabinetPermissions()
+  const { hasCapability, loading: editionLoading } = useEdition()
+  const supervises = hasCapability('supervision')
   const [data, setData] = useState<CabinetData | null>(null)
   const [loading, setLoading] = useState(true)
 
@@ -47,7 +50,7 @@ export function useOnboardingTasks(): OnboardingState {
   useEffect(() => {
     const controller = new AbortController()
     void (async () => {
-      if (!orgId || perms.loading) return
+      if (!orgId || perms.loading || editionLoading) return
       if (isClient) {
         setData({ orgHasLogo: false, members: 0, clients: 0, missions: 0 })
         setLoading(false)
@@ -61,7 +64,9 @@ export function useOnboardingTasks(): OnboardingState {
           ? supabase.from('users').select('id', { count: 'exact', head: true }).eq('organization_id', orgId).neq('role', 'client').abortSignal(controller.signal)
           : Promise.resolve({ count: 0 }),
         canManageClients
-          ? supabase.from('cabinet_clients').select('id', { count: 'exact', head: true }).eq('cabinet_id', orgId).eq('is_demo', false).abortSignal(controller.signal)
+          ? supervises
+            ? supabase.from('organization_relationships').select('id', { count: 'exact', head: true }).eq('actor_org_id', orgId).eq('nature', 'regulatory_supervision').eq('status', 'active').abortSignal(controller.signal)
+            : supabase.from('cabinet_clients').select('id', { count: 'exact', head: true }).eq('cabinet_id', orgId).eq('is_demo', false).abortSignal(controller.signal)
           : Promise.resolve({ count: 0 }),
         canCreateMission
           ? supabase.from('missions').select('id', { count: 'exact', head: true }).eq('cabinet_id', orgId).eq('is_demo', false).abortSignal(controller.signal)
@@ -77,7 +82,7 @@ export function useOnboardingTasks(): OnboardingState {
       setLoading(false)
     })()
     return () => controller.abort()
-  }, [orgId, isClient, perms.loading, canEditOrganization, canManageMembers, canManageClients, canCreateMission])
+  }, [orgId, isClient, perms.loading, editionLoading, supervises, canEditOrganization, canManageMembers, canManageClients, canCreateMission])
 
   const tasks = useMemo<OnboardingTask[]>(() => {
     if (!profile || !data) return []
@@ -88,11 +93,11 @@ export function useOnboardingTasks(): OnboardingState {
     if (profile.role !== 'client') {
       if (canEditOrganization) list.push({ key: 'org', label: 'Personnaliser votre cabinet', done: data.orgHasLogo, to: '/organisation' })
       if (canManageMembers) list.push({ key: 'team', label: 'Inviter votre équipe', done: data.members > 1, to: '/organisation?tab=membres' })
-      if (canManageClients) list.push({ key: 'client', label: 'Ajouter votre premier client', done: data.clients > 0, to: '/clients/nouveau' })
-      if (canCreateMission) list.push({ key: 'mission', label: 'Lancer votre première mission', done: data.missions > 0, to: '/missions/nouvelle' })
+      if (canManageClients) list.push({ key: 'client', label: supervises ? 'Ajouter votre premier assujetti' : 'Ajouter votre premier client', done: data.clients > 0, to: supervises ? '/assujettis' : '/clients/nouveau' })
+      if (canCreateMission) list.push({ key: 'mission', label: supervises ? 'Lancer votre premier contrôle' : 'Lancer votre première mission', done: data.missions > 0, to: supervises ? '/controles/nouvelle' : '/missions/nouvelle' })
     }
     return list
-  }, [profile, data, canEditOrganization, canManageMembers, canManageClients, canCreateMission])
+  }, [profile, data, supervises, canEditOrganization, canManageMembers, canManageClients, canCreateMission])
 
   return {
     loading: loading || perms.loading,

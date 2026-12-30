@@ -3,6 +3,7 @@ import { Outlet } from 'react-router-dom'
 import { useAuth } from '../../hooks/useAuth'
 import { useVocab } from '../../features/edition/useVocab'
 import { useNotifications } from '../../features/notifications/useNotifications'
+import { useRecordRecentFile } from './useRecordRecentFile'
 import { Sidebar } from './Sidebar'
 import { TopBar } from './TopBar'
 import { DemoModeBanner } from '../../features/demo/DemoModeBanner'
@@ -15,6 +16,7 @@ export function AppLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(false)
   // Une seule instance de notifications pour tout le shell (partagée Sidebar + TopBar).
   const notifications = useNotifications()
+  useRecordRecentFile()
 
   return (
     <div className="flex h-screen bg-page-bg">

@@ -9,11 +9,8 @@ cd "$(dirname "$0")/.."
 # Exceptions : fichier|raison. Ajouter une ligne est un choix à justifier en relecture.
 EXCEPTIONS='
 src/pages/UnsubscribePage.tsx|page publique hors menu
-src/features/hub/ProductLauncher.tsx|Hub : écran hors menu
-src/features/hub/HubCockpit.tsx|Hub : écran hors menu
-src/features/hub/HubSearch.tsx|Hub : écran hors menu
+src/features/hub/HubSearch.tsx|champ de recherche, pas une page
 src/features/demo/DemoInvite.tsx|Hub : écran hors menu
-src/features/onboarding/OnboardingProgress.tsx|Hub : écran hors menu
 src/features/admin/branding/BrandingPreview.tsx|aperçu réduit de la marque blanche
 src/features/supervision/SupervisionReport.tsx|aperçu de document au format page
 src/features/support/help/HelpArticleView.tsx|texte long à lire
