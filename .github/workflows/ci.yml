@@ -49,6 +49,10 @@ jobs:
       - name: Largeur des pages
         run: bash scripts/check-page-width.sh
 
+      # Gate dur : une seule flèche pour toutes les listes déroulantes.
+      - name: Listes déroulantes
+        run: bash scripts/check-select-arrow.sh
+
       # Informatif (non bloquant) : 243 erreurs pre-existantes, surtout dans
       # supabase/functions (Deno). A resorber progressivement avant d'en faire un gate.
       - name: Lint (informatif)

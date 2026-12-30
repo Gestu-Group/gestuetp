@@ -1,9 +1,6 @@
 import { useState, useCallback, useEffect, useMemo } from 'react'
-import { Star } from 'lucide-react'
 import { useAuth } from '../../../hooks/useAuth'
-import { supabase } from '../../../lib/supabase'
 import type { ScopingTab } from '../missionTab'
-import { isAwaited } from '../evidenceStatus'
 import { useScopingData } from './useScopingData'
 import { useSaveScoping } from './useSaveScoping'
 import { advanceMissionStatus } from '../advanceMissionStatus'
@@ -18,7 +15,9 @@ import { ScopingRisksTab } from './ScopingRisksTab'
 import { ScopingActorsTab } from './ScopingActorsTab'
 import { useMissionActors } from './useMissionActors'
 import { hasClientReviewPhase, isStepEnabled } from '../mission-constants'
-import { ScopingProgressSidebar } from './ScopingProgressSidebar'
+import { ScopingProgressSidebar, type ScopingNotice } from './ScopingProgressSidebar'
+import { scopingChecklist } from './scopingChecklist'
+import { scopeDomains } from '../frame/missionCounts'
 import { PortalInviteModal } from './PortalInviteModal'
 import { AssujettiInviteModal } from '../../regul/AssujettiInviteModal'
 import { useEdition } from '../../edition/EditionContext'
@@ -51,15 +50,12 @@ export function MissionScopingTab({ mission, members, domains, client, onRefetch
   const canValidateScoping = canAssignTeam || (!!profile && (profile.id === mission.lead_auditor_id || profile.id === mission.associate_id))
   const { exclusions, risks, loading, error, refetch: refetchScoping } = useScopingData(mission.id)
   const { addExclusion, removeExclusion, addRisk, removeRisk, saving, error: saveError } = useSaveScoping(refetchScoping)
-  const { answeredCount, totalCount, refetch: refetchQuestionnaire } = useMissionQuestionnaire(mission.id)
+  const { instance, answeredCount, totalCount, refetch: refetchQuestionnaire } = useMissionQuestionnaire(mission.id)
   // Lecture unique : les compteurs du cadrage suivent chaque demande et chaque décision.
   const evidence = useMissionEvidenceRequests(mission.id)
   const { requests } = evidence
   const { actors } = useMissionActors(mission.id)
   const [activeTab, setActiveTab] = useState<ScopingTab>(initialSubTab ?? 'scope')
-  // Moteur Contrôle (RFC 0003) : Cadrage allégé, sous-onglet Risques retiré,
-  // Questionnaire optionnel (conservé mais hors checklist requise).
-  const isControle = mission.workflow_version === 'controle'
   // Sous-étapes du Cadrage désélectionnables via le template du cabinet (RFC 0009).
   // isStepEnabled('scoping.risks') intègre déjà l'implicite moteur controle.
   const showRisks = isStepEnabled(mission, 'scoping.risks')
@@ -75,14 +71,22 @@ export function MissionScopingTab({ mission, members, domains, client, onRefetch
     if (!enabled[activeTab]) setActiveTab('scope')
   }, [activeTab, showQuestionnaire, showDocuments, showRisks, showActors])
   const [actionLoading, setActionLoading] = useState(false)
-  const [actionSuccess, setActionSuccess] = useState<string | null>(null)
+  const [notice, setNotice] = useState<ScopingNotice | null>(null)
   const [showPortalModal, setShowPortalModal] = useState(false)
 
   const questProgress = totalCount > 0 ? Math.round((answeredCount / totalCount) * 100) : 0
 
   // Le statut de chaque demande est tenu par la base à chaque dépôt.
   const docsExpected = requests.length
-  const docsReceived = requests.filter((r) => r.status === 'uploaded').length
+  const docsReceived = requests.filter((r) => r.status === 'uploaded' || r.status === 'accepted').length
+
+  const outOfScope = useMemo(() => new Set(exclusions.map((e) => e.control_id)), [exclusions])
+  const retained = scopeDomains(domains, outOfScope).reduce((n, d) => n + d.controls.length, 0)
+  const checklist = scopingChecklist(mission, {
+    controls: retained, excluded: outOfScope.size, actors: actors.length, risks: risks.length,
+    questionnaire: { sent: instance !== null, answered: answeredCount, total: totalCount },
+    documents: { received: docsReceived, requested: docsExpected },
+  }, true)
 
   const handleAddExclusion = useCallback((controlId: string, reason: string) => {
     addExclusion({ mission_id: mission.id, control_id: controlId, reason })
@@ -92,82 +96,28 @@ export function MissionScopingTab({ mission, members, domains, client, onRefetch
     return addRisk(data)
   }, [addRisk])
 
-  // === ACTION 1: Relancer le client ===
-  const handleRemindClient = useCallback(async () => {
-    setActionLoading(true)
-    setActionSuccess(null)
-    try {
-      const session = await supabase.auth.getSession()
-      const token = session.data.session?.access_token
-      const baseUrl = import.meta.env.VITE_SUPABASE_URL
-      const apikey = import.meta.env.VITE_SUPABASE_ANON_KEY
-      const headers = { 'Content-Type': 'application/json', 'apikey': apikey, 'Authorization': `Bearer ${token}` }
-
-      // Trouver les utilisateurs de l'organisation client
-      const usersRes = await fetch(`${baseUrl}/rest/v1/users?organization_id=eq.${mission.client_id}&is_active=eq.true&select=id`, { headers })
-      const clientUsers: { id: string }[] = usersRes.ok ? await usersRes.json() : []
-
-      if (clientUsers.length === 0) {
-        setActionSuccess('Aucun utilisateur client trouv\u00e9. V\u00e9rifiez que le client a des utilisateurs actifs.')
-        setActionLoading(false)
-        return
-      }
-
-      const pendingDocs = requests.filter((r) => isAwaited(r.status)).length
-      const questPending = totalCount - answeredCount
-
-      const notifications = clientUsers.map((u) => ({
-        user_id: u.id,
-        type: 'invitation',
-        title: `Rappel : Mission ${mission.name}`,
-        body: [
-          questPending > 0 ? `${questPending} question${questPending > 1 ? 's' : ''} du questionnaire en attente` : null,
-          pendingDocs > 0 ? `${pendingDocs} document${pendingDocs > 1 ? 's' : ''} en attente` : null,
-        ].filter(Boolean).join('. ') || 'Merci de compl\u00e9ter les \u00e9l\u00e9ments de cadrage.',
-        link: `/missions/${mission.id}`,
-        metadata: { mission_id: mission.id },
-      }))
-
-      const notifRes = await fetch(`${baseUrl}/rest/v1/notifications`, {
-        method: 'POST', headers: { ...headers, 'Prefer': 'return=minimal' },
-        body: JSON.stringify(notifications),
-      })
-
-      if (!notifRes.ok) {
-        console.error('handleRemindClient:', await notifRes.text())
-        setActionSuccess('Erreur lors de l\u2019envoi de la relance.')
-      } else {
-        setActionSuccess(`Relance envoy\u00e9e \u00e0 ${clientUsers.length} utilisateur${clientUsers.length > 1 ? 's' : ''} client.`)
-      }
-    } catch (err) {
-      console.error('handleRemindClient:', err)
-      setActionSuccess('Erreur inattendue.')
-    }
-    setActionLoading(false)
-  }, [mission, requests, totalCount, answeredCount])
-
   // === ACTION 2: Generer la note de cadrage (PDF) ===
   const handleGenerateNote = useCallback(async () => {
-    setActionSuccess(null)
+    setNotice(null)
     try {
       const { generateScopingNotePDF } = await import('../../reports/generateScopingNotePDF')
       await generateScopingNotePDF({ mission, members, domains, exclusions, risks, client, questionnaireProgress: questProgress, documentsReceived: docsReceived, documentsExpected: docsExpected, reviewLabels: { lead, associate } })
-      setActionSuccess('Note de cadrage PDF t\u00e9l\u00e9charg\u00e9e.')
+      setNotice({ ok: true, text: 'Note de cadrage téléchargée.' })
     } catch (err) {
       console.error('handleGenerateNote:', err)
-      setActionSuccess('Erreur lors de la g\u00e9n\u00e9ration du PDF.')
+      setNotice({ ok: false, text: 'La note de cadrage ne s’ouvre pas. Réessayez dans un instant.' })
     }
   }, [mission, members, domains, exclusions, risks, client, questProgress, docsReceived, docsExpected, lead, associate])
 
   // === ACTION 3: Valider le cadrage ===
   const handleValidateScoping = useCallback(async () => {
     setActionLoading(true)
-    setActionSuccess(null)
+    setNotice(null)
 
     if (!(await advanceMissionStatus(mission.id, 'scoping', 'planning'))) {
-      setActionSuccess('Validation impossible : la mission n’est pas en cadrage, ou vous n’avez pas ce droit.')
+      setNotice({ ok: false, text: 'Validation impossible : la mission n’est pas en cadrage, ou vous n’avez pas ce droit.' })
     } else {
-      setActionSuccess('Cadrage valid\u00e9. La mission passe en phase Planification.')
+      setNotice({ ok: true, text: 'Cadrage validé. La planification peut commencer.' })
       onRefetch()
     }
     setActionLoading(false)
@@ -177,18 +127,11 @@ export function MissionScopingTab({ mission, members, domains, client, onRefetch
   if (error) return <ErrorAlert message={error} />
 
   return (
-    <div className="flex border border-gray-200 rounded-xl overflow-hidden bg-white" style={{ minHeight: '660px' }}>
+    <div className="flex min-h-[660px] flex-col overflow-hidden rounded-xl border border-gray-200 bg-white xl:flex-row">
       {/* LEFT PANEL */}
-      <div className="flex-1 flex flex-col overflow-hidden border-r border-gray-200">
-        {/* AI banner */}
-        <div className="flex items-center gap-3 px-4 py-2.5 bg-purple-50 border-b border-purple-200">
-          <div className="w-7 h-7 rounded-lg bg-purple-500 text-white flex items-center justify-center shrink-0"><Star size={14} /></div>
-          <p className="flex-1 text-xs text-purple-800"><strong>SmartScope</strong> peut analyser les documents et r&eacute;ponses pour identifier les risques cl&eacute;s.</p>
-          <button type="button" disabled title="Bientôt disponible" className="text-xs font-semibold text-purple-300 bg-purple-100 px-3 py-1.5 rounded-lg shrink-0 flex items-center gap-1 cursor-not-allowed"><Star size={12} /> Analyser <span className="text-[9px] font-normal">&middot; bient&ocirc;t</span></button>
-        </div>
-
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden border-gray-200 xl:border-r">
         {/* Tabs */}
-        <div className="flex border-b border-gray-200 bg-[#FAFAFA]">
+        <div className="flex overflow-x-auto border-b border-gray-200 bg-[#FAFAFA]">
           <TabBtn label="P&eacute;rim&egrave;tre" count={domains.length} active={activeTab === 'scope'} onClick={() => setActiveTab('scope')} />
           {showQuestionnaire && (
             <TabBtn label="Questionnaire" count={`${answeredCount}/${totalCount}`} active={activeTab === 'questionnaire'} onClick={() => setActiveTab('questionnaire')} />
@@ -223,25 +166,17 @@ export function MissionScopingTab({ mission, members, domains, client, onRefetch
       </div>
 
       {/* RIGHT SIDEBAR */}
-      <div className="w-[360px] shrink-0">
+      <div className="shrink-0 border-t border-gray-200 xl:w-[360px] xl:border-t-0">
         <ScopingProgressSidebar
-          mission={mission}
-          members={members}
           client={client}
-          exclusions={exclusions}
-          risks={risks}
-          questionnaireProgress={questProgress}
-          documentsReceived={docsReceived}
-          documentsExpected={docsExpected}
-          onRemindClient={handleRemindClient}
+          items={checklist}
           onGenerateNote={handleGenerateNote}
           onValidateScoping={handleValidateScoping}
           canValidateScoping={canValidateScoping}
           onInvitePortal={() => setShowPortalModal(true)}
           onNavigate={(tab) => setActiveTab(tab)}
           actionLoading={actionLoading}
-          actionSuccess={actionSuccess}
-          isControle={isControle}
+          notice={notice}
         />
       </div>
 
@@ -252,7 +187,7 @@ export function MissionScopingTab({ mission, members, domains, client, onRefetch
           entityName={mission.client?.name ?? ''}
           missions={portalMissions}
           onClose={() => setShowPortalModal(false)}
-          onSuccess={() => setActionSuccess('Invitation envoyée avec succès.')}
+          onSuccess={() => setNotice({ ok: true, text: 'Invitation envoyée.' })}
         />
       ) : (
         <PortalInviteModal
@@ -260,7 +195,7 @@ export function MissionScopingTab({ mission, members, domains, client, onRefetch
           cabinetId={mission.cabinet_id}
           clientOrgId={mission.client_id}
           onClose={() => setShowPortalModal(false)}
-          onSuccess={() => setActionSuccess('Invitation envoyée avec succès.')}
+          onSuccess={() => setNotice({ ok: true, text: 'Invitation envoyée.' })}
         />
       ))}
     </div>

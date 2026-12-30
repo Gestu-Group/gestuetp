@@ -94,14 +94,6 @@ body {
     cursor: not-allowed;
   }
 
-  /* Select avec chevron custom */
-  select {
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M3 5L6 8L9 5' stroke='%236B7280' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E");
-    background-repeat: no-repeat;
-    background-position: right 12px center;
-    padding-right: 36px;
-  }
-
   /* Checkbox et radio */
   input[type="checkbox"],
   input[type="radio"] {
@@ -160,4 +152,21 @@ body {
 [data-sonner-toast][data-type="warning"] {
   background: #FFFBEB !important;
   border-color: #FDE68A !important;
+}
+
+/* Listes déroulantes : une seule flèche pour toute l'application.
+ * Hors de @layer, donc plus forte que les marges (px-*, p-*) posées par les écrans :
+ * la place de la flèche reste réservée et un texte long se termine par des points.
+ * Garde-fou : scripts/check-select-arrow.sh. */
+select:not([multiple], [size]) {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='M4 6l4 4 4-4' stroke='%23374151' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  background-size: 16px 16px;
+  padding-right: 36px;
+  text-overflow: ellipsis;
+}
+/* Fond sombre : même flèche, en clair. */
+select[data-tone="dark"]:not([multiple], [size]) {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='M4 6l4 4 4-4' stroke='%23FFFFFF' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E");
 }

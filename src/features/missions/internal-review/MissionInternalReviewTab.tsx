@@ -16,15 +16,17 @@ import { ObservationsConsultationPanel } from '../observations/ObservationsConsu
 import { ValidationTimeline } from './ValidationTimeline'
 import { ReviewQualityCallout } from './ReviewQualityCallout'
 import { ReviewDiscussionPanel } from './ReviewDiscussionPanel'
+import { PRIMARY_BUTTON } from '../../../components/ui/buttonStyles'
 import type { MissionDetail } from '../useMissionDetail'
 import type { DomainScore, MajorNC } from './useInternalReviewData'
 
 interface MissionInternalReviewTabProps {
   mission: MissionDetail
   onStatusChange?: () => void
+  onOpenValidations?: () => void
 }
 
-export function MissionInternalReviewTab({ mission, onStatusChange }: MissionInternalReviewTabProps) {
+export function MissionInternalReviewTab({ mission, onStatusChange, onOpenValidations }: MissionInternalReviewTabProps) {
   const { profile } = useAuth()
   const toast = useToast()
   const review = useInternalReviewData(mission.id, mission.framework_id)
@@ -97,11 +99,12 @@ export function MissionInternalReviewTab({ mission, onStatusChange }: MissionInt
     return (
       <div className="p-8 text-center">
         <AlertTriangle size={32} className="text-gold-500 mx-auto mb-3" />
-        <h3 className="text-[15px] font-semibold text-gray-900 mb-1">Revue interne non disponible</h3>
+        <h3 className="text-[15px] font-semibold text-gray-900 mb-1">La revue d&rsquo;ensemble n&rsquo;est pas encore possible</h3>
         <p className="text-[13px] text-gray-500">
           {review.approvedControls}/{review.totalControls} contr&ocirc;les valid&eacute;s.
-          Tous les contr&ocirc;les doivent &ecirc;tre approuv&eacute;s individuellement avant la revue d&rsquo;ensemble.
+          Tous les contr&ocirc;les doivent &ecirc;tre valid&eacute;s un par un avant la revue d&rsquo;ensemble.
         </p>
+        {onOpenValidations && <button type="button" onClick={onOpenValidations} className={`${PRIMARY_BUTTON} mt-4`}>Valider les contr&ocirc;les</button>}
       </div>
     )
   }
@@ -121,7 +124,7 @@ export function MissionInternalReviewTab({ mission, onStatusChange }: MissionInt
 
       {/* Décision de revue — barre épinglée en tête (RFC UX Lot 4) */}
       {canDecide && (
-        <div className="sticky top-0 z-20 -mx-6 mb-6 border-b-2 border-forest-700 bg-forest-50/95 backdrop-blur px-6 py-4 shadow-sm">
+        <div className="lg:sticky lg:top-[calc(var(--mission-frame,140px)-1.5rem)] z-10 -mx-6 mb-6 border-b-2 border-forest-700 bg-forest-50/95 backdrop-blur px-6 py-4 shadow-sm">
           <div className="flex items-start justify-between gap-4 flex-wrap">
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
@@ -141,7 +144,7 @@ export function MissionInternalReviewTab({ mission, onStatusChange }: MissionInt
                   : 'Décidez sans faire défiler : validez l’ensemble avant envoi au client, ou renvoyez en correction.'}
               </p>
             </div>
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2">
               {skipClientReview ? (
                 <span className="text-[12px] text-gray-500 max-w-[220px]">
                   Pas de validation client sur ce parcours — clôturez à l&rsquo;étape Cl&ocirc;ture.
@@ -187,7 +190,7 @@ export function MissionInternalReviewTab({ mission, onStatusChange }: MissionInt
         </div>
       )}
 
-      <div className="grid grid-cols-[2fr_1fr] gap-6">
+      <div className="grid gap-6 xl:grid-cols-[2fr_1fr]">
         {/* Left column */}
         <div className="space-y-5">
           {/* Score */}

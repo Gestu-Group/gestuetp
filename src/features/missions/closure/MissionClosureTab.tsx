@@ -159,7 +159,7 @@ export function MissionClosureTab({ mission, onRefetch }: MissionClosureTabProps
       {scoring && (
         <>
           <HeroScoreCard score={scoring.conformity_score} conformes={scoring.conformes} totalControls={scoring.total_controls} />
-          <div className="grid grid-cols-4 gap-4 mb-6">
+          <div className="grid grid-cols-2 gap-4 mb-6 md:grid-cols-4">
             <StatCard label="Conformes" value={scoring.conformes} color="text-green-600" bg="bg-green-50 border-green-200" />
             <StatCard label="Partiels" value={scoring.partiels} color="text-amber-600" bg="bg-amber-50 border-amber-200" />
             <StatCard label="Non conformes" value={scoring.non_conformes} color="text-red-600" bg="bg-red-50 border-red-200" />
@@ -231,7 +231,7 @@ function StatCard({ label, value, color, bg }: { label: string; value: number; c
 
 interface ScoringLoaderProps {
   missionId: string
-  actionsBusy?: { pdf?: boolean; pptx?: boolean; plan?: boolean; archive?: boolean }
+  actionsBusy?: { pdf?: boolean }
   onGenerateAuditReport?: () => void | Promise<void>
 }
 
@@ -254,7 +254,7 @@ function ScoringLoader({ missionId, actionsBusy, onGenerateAuditReport }: Scorin
   return (
     <>
       <HeroScoreCard score={scoring.conformity_score} conformes={scoring.conformes} totalControls={scoring.total_controls} />
-      <div className="grid grid-cols-4 gap-4 mb-6">
+      <div className="grid grid-cols-2 gap-4 mb-6 md:grid-cols-4">
         <StatCard label="Conformes" value={scoring.conformes} color="text-green-600" bg="bg-green-50 border-green-200" />
         <StatCard label="Partiels" value={scoring.partiels} color="text-amber-600" bg="bg-amber-50 border-amber-200" />
         <StatCard label="Non conformes" value={scoring.non_conformes} color="text-red-600" bg="bg-red-50 border-red-200" />

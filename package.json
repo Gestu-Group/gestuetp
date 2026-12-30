@@ -10,6 +10,7 @@
     "lint": "eslint .",
     "check:entities": "bash scripts/check-html-entities.sh",
     "check:width": "bash scripts/check-page-width.sh",
+    "check:select": "bash scripts/check-select-arrow.sh",
     "preview": "vite preview"
   },
   "dependencies": {

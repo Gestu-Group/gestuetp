@@ -1,83 +1,82 @@
 import { useMemo } from 'react'
-import { DomainProgressList } from './DomainProgressList'
-import { TeamActivityPanel } from './TeamActivityPanel'
-import { EvidenceTracker } from './EvidenceTracker'
-import { useMissionDocuments } from '../useMissionDocuments'
-import { useMissionUserRole } from '../useMissionUserRole'
-import { EmptyState } from '../../../components/ui/EmptyState'
-import type { MissionDetail, MissionMemberRow } from '../useMissionDetail'
-import type { AssessmentWithControl } from '../useAuditorAssessments'
-import type { DomainWithControls } from '../../frameworks/useFrameworkDetail'
+import { LoadingSpinner } from '../../../components/ui/LoadingSpinner'
+import type { MissionUserRole } from '../useMissionUserRole'
+import type { MissionTab } from '../missionTab'
 import type { MissionProgress } from '../useMissionProgress'
+import type { ControlAssignmentRow, MissionDetail, MissionMemberRow } from '../useMissionDetail'
+import type { AssessmentWithControl } from '../useAuditorAssessments'
+import { useMissionEvidenceRequests } from '../useMissionEvidenceRequests'
+import { countControls } from '../frame/missionCounts'
+import { firstMissing } from '../scoping/scopingChecklist'
+import { useScopingItems } from '../scoping/useScopingItems'
+import { ActivityCard } from './ActivityCard'
+import { AttentionCard } from './AttentionCard'
+import { attentionItems } from './attentionItems'
+import { AuditedRisksCard } from './AuditedRisksCard'
+import { ChecklistCard } from './ChecklistCard'
+import { ConformityCard } from './ConformityCard'
+import { NextActionCard } from './NextActionCard'
+import { OverviewUnavailable } from './OverviewUnavailable'
+import { TeamCard } from './TeamCard'
+import { WorkProgressCard } from './WorkProgressCard'
 
 interface MissionOverviewTabProps {
   mission: MissionDetail
   members: MissionMemberRow[]
+  assignments: ControlAssignmentRow[]
   assessments: AssessmentWithControl[]
-  domains: DomainWithControls[]
+  excluded: Set<string>
   progress: MissionProgress
+  role: MissionUserRole
+  /** Les évaluations ne se chargent pas. */
+  failed: boolean
   onRefetch: () => void
+  onGo: (tab: MissionTab, sub?: string) => void
+  onEditDate?: () => void
 }
 
-export function MissionOverviewTab({ mission, members, assessments, domains, progress, onRefetch }: MissionOverviewTabProps) {
-  const { documents } = useMissionDocuments(mission.id)
-  const userRole = useMissionUserRole(mission)
+export function MissionOverviewTab({ mission, members, assignments, assessments, excluded, progress, role, failed, onRefetch, onGo, onEditDate }: MissionOverviewTabProps): JSX.Element {
+  const { counts, mine, conformity, domains } = progress
+  const { isPrivileged } = role
+  const scopingOpen = isPrivileged && (mission.status === 'initialization' || mission.status === 'scoping')
+  const { requests, loading: requestsLoading, error: requestsError } = useMissionEvidenceRequests(isPrivileged ? mission.id : undefined)
+  const { items, loading: itemsLoading } = useScopingItems({ mission, enabled: scopingOpen, controls: counts.total, excluded: excluded.size, requests })
+  const scoping = requestsError ? null : items
 
-  // Pour les auditeurs : ne montrer que les contr\u00f4les affect\u00e9s.
-  // Le progress re\u00e7u en prop est d\u00e9j\u00e0 filtr\u00e9 par MissionDetailPage
-  // (via scopeControlIds dans useMissionProgress).
-  const filteredDomains = useMemo(() => {
-    if (userRole.isPrivileged || userRole.loading) return domains
-    return domains
-      .map((d) => ({ ...d, controls: d.controls.filter((c) => userRole.assignedControlIds.has(c.id)) }))
-      .filter((d) => d.controls.length > 0)
-  }, [domains, userRole.isPrivileged, userRole.loading, userRole.assignedControlIds])
+  const work = useMemo(() => {
+    const byPerson = new Map<string, string[]>()
+    if (!isPrivileged) return new Map<string, { evaluated: number; assigned: number }>()
+    for (const a of assignments) if (!excluded.has(a.control_id)) byPerson.set(a.auditor_id, [...(byPerson.get(a.auditor_id) ?? []), a.control_id])
+    return new Map([...byPerson].map(([id, ids]) => [id, { evaluated: countControls(ids, assessments).evaluated, assigned: ids.length }]))
+  }, [assignments, assessments, excluded, isPrivileged])
 
-  if (userRole.isAuditor && !userRole.loading && userRole.assignedControlIds.size === 0) {
-    return (
-      <EmptyState
-        title="Aucun contr\u00f4le affect\u00e9"
-        description="Le chef de mission ne vous a pas encore affect\u00e9 de contr\u00f4le dans cette mission."
-      />
-    )
-  }
+  if (failed && assessments.length === 0) return <OverviewUnavailable onRetry={onRefetch} />
+  // La prochaine action dépend de ce qui manque au cadrage : ne pas en annoncer une autre entre-temps.
+  if (scopingOpen && (requestsLoading || itemsLoading)) return <LoadingSpinner />
+
+  const missing = scoping && firstMissing(scoping)
+  const next = progress.nextAction(missing ? { title: missing.todo, target: { label: missing.action, tab: 'scoping', sub: missing.key } } : null)
+  const attention = attentionItems({ mission, mine, next, declinedDocuments: requests.filter((r) => r.status === 'declined_by_client').length, onGo, onEditDate })
+  const started = !['initialization', 'scoping', 'planning'].includes(mission.status)
 
   return (
-    <div>
-
-      {/* KPI row */}
-      <div className="grid grid-cols-4 gap-4 mb-6">
-        <KpiCard label="Progression globale" value={`${progress.overallPercent}%`} color="var(--color-forest-700)" bar={progress.overallPercent} barColor="#40916C" />
-        <KpiCard label="Contr&ocirc;les &eacute;valu&eacute;s" value={`${progress.assessedControls}/${progress.totalControls}`} color="var(--color-gold-500)" sub={`${progress.submittedControls} soumis \u00b7 ${progress.approvedControls} approuv\u00e9s`} />
-        <KpiCard label="Conformit&eacute;" value={`${progress.conformityScore}%`} color="var(--color-success)" sub="Score pond&eacute;r&eacute;" />
-        <KpiCard label="Jours restants" value={progress.daysRemaining !== null ? `${progress.daysRemaining}` : '\u2014'} color="var(--color-forest-700)" />
+    <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_360px]">
+      <div className="space-y-5">
+        <NextActionCard action={next} onGo={(t) => onGo(t.tab, t.sub)} />
+        {scoping && (
+          <ChecklistCard title="Pour terminer le cadrage" rows={scoping.map((i) => ({ ...i, action: { label: i.action, onClick: () => onGo('scoping', i.key) } }))} />
+        )}
+        {started && counts.total > 0 && (
+          <WorkProgressCard title={isPrivileged ? 'Avancement des travaux' : 'Avancement de vos contrôles'} counts={counts} domains={domains} />
+        )}
+        <AttentionCard items={attention} />
       </div>
-
-      {/* Two columns */}
-      <div className="grid grid-cols-[1fr_340px] gap-6">
-        <div className="space-y-6">
-          <DomainProgressList domains={filteredDomains} assessments={assessments} />
-          <EvidenceTracker missionId={mission.id} domains={filteredDomains} documents={documents} />
-        </div>
-        <TeamActivityPanel missionId={mission.id} members={members} onRefetch={onRefetch} />
+      <div className="space-y-5">
+        {conformity && started && <ConformityCard {...conformity} closed={mission.status === 'closure'} />}
+        <TeamCard missionId={mission.id} members={members} isPrivileged={isPrivileged} work={started ? work : new Map()} onRefetch={onRefetch} />
+        {mission.cabinet_id !== mission.client_id && <AuditedRisksCard missionId={mission.id} onOpen={() => onGo('audited_risks')} />}
+        <ActivityCard missionId={mission.id} refreshToken={mission} />
       </div>
-    </div>
-  )
-}
-
-function KpiCard({ label, value, color, sub, bar, barColor }: {
-  label: string; value: string; color: string; sub?: string; bar?: number; barColor?: string
-}){
-  return (
-    <div className="bg-white border border-gray-200 rounded-xl px-5 py-4">
-      <p className="text-[11px] font-semibold uppercase tracking-wide text-gray-500 mb-2">{label}</p>
-      <p className="text-[28px] font-bold leading-none" style={{ color }}>{value}</p>
-      {sub && <p className="text-xs text-gray-300 mt-1">{sub}</p>}
-      {bar !== undefined && (
-        <div className="h-1 bg-gray-200 rounded-full mt-2.5">
-          <div className="h-1 rounded-full transition-all" style={{ width: `${bar}%`, background: barColor }} />
-        </div>
-      )}
     </div>
   )
 }

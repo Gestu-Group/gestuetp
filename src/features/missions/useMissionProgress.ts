@@ -1,157 +1,84 @@
 import { useMemo } from 'react'
-import { STATUS_TO_PHASE_INDEX, getMissionPhases, isAssessmentCompleted, isAssessmentApproved } from './mission-constants'
-import type { MissionDetail } from './useMissionDetail'
+import { useAuth } from '../../hooks/useAuth'
+import { conformityOf, countControls, countDomains, scopeDomains, type ControlCounts, type DomainCounts } from './frame/missionCounts'
+import { buildMissionSteps, canPrepareClosure, type MissionStep } from './frame/missionSteps'
+import { computeNextAction, type MissionAction, type MyWork, type NextActionInput } from './frame/nextAction'
+import { isActionable, resolveReviewStage } from './review/reviewQueue'
+import type { ControlAssignmentRow, MissionDetail } from './useMissionDetail'
+import type { MissionUserRole } from './useMissionUserRole'
 import type { AssessmentWithControl } from './useAuditorAssessments'
 import type { DomainWithControls } from '../frameworks/useFrameworkDetail'
 
 export interface MissionProgress {
-  phaseIndex: number
-  overallPercent: number
-  daysRemaining: number | null
-  totalControls: number
-  /** Contr\u00f4les avec assessment soumis ou valid\u00e9 (cf. isAssessmentCompleted). */
-  assessedControls: number
-  approvedControls: number
-  /** Contr\u00f4les dont l'assessment est uniquement soumis ou en revue (pas encore valid\u00e9). */
-  submittedControls: number
-  /**
-   * Score de conformit\u00e9 pond\u00e9r\u00e9 sur les contr\u00f4les ayant un conformity_level
-   * non-NA : c=100, lc=75, pc=50, nc=0. Les NA et les contr\u00f4les sans
-   * \u00e9valuation sont exclus du calcul (numerator + denominator).
-   */
-  conformityScore: number
-  nextAction: { label: string; ctaLabel: string; tab: string } | null
-  phases: { key: string; label: string; state: 'done' | 'active' | 'locked'; sublabel?: string }[]
+  steps: MissionStep[]
+  counts: ControlCounts
+  domains: DomainCounts[]
+  conformity: { score: number; basis: number } | null
+  mine: MyWork
+  unassigned: number
+  canClose: boolean
+  /** Prochaine action ; la première partie manquante du cadrage est fournie par la vue d'ensemble. */
+  nextAction: (scoping?: NextActionInput['scoping']) => MissionAction
 }
 
-/**
- * @param scopeControlIds Optional. When provided, restricts the progress
- *   computation to those control IDs. Used to give an auditor an accurate
- *   stepper / KPI based only on their assigned controls.
- */
-export function useMissionProgress(
-  mission: MissionDetail | null,
-  assessments: AssessmentWithControl[],
-  domains: DomainWithControls[],
-  scopeControlIds?: Set<string>,
-): MissionProgress {
+interface ProgressInput {
+  mission: MissionDetail | null
+  assessments: AssessmentWithControl[]
+  assignments: ControlAssignmentRow[]
+  domains: DomainWithControls[]
+  excluded: Set<string>
+  role: MissionUserRole
+  /** Évaluations chargées. */
+  known: boolean
+}
+
+/** Calcul unique de l'avancement : en-tête, étapes et vue d'ensemble lisent les mêmes nombres. */
+export function useMissionProgress({ mission, assessments, assignments, domains, excluded, role, known }: ProgressInput): MissionProgress | null {
+  const { profile } = useAuth()
+  const userId = profile?.id
+
   return useMemo(() => {
-    if (!mission) {
-      return {
-        phaseIndex: -1, overallPercent: 0, daysRemaining: null,
-        totalControls: 0, assessedControls: 0, approvedControls: 0, submittedControls: 0,
-        conformityScore: 0, nextAction: null, phases: [],
-      }
+    if (!mission || role.loading) return null
+    // Un auditeur ne compte que ses contrôles : c'est tout ce qu'il peut ouvrir.
+    const scoped = scopeDomains(domains, excluded, role.isPrivileged ? undefined : role.assignedControlIds)
+    const ids = scoped.flatMap((d) => d.controls.map((c) => c.id))
+    const inScope = new Set(ids)
+    const rows = assessments.filter((a) => inScope.has(a.control_id))
+    const counts = countControls(ids, rows)
+
+    const assigned = new Set(assignments.filter((a) => inScope.has(a.control_id)).map((a) => a.control_id))
+    const myIds = role.isPrivileged
+      ? assignments.filter((a) => a.auditor_id === userId && inScope.has(a.control_id)).map((a) => a.control_id)
+      : ids
+    const mySet = new Set(myIds)
+    const returned = rows.filter((a) => a.status === 'rejected')
+    const myReturned = returned.filter((a) => mySet.has(a.control_id)).length
+    const stage = resolveReviewStage(userId, mission.lead_auditor_id, mission.associate_id)
+    const mine: MyWork = {
+      assigned: myIds.length,
+      returned: myReturned,
+      toEvaluate: countControls(myIds, rows).toEvaluate - myReturned,
+      // Personne ne valide sa propre évaluation (même règle côté serveur).
+      toDecide: stage ? rows.filter((a) => a.auditor_id !== userId && isActionable(a, stage, mission)).length : 0,
     }
 
-    // P\u00e9rim\u00e8tre filtr\u00e9 : si scopeControlIds est fourni, on ne regarde que
-    // ces contr\u00f4les. Coh\u00e9rence garantie sur stepper, KPI et progression.
-    const scopedDomains = scopeControlIds
-      ? domains.map((d) => ({ ...d, controls: d.controls.filter((c) => scopeControlIds.has(c.id)) }))
-      : domains
-    const scopedAssessments = scopeControlIds
-      ? assessments.filter((a) => scopeControlIds.has(a.control_id))
-      : assessments
-
-    const phaseIndex = STATUS_TO_PHASE_INDEX[mission.status]
-    const totalControls = scopedDomains.reduce((sum, d) => sum + d.controls.length, 0)
-    const assessedControls = scopedAssessments.filter((a) => isAssessmentCompleted(a.status)).length
-    const approvedControls = scopedAssessments.filter((a) => isAssessmentApproved(a.status)).length
-    const submittedControls = scopedAssessments.filter((a) => a.status === 'submitted' || a.status === 'in_review').length
-
-    // Score de conformité pondéré (c=100, lc=75, pc=50, nc=0). NA et
-    // assessments sans conformity_level sont exclus des deux côtés du ratio.
-    let conformitySum = 0
-    let conformityCount = 0
-    for (const a of scopedAssessments) {
-      let weight: number | null = null
-      switch (a.conformity_level) {
-        case 'c':  weight = 100; break
-        case 'lc': weight = 75;  break
-        case 'pc': weight = 50;  break
-        case 'nc': weight = 0;   break
-      }
-      if (weight !== null) {
-        conformitySum += weight
-        conformityCount += 1
-      }
-    }
-    const conformityScore = conformityCount > 0 ? Math.round(conformitySum / conformityCount) : 0
-
-    const overallPercent = totalControls > 0
-      ? Math.round(((phaseIndex + 1) / 6) * 50 + (assessedControls / totalControls) * 50)
-      : Math.round(((phaseIndex + 1) / 6) * 100)
-
-    let daysRemaining: number | null = null
-    if (mission.end_date) {
-      const diff = new Date(mission.end_date).getTime() - Date.now()
-      daysRemaining = Math.max(0, Math.ceil(diff / (1000 * 60 * 60 * 24)))
-    }
-
-    const draftCount = scopedAssessments.filter((a) => a.status === 'draft' || a.status === 'rejected').length
-    // Parcours sans « Validation client » (moteur contrôle/supervision, ou étape
-    // désélectionnée par le template RFC 0009) → la Revue mène droit à la clôture.
-    const skipClientReview = !getMissionPhases(mission).some((p) => p.key === 'client_review')
-    const nextAction = computeNextAction(mission.status, draftCount, submittedControls, totalControls, assessedControls, skipClientReview)
-
-    const isClosure = mission.status === 'closure'
-    const phases = getMissionPhases(mission)
-      // Phase virtuelle "action_plan" visible uniquement pendant la cl\u00f4ture
-      .filter((p) => p.key !== 'action_plan' || isClosure)
-      .map((p) => {
-        let state: 'done' | 'active' | 'locked' = 'locked'
-        if (p.key === 'action_plan') {
-          // En cl\u00f4ture, plan d'action est toujours accessible (active)
-          state = 'active'
-        } else if (p.index < phaseIndex) state = 'done'
-        else if (p.index === phaseIndex) state = 'active'
-
-        let sublabel: string | undefined
-        if (state === 'done') sublabel = 'Termin\u00e9'
-        if (state === 'active' && p.key === 'fieldwork') {
-          sublabel = `${assessedControls}/${totalControls} contr\u00f4les`
-        }
-
-        return { key: p.key, label: p.label, state, sublabel }
-      })
+    // Même condition que le serveur à la clôture : toutes les évaluations validées.
+    const allApproved = known && assessments.length > 0 && assessments.every((a) => a.status === 'approved')
+    const base = { mission, allApproved, isPrivileged: role.isPrivileged }
+    const canClose = canPrepareClosure(base)
+    const unassigned = ids.filter((id) => !assigned.has(id)).length
 
     return {
-      phaseIndex, overallPercent, daysRemaining,
-      totalControls, assessedControls, approvedControls, submittedControls,
-      conformityScore, nextAction, phases,
+      steps: buildMissionSteps({ ...base, counts, known }),
+      counts, mine, unassigned, canClose,
+      domains: countDomains(scoped, rows),
+      conformity: conformityOf(rows),
+      nextAction: (scoping) => computeNextAction({
+        mission, counts, mine, unassigned, canClose, scoping,
+        returned: returned.length,
+        role: role.isAssociate ? 'associate' : role.isLead ? 'lead' : 'auditor',
+        clientName: mission.client?.name ?? 'l’organisation auditée',
+      }),
     }
-  }, [mission, assessments, domains, scopeControlIds])
-}
-
-function computeNextAction(
-  status: string,
-  draftCount: number,
-  submittedCount: number,
-  totalControls: number,
-  assessedCount: number,
-  skipClientReview: boolean
-): MissionProgress['nextAction'] {
-  if (status === 'initialization' || status === 'scoping') {
-    return { label: 'Compl\u00e9tez le cadrage de la mission.', ctaLabel: 'D\u00e9marrer le cadrage', tab: 'scoping' }
-  }
-  if (status === 'planning') {
-    return { label: 'Finalisez le programme de travail.', ctaLabel: 'Planifier', tab: 'planning' }
-  }
-  if (status === 'fieldwork' && draftCount > 0) {
-    return { label: `${draftCount} contr\u00f4les restent \u00e0 r\u00e9diger.`, ctaLabel: 'Reprendre les travaux', tab: 'fieldwork' }
-  }
-  if (status === 'internal_review' && submittedCount > 0) {
-    return { label: `${submittedCount} contr\u00f4les \u00e0 valider.`, ctaLabel: 'Revoir les travaux', tab: 'review' }
-  }
-  // Parcours sans validation client \u2192 la Revue m\u00e8ne directement \u00e0 la cl\u00f4ture.
-  if (status === 'internal_review' && skipClientReview) {
-    return { label: 'Revue termin\u00e9e \u2014 pr\u00eat \u00e0 cl\u00f4turer la mission.', ctaLabel: 'Cl\u00f4turer la mission', tab: 'closure' }
-  }
-  if (status === 'client_review') {
-    return { label: 'En attente de validation client.', ctaLabel: 'Voir le suivi', tab: 'client_review' }
-  }
-  if (status === 'fieldwork' && assessedCount === totalControls && totalControls > 0) {
-    return { label: 'Tous les contr\u00f4les r\u00e9dig\u00e9s. Pr\u00eat pour la revue.', ctaLabel: 'Lancer la revue', tab: 'review' }
-  }
-  return null
+  }, [mission, assessments, assignments, domains, excluded, role.loading, role.isPrivileged, role.isAssociate, role.isLead, role.assignedControlIds, known, userId])
 }

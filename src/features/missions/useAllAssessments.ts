@@ -5,12 +5,16 @@ import type { AssessmentWithControl } from './useAuditorAssessments'
 interface UseAllAssessmentsResult {
   assessments: AssessmentWithControl[]
   loading: boolean
+  /** Dernière lecture en échec : les nombres affichés ne sont pas fiables. */
+  failed: boolean
   refetch: () => void
 }
 
-export function useAllAssessments(missionId: string | undefined): UseAllAssessmentsResult {
+/** `refreshToken` : relit les évaluations quand cette valeur change. */
+export function useAllAssessments(missionId: string | undefined, refreshToken?: unknown): UseAllAssessmentsResult {
   const [assessments, setAssessments] = useState<AssessmentWithControl[]>([])
   const [loading, setLoading] = useState(true)
+  const [failed, setFailed] = useState(false)
   const [refreshKey, setRefreshKey] = useState(0)
 
   const refetch = useCallback(() => setRefreshKey((k) => k + 1), [])
@@ -29,6 +33,7 @@ export function useAllAssessments(missionId: string | undefined): UseAllAssessme
       .abortSignal(ac.signal)
       .then(({ data, error }) => {
         if (ac.signal.aborted) return
+        setFailed(Boolean(error))
         if (error) {
           console.error('useAllAssessments:', error.message)
         } else {
@@ -38,7 +43,7 @@ export function useAllAssessments(missionId: string | undefined): UseAllAssessme
       })
 
     return () => ac.abort()
-  }, [missionId, refreshKey])
+  }, [missionId, refreshKey, refreshToken])
 
-  return { assessments, loading, refetch }
+  return { assessments, loading, failed, refetch }
 }
