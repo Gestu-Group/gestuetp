@@ -48,7 +48,7 @@ Deno.serve(async (req) => {
     }
 
     // 2. Parser le payload
-    const { assessment_id, conformity_override_reason, contest_response } = await req.json()
+    const { assessment_id, conformity_override_reason } = await req.json()
     if (!assessment_id) {
       return new Response(
         JSON.stringify({ error: 'assessment_id requis' }),
@@ -181,37 +181,9 @@ Deno.serve(async (req) => {
     //   - skip lead_review (can't review yourself)
     //   - go directly to in_review (associate review)
     //   - if no associate exists, this is a problem (minimum 2 people required)
-    const newStatus = submittedStatus(isLead, hasAssociate, mission.status)
+    const newStatus = submittedStatus(isLead, hasAssociate)
     if (isLead && !hasAssociate) {
       console.warn('[submit-assessment] Chef de mission sans associé : personne ne peut relire ce contrôle.')
-    }
-
-    // Résultat contesté : le client reçoit une réponse avec le résultat renvoyé.
-    if (mission.status === 'client_review') {
-      const { data: contests, error: contestError } = await supabaseAdmin
-        .from('result_contests')
-        .select('id')
-        .eq('assessment_id', assessment_id)
-        .order('contested_at', { ascending: false })
-        .limit(1)
-      if (contestError) {
-        console.error('submit-assessment contest:', contestError.message)
-        return refuse(CHECK_FAILED, 500)
-      }
-      const contest = contests?.[0]
-      if (contest) {
-        const response = typeof contest_response === 'string' ? contest_response.trim() : ''
-        if (!response) return refuse('Répondez à la contestation du client avant de soumettre.', 400)
-        if (response.length > 2000) return refuse('Votre réponse au client dépasse 2000 caractères.', 400)
-        const { error: responseError } = await supabaseAdmin
-          .from('result_contests')
-          .update({ response, response_by: callerProfile.id, response_at: new Date().toISOString() })
-          .eq('id', contest.id)
-        if (responseError) {
-          console.error('submit-assessment response:', responseError.message)
-          return refuse('Erreur lors de la soumission', 500)
-        }
-      }
     }
 
     // 8. Mettre a jour le statut + persister la justification d'ecart si presente

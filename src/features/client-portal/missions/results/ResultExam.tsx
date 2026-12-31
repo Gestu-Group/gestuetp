@@ -1,46 +1,32 @@
 import { useEffect, useRef } from 'react'
 import { ArrowLeft, ChevronLeft, ChevronRight } from 'lucide-react'
 import { ConformityLevelBadge } from './ConformityLevelBadge'
-import { ContestHistory } from './ContestHistory'
-import { DecisionPanel } from './DecisionPanel'
 import { FindingDetails } from './FindingDetails'
+import { ObservationHistory } from './ObservationHistory'
+import { ObservationPanel } from './ObservationPanel'
 import { ResultQuestions } from './ResultQuestions'
-import { formatDate, isContested, isReturned, type ClientResult } from './clientResults'
-import type { ResultDecisionApi } from './useResultDecision'
+import type { ClientMissionDetail } from '../useClientMissionDetail'
+import { isUpdated, type ClientResult } from './clientResults'
 
 interface Props {
+  mission: ClientMissionDetail
   result: ClientResult
   /** Résultats de la liste en cours, pour passer de l'un à l'autre. */
   siblings: ClientResult[]
-  asksDecision: boolean
   canContribute: boolean
   canApprove: boolean
-  api: ResultDecisionApi
   onOpen: (id: string) => void
   onBack: () => void
-  onDecided: (message: string) => void
+  onSent: () => void
 }
 
-function status(r: ClientResult): { title: string; text: string } {
-  if (r.state === 'validated') {
-    return r.reserve
-      ? { title: 'Validé avec réserve', text: r.reserve }
-      : { title: 'Résultat validé', text: 'Votre organisation a validé ce résultat. Vous n\'avez plus rien à faire.' }
-  }
-  const last = r.contests.at(-1)
-  return {
-    title: last ? `Contesté le ${formatDate(last.contested_at)}` : 'Contesté',
-    text: r.state === 'reviewing'
-      ? 'L\'équipe d\'audit relit sa correction. Vous recevrez sa réponse avec le résultat, puis vous donnerez votre décision.'
-      : 'L\'équipe d\'audit examine votre contestation. Elle vous répondra, puis vous donnerez votre décision. Vous relisez ici le résultat que vous avez contesté.',
-  }
-}
-
-export function ResultExam({ result, siblings, asksDecision, canContribute, canApprove, api, onOpen, onBack, onDecided }: Props): JSX.Element {
+export function ResultExam({ mission, result, siblings, canContribute, canApprove, onOpen, onBack, onSent }: Props): JSX.Element {
   const titleRef = useRef<HTMLHeadingElement>(null)
   useEffect(() => { titleRef.current?.focus({ preventScroll: true }); window.scrollTo(0, 0) }, [result.id])
   const index = siblings.findIndex((r) => r.id === result.id)
-  const last = result.contests.at(-1)
+  const last = result.observations.at(-1)
+  const updated = isUpdated(result)
+  const before = updated && last && last.previous_level !== result.level ? last.previous_level : null
   const nav = 'p-2 rounded-lg border border-gray-300 bg-white text-gray-700 hover:border-forest-700 disabled:opacity-40'
 
   return (
@@ -62,29 +48,27 @@ export function ResultExam({ result, siblings, asksDecision, canContribute, canA
         <p className="font-mono text-[13px] font-semibold text-forest-700">{result.code}</p>
         <h2 ref={titleRef} tabIndex={-1} className="text-[19px] font-bold text-gray-900 break-words outline-none">{result.name}</h2>
         <div className="flex items-center gap-x-4 gap-y-1 flex-wrap mt-1.5">
-          {last && !isContested(result) && last.previous_level !== result.level && (
-            <span className="inline-flex items-center gap-2 text-[13px] text-gray-600">Avant <ConformityLevelBadge level={last.previous_level} /></span>
-          )}
-          <span className="inline-flex items-center gap-2 text-[13px] text-gray-600">
-            {last && !isContested(result) && last.previous_level !== result.level && 'Maintenant'} <ConformityLevelBadge level={result.level} />
-          </span>
+          {before && <span className="inline-flex items-center gap-2 text-[13px] text-gray-600">Avant <ConformityLevelBadge level={before} /></span>}
+          <span className="inline-flex items-center gap-2 text-[13px] text-gray-600">{before && 'Maintenant'} <ConformityLevelBadge level={result.level} /></span>
         </div>
       </header>
 
       <div className="grid grid-cols-1 lg:grid-cols-[1fr_340px] gap-4 items-start">
         <div className="space-y-4 min-w-0">
-          {isReturned(result) && (
-            <p className="rounded-xl bg-forest-50 border border-forest-300 p-4 text-[14px] text-forest-900">
-              L&apos;équipe d&apos;audit a répondu à votre contestation. Relisez le résultat, puis donnez votre décision.
-            </p>
-          )}
-          <ContestHistory contests={result.contests} />
+          {updated && <p className="rounded-xl bg-forest-50 border border-forest-300 p-4 text-[14px] text-forest-900"><strong>Le résultat a changé.</strong> L&apos;équipe d&apos;audit a retenu votre observation.</p>}
+          <ObservationHistory observations={result.observations} />
           <section className="bg-white border border-gray-200 rounded-xl p-5 space-y-3">
             <h3 className="text-[14px] font-bold text-gray-900">Constat de l&apos;équipe d&apos;audit</h3>
             {result.findings.length === 0
               ? <p className="text-[14px] text-gray-600">Aucun constat détaillé pour ce contrôle.</p>
               : result.findings.map((f) => <FindingDetails key={f.id} finding={f} />)}
           </section>
+          {updated && last && last.previous_findings.length > 0 && (
+            <details className="bg-white border border-gray-200 rounded-xl p-5">
+              <summary className="text-[14px] font-bold text-gray-900 cursor-pointer">Voir le constat précédent</summary>
+              <div className="space-y-3 mt-3">{last.previous_findings.map((f) => <FindingDetails key={f.id} finding={f} />)}</div>
+            </details>
+          )}
           {result.requirement && (
             <details className="bg-white border border-gray-200 rounded-xl p-5">
               <summary className="text-[14px] font-bold text-gray-900 cursor-pointer">Ce que demande le référentiel</summary>
@@ -93,15 +77,9 @@ export function ResultExam({ result, siblings, asksDecision, canContribute, canA
           )}
         </div>
 
-        {asksDecision && (
-          <aside className="bg-white border border-gray-200 rounded-xl p-5 lg:row-span-2 lg:sticky lg:top-4">
-            <h3 className="text-[14px] font-bold text-gray-900 mb-3">{result.state === 'to_validate' ? 'Votre décision' : status(result).title}</h3>
-            {result.state !== 'to_validate' ? <p className="text-[13.5px] text-gray-600 leading-relaxed whitespace-pre-wrap break-words">{status(result).text}</p>
-              : canApprove ? <DecisionPanel key={result.id} result={result} canReserve={isReturned(result)} api={api} onDone={onDecided} />
-                : <p className="text-[13.5px] text-gray-600 leading-relaxed">Ce résultat attend une personne avec le rôle « Approbateur » dans votre organisation.</p>}
-          </aside>
-        )}
-        <ResultQuestions key={result.id} assessmentId={result.id} canContribute={canContribute} />
+        {mission.asks_decision
+          ? <aside className="lg:sticky lg:top-4"><ObservationPanel key={`${result.id}-${result.observations.length}`} mission={mission} result={result} canObserve={canContribute} canApprove={canApprove} onSent={onSent} /></aside>
+          : <ResultQuestions key={result.id} assessmentId={result.id} canContribute={canContribute} />}
       </div>
     </div>
   )

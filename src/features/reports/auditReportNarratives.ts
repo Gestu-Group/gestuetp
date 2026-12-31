@@ -67,7 +67,9 @@ function truncateName(s: string, max: number): string {
 // ── Verdict & qualifiers ──────────────────────────────────────────────────
 
 export interface VerdictDescriptor {
-  label: 'Favorable' | 'Favorable avec réserves' | 'Réservée' | 'Défavorable'
+  /** Opinion lue par le client : la conclusion de l'équipe si elle est rédigée, sinon celle que suggère le score. */
+  label: string
+  tone: 'good' | 'mixed' | 'poor' | 'bad'
   short: string
   qualifier: string
   toneOpening: string
@@ -77,6 +79,7 @@ export function describeVerdict(score: number, ncMajor: number): VerdictDescript
   if (ncMajor === 0 && score >= 85) {
     return {
       label: 'Favorable',
+      tone: 'good',
       short: 'favorable',
       qualifier: 'satisfaisante',
       toneOpening: 'L\'audit conclut à une conformité globale satisfaisante au regard des exigences du référentiel.',
@@ -85,6 +88,7 @@ export function describeVerdict(score: number, ncMajor: number): VerdictDescript
   if (ncMajor === 0 && score >= 70) {
     return {
       label: 'Favorable avec réserves',
+      tone: 'mixed',
       short: 'favorable avec réserves',
       qualifier: 'majoritairement conforme',
       toneOpening: 'L\'audit conclut à une conformité majoritairement satisfaisante, sous réserve de la prise en compte des observations formulées.',
@@ -93,6 +97,7 @@ export function describeVerdict(score: number, ncMajor: number): VerdictDescript
   if (ncMajor <= 2 && score >= 55) {
     return {
       label: 'Réservée',
+      tone: 'poor',
       short: 'réservée',
       qualifier: 'partiellement conforme',
       toneOpening: 'L\'audit conclut à une conformité partielle nécessitant la mise en œuvre d\'un plan d\'action de remédiation sur les écarts identifiés.',
@@ -100,13 +105,26 @@ export function describeVerdict(score: number, ncMajor: number): VerdictDescript
   }
   return {
     label: 'Défavorable',
+    tone: 'bad',
     short: 'défavorable',
     qualifier: 'insuffisante',
     toneOpening: 'L\'audit conclut à une conformité insuffisante au regard des exigences du référentiel et appelle un plan de remédiation prioritaire.',
   }
 }
 
-// ── 01. Contexte de l'audit ───────────────────────────────────────────────
+const CONCLUSION_VERDICT: Record<string, Pick<VerdictDescriptor, 'label' | 'short' | 'tone' | 'toneOpening'>> = {
+  conformant: { label: 'Conforme', short: 'conforme', tone: 'good', toneOpening: 'L\'audit conclut à la conformité du dispositif au regard des exigences du référentiel.' },
+  partially_conformant: { label: 'Partiellement conforme', short: 'partiellement conforme', tone: 'mixed', toneOpening: 'L\'audit conclut à une conformité partielle au regard des exigences du référentiel.' },
+  non_conformant: { label: 'Non conforme', short: 'non conforme', tone: 'bad', toneOpening: 'L\'audit conclut à la non-conformité du dispositif au regard des exigences du référentiel.' },
+}
+
+/** La conclusion rédigée par l'équipe prime : le rapport ne doit pas en afficher une autre, calculée. */
+export function verdictOf(data: AuditReportData): VerdictDescriptor {
+  const t = data.totals!
+  return { ...describeVerdict(t.conformityScore, t.ncMajor), ...CONCLUSION_VERDICT[data.mission.audit_conclusion ?? ''] }
+}
+
+// -- 01. Contexte de l'audit -----------------------------------------------
 
 export function generateContextNarrative(data: AuditReportData): string[] {
   const fw = frameworkLabel(data)
@@ -147,7 +165,7 @@ export function generateMethodologyNarrative(data: AuditReportData): string[] {
 
 export function generateExecutiveNarrative(data: AuditReportData): string[] {
   const t = data.totals!
-  const verdict = describeVerdict(t.conformityScore, t.ncMajor)
+  const verdict = verdictOf(data)
   const fw = frameworkLabel(data)
 
   // Points forts et points faibles concrets, basés sur les contrôles réels
@@ -336,13 +354,13 @@ export function generateActionPlanNarrative(data: AuditReportData): string[] {
 
 export function generateConclusionNarrative(data: AuditReportData): string[] {
   const t = data.totals!
-  const v = describeVerdict(t.conformityScore, t.ncMajor)
+  const v = verdictOf(data)
   const fw = frameworkLabel(data)
   const period = formatPeriod(data.mission.start_date, data.mission.end_date)
   return [
     `Au terme de la mission conduite sur la période du ${period} et de l'évaluation des ${t.totalControls} contrôles formant le cadre de référence ${fw}, l'équipe d'audit a obtenu une assurance raisonnable quant au niveau de conformité atteint par ${data.client?.client_name ?? 'l\'organisation auditée'}. Cette assurance s'appuie sur l'ensemble des éléments de preuve collectés, examinés et tracés au dossier de mission, dont la liste détaillée figure en Annexe B.`,
-    `Le score pondéré global s'établit à ${t.conformityScore}%, traduisant une maîtrise ${v.qualifier} des exigences du référentiel. ${t.ncMajor} non-conformité(s) majeure(s) et ${t.ncMinor} non-conformité(s) mineure(s) ont été caractérisées, complétées par ${t.observations} observation(s). Le détail individuel, les recommandations associées et le plan d'action sont restitués respectivement aux sections 5, 6 et 7 du présent rapport.`,
-    `Au regard de ces éléments, et après prise en compte de la position de la direction de ${data.client?.client_name ?? 'l\'organisation'} formulée en réunion de clôture, l'opinion d'audit retenue est : « ${v.label} ». Cette opinion est délivrée sous réserve de la mise en œuvre effective du plan d'action de remédiation dans les délais convenus, et sans préjudice de la possibilité, pour l'équipe d'audit, de procéder à des contrôles complémentaires en cas d'évolution significative du périmètre ou du dispositif.`,
+    `Le score pondéré global s'établit à ${t.conformityScore}%, traduisant une maîtrise ${v.qualifier} des exigences du référentiel. ${t.ncMajor} non-conformité${t.ncMajor > 1 ? 's' : ''} majeure${t.ncMajor > 1 ? 's' : ''} et ${t.ncMinor} non-conformité${t.ncMinor > 1 ? 's' : ''} mineure${t.ncMinor > 1 ? 's' : ''} ${t.ncMajor + t.ncMinor > 1 ? 'ont' : 'a'} été caractérisée${t.ncMajor + t.ncMinor > 1 ? 's' : ''}, complétée${t.ncMajor + t.ncMinor > 1 ? 's' : ''} par ${t.observations} observation${t.observations > 1 ? 's' : ''}. Le détail individuel, les recommandations associées et le plan d'action sont restitués respectivement aux sections 5, 6 et 7 du présent rapport.`,
+    `Au regard de ces éléments, l'opinion d'audit retenue est : « ${v.label} ». Cette opinion est délivrée sous réserve de la mise en œuvre effective du plan d'action de remédiation dans les délais convenus, et sans préjudice de la possibilité, pour l'équipe d'audit, de procéder à des contrôles complémentaires en cas d'évolution significative du périmètre ou du dispositif.`,
     `Nous restons à la disposition de la direction et des instances de gouvernance de ${data.client?.client_name ?? 'l\'organisation'} pour présenter de vive voix les conclusions du présent rapport, en discuter les implications opérationnelles et accompagner, dans le cadre d'un mandat distinct, la mise en œuvre du plan d'action de remédiation. Le suivi des CAR est dès à présent ouvert sur la plateforme et nous procéderons à une revue d'avancement intermédiaire à 90 jours.`,
   ]
 }
@@ -350,19 +368,26 @@ export function generateConclusionNarrative(data: AuditReportData): string[] {
 /** Présentation des réserves de l'entité auditée, à ne pas confondre avec celles de l'opinion d'audit. */
 export function reservesIntro(count: number): string {
   return count > 1
-    ? `L'entité auditée a validé ${count} résultats avec réserve. Ses réserves sont reproduites telles qu'elles ont été formulées. Elles ne modifient ni le score ni l'opinion d'audit.`
-    : `L'entité auditée a validé un résultat avec réserve. Sa réserve est reproduite telle qu'elle a été formulée. Elle ne modifie ni le score ni l'opinion d'audit.`
+    ? `L'entité auditée a émis ${count} réserves sur les résultats. Elles sont reproduites telles qu'elles ont été formulées.`
+    : `L'entité auditée a émis une réserve sur les résultats. Elle est reproduite telle qu'elle a été formulée.`
 }
 
-export function reservesConclusion(count: number): string {
-  return count > 1
-    ? `L'entité auditée a maintenu ${count} réserves lors de la validation des résultats. Elles sont reproduites dans la section qui leur est consacrée et n'ont pas d'effet sur l'opinion d'audit.`
-    : `L'entité auditée a maintenu une réserve lors de la validation des résultats. Elle est reproduite dans la section qui lui est consacrée et n'a pas d'effet sur l'opinion d'audit.`
+/** Place des observations de l'entité auditée dans la conclusion. Vide si les résultats ne lui sont pas transmis. */
+export function observationsConclusion(data: AuditReportData): string[] {
+  const observed = data.clientObservations
+  if (!observed) return []
+  if (observed.total === 0) return [`Les résultats ont été transmis à l'entité auditée, qui n'a pas formulé d'observation.`]
+  const reserves = data.clientReserves?.length ?? 0
+  const parts = [observed.total > 1 ? `L'entité auditée a formulé ${observed.total} observations sur les résultats.` : `L'entité auditée a formulé une observation sur les résultats.`]
+  if (reserves > 0) parts.push(reserves > 1 ? `Ses ${reserves} réserves sont reproduites dans la section qui leur est consacrée.` : 'Sa réserve est reproduite dans la section qui lui est consacrée.')
+  if (observed.unexamined > 0) parts.push(observed.unexamined > 1 ? `${observed.unexamined} observations n'ont pas été examinées avant la clôture.` : `Une observation n'a pas été examinée avant la clôture.`)
+  parts.push(`L'équipe d'audit reste seule responsable de ses conclusions.`)
+  return [parts.join(' ')]
 }
 
 export function generateExecutiveLetterBody(data: AuditReportData): string[] {
   const t = data.totals!
-  const v = describeVerdict(t.conformityScore, t.ncMajor)
+  const v = verdictOf(data)
   const fw = frameworkLabel(data)
   const period = formatPeriod(data.mission.start_date, data.mission.end_date)
   const clientName = clientLabel(data)

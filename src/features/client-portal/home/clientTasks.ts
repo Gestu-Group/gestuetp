@@ -20,20 +20,17 @@ export interface ClientTask {
   /** Date la plus proche, au format AAAA-MM-JJ. */
   due: string | null
   late: boolean
-  /** Sans date, mais l'équipe d'audit ne peut pas avancer sans réponse. */
-  blocking: boolean
   button: string
   to: string
 }
 
 export type TaskAction = Pick<CorrectiveActionRequest, 'mission_id' | 'status' | 'verification_status' | 'deadline' | 'client_target_date' | 'response_due_date'>
-export type TaskMission = Pick<ClientMission, 'id' | 'name' | 'status' | 'permission' | 'kind' | 'workflow_version' | 'workflow_disabled_steps' | 'client_id' | 'cabinet_id'>
+export type TaskMission = Pick<ClientMission, 'id' | 'name' | 'status' | 'permission' | 'kind' | 'workflow_version' | 'workflow_disabled_steps' | 'client_id' | 'cabinet_id' | 'observations_due_date'>
 
 /** Absent : la lecture a échoué ou n'est pas terminée, à ne pas confondre avec « rien à faire ». */
 export interface MissionFacts {
   documents?: RequestedDocument[]
   questionnaire?: { total: number; remaining: number; dueDate: string | null }
-  pendingResults?: number
   actions?: TaskAction[]
 }
 
@@ -52,7 +49,7 @@ function group(mission: TaskMission, kind: TaskKind, title: string, dates: (stri
   const due = earliest(dates)
   const late = dates.filter(isPast).length
   return {
-    id: `${kind}-${mission.id}-${query}`, kind, missionId: mission.id, title, context: mission.name, due, late: late > 0, blocking: false,
+    id: `${kind}-${mission.id}-${query}`, kind, missionId: mission.id, title, context: mission.name, due, late: late > 0,
     detail: dueText(due, late, dates.length), button, to: `/client/missions/${mission.id}?onglet=${query}`,
   }
 }
@@ -72,16 +69,12 @@ function actionTasks(mission: TaskMission, actions: TaskAction[]): ClientTask[] 
 /** Ce que le contact doit faire sur une mission, avec les mêmes règles que les onglets. Un lecteur n'a rien à faire. */
 export function missionTasks(mission: TaskMission, facts: MissionFacts): ClientTask[] {
   if (!canContribute(mission)) return []
-  const { documents, questionnaire, pendingResults, actions } = facts
+  const { documents, questionnaire, actions } = facts
   const tasks = actions ? actionTasks(mission, actions) : []
   if (questionnaire && questionnaire.remaining > 0 && canAnswerQuestionnaire(mission.status)) {
     const done = questionnaire.total - questionnaire.remaining
     const task = group(mission, 'questionnaire', done > 0 ? 'Terminer le questionnaire' : 'Répondre au questionnaire', [questionnaire.dueDate], done > 0 ? 'Continuer' : 'Commencer', 'echanges&rubrique=questionnaire')
     tasks.push({ ...task, detail: `${many(done, 'réponse', 'réponses')} sur ${questionnaire.total}. ${task.detail}` })
-  }
-  if (pendingResults && mission.permission === 'approver' && mission.status === 'client_review' && hasClientReviewPhase(mission)) {
-    const task = group(mission, 'results', `Valider ${many(pendingResults, 'résultat', 'résultats')}`, [null], 'Valider', 'resultats&vue=a-valider')
-    tasks.push({ ...task, blocking: true, detail: 'Vos réponses sont attendues pour clôturer la mission' })
   }
   if (documents?.length && mission.status !== 'closure') {
     tasks.push(group(mission, 'documents', `Fournir ${many(documents.length, 'document', 'documents')}`, documents.map((d) => d.dueDate), 'Déposer', 'echanges&rubrique=documents'))
@@ -97,9 +90,23 @@ export function laterTask(mission: TaskMission, actions: TaskAction[] | undefine
   return group(mission, 'plan', many(later.length, 'action à réaliser', 'actions à réaliser'), later.map(actionDueDate), 'Voir', 'plan-action&vue=a-realiser')
 }
 
-const rank = (t: ClientTask): number => (t.late ? 0 : t.due ? 1 : t.blocking ? 2 : 3)
+/** Résultats à lire, sans obligation de répondre : transmis par un auditeur, ou d'un contrôle clôturé par un régulateur. */
+export function readingTask(mission: TaskMission): ClientTask | null {
+  const observing = mission.status === 'client_review'
+  if (!observing && (mission.status !== 'closure' || hasClientReviewPhase(mission))) return null
+  const due = mission.observations_due_date
+  return {
+    id: `lire-${mission.id}`, kind: 'results', missionId: mission.id, title: 'Lire les résultats', context: mission.name, due: null, late: false,
+    detail: !canContribute(mission) ? 'Consultation seulement'
+      : !observing ? 'Vous pouvez adresser vos remarques'
+        : due && !isPast(due) ? `Vous pouvez envoyer vos observations jusqu'au ${dayLabel(due)}` : 'Vous pouvez envoyer vos observations',
+    button: 'Consulter', to: `/client/missions/${mission.id}?onglet=resultats`,
+  }
+}
 
-/** En retard, puis datées, puis bloquantes, puis sans date. */
+const rank = (t: ClientTask): number => (t.late ? 0 : t.due ? 1 : 2)
+
+/** En retard, puis datées, puis sans date. */
 export const sortTasks = (tasks: ClientTask[]): ClientTask[] =>
   [...tasks].sort((a, b) => rank(a) - rank(b) || (a.due ?? '').localeCompare(b.due ?? '') || a.context.localeCompare(b.context, 'fr'))
 

@@ -30,7 +30,7 @@ export function ReviewAssessmentCard({ assessment, reviewStage, onReview, review
     auditor_submitted: 'Soumis par l’auditeur',
     lead_review: `Revue ${lead.toLowerCase()}`,
     associate_review: `Revue ${associate.toLowerCase()}`,
-    client_review: 'Revue client',
+    client_review: 'Client',
   }
 
   const canReview =

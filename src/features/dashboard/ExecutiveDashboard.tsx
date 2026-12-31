@@ -16,7 +16,7 @@ const STATUS_LABELS: Record<string, string> = {
   planning: 'Planification',
   fieldwork: 'Terrain',
   internal_review: 'Revue',
-  client_review: 'Revue client',
+  client_review: 'Observations client',
   closure: 'Clôture',
 }
 
@@ -54,13 +54,13 @@ export function ExecutiveDashboard({ stats, missions, nearestDeadline }: Executi
     pipeline[phase] = (pipeline[phase] ?? 0) + 1
   }
 
-  const pipelineOrder = ['Cadrage', 'Planification', 'Terrain', 'Revue', 'Revue client', 'Clôture']
+  const pipelineOrder = ['Cadrage', 'Planification', 'Terrain', 'Revue', 'Observations client', 'Clôture']
   const pipelineColors: Record<string, string> = {
     Cadrage: 'bg-forest-100',
     Planification: 'bg-gold-200',
     Terrain: 'bg-forest-700',
     Revue: 'bg-gold-500',
-    'Revue client': 'bg-gold-500',
+    'Observations client': 'bg-gold-500',
     Clôture: 'bg-emerald-500',
   }
   const pipelineText: Record<string, string> = {
@@ -68,7 +68,7 @@ export function ExecutiveDashboard({ stats, missions, nearestDeadline }: Executi
     Planification: 'text-yellow-900',
     Terrain: 'text-white',
     Revue: 'text-forest-900',
-    'Revue client': 'text-forest-900',
+    'Observations client': 'text-forest-900',
     Clôture: 'text-white',
   }
 

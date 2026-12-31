@@ -507,6 +507,9 @@ export interface Mission {
   status: MissionStatus
   audit_conclusion?: string | null
   audit_conclusion_comment?: string | null
+  /** Transmission des résultats au client et fin du délai de réponse (migration 00416). */
+  results_sent_at?: string | null
+  observations_due_date?: string | null
   kind: MissionKind
   /** Moteur figé à la création (RFC 0003, migration 00181). */
   workflow_version?: 'audit' | 'controle'
@@ -744,19 +747,53 @@ export interface AssessmentValidation {
   created_at: string
 }
 
-/** Contestation d'un résultat par le client (migration 00403). Écrite par les Edge Functions. */
+/** Observation du client sur un résultat transmis (migrations 00403, 00416). Écrite par les Edge Functions. */
 export interface ResultContest {
   id: string
   assessment_id: string
   mission_id: string
+  kind: 'reconsider' | 'reserve'
   reason: string
   contested_by: string | null
   contested_at: string
   shown_level: string | null
   shown_findings: unknown
+  /** Null tant que l'équipe n'a pas examiné l'observation. */
+  decision: 'kept' | 'changed' | null
+  /** Consigne pour l'auditeur, jamais montrée au client. */
+  instruction: string | null
   response: string | null
   response_by: string | null
   response_at: string | null
+  file_path: string | null
+  file_name: string | null
+  file_size: number | null
+}
+
+/** Constat tel que le client le lit. */
+export type SentFinding = Pick<AssessmentFinding, 'id' | 'classification' | 'description' | 'risk' | 'recommendation' | 'priority' | 'proposed_deadline'>
+
+/** Observation telle que le portail la renvoie : la consigne interne n'y figure jamais. */
+export interface SentObservation extends Pick<ResultContest, 'id' | 'kind' | 'reason' | 'contested_at' | 'file_name' | 'decision' | 'response' | 'response_at'> {
+  author: string | null
+  mine: boolean
+  /** Résultat que le client avait sous les yeux. */
+  previous_level: string | null
+  previous_findings: SentFinding[]
+  responder: string | null
+}
+
+/** Clôture demandée par le chef de mission, ou renvoyée par l'associé (migration 00416). */
+export interface MissionClosureRequest {
+  mission_id: string
+  requested_by: string | null
+  requested_at: string | null
+  returned_by: string | null
+  returned_at: string | null
+  return_note: string | null
+  /** Conclusion en préparation, copiée dans la mission à la clôture. */
+  conclusion: string | null
+  comment: string | null
 }
 
 /** Demande d'un autre horaire par le client (migration 00410). */
@@ -1159,6 +1196,12 @@ export interface Report {
   generated_by: string | null
   error_message: string | null
   created_at: string
+  file_sha256: string | null
+  file_size: number | null
+  /** Rapport final enregistré, puis remis au client (migration 00416). */
+  saved_at: string | null
+  delivered_by: string | null
+  delivered_at: string | null
 }
 
 export interface ReportInsert {
@@ -2098,6 +2141,12 @@ export interface Database {
         Update: ControlAssessmentUpdate & Rec
         Relationships: []
       }
+      mission_closure_requests: {
+        Row: MissionClosureRequest & Rec
+        Insert: never & Rec
+        Update: never & Rec
+        Relationships: []
+      }
       result_contests: {
         Row: ResultContest & Rec
         Insert: never & Rec
@@ -2284,20 +2333,17 @@ export interface Database {
         Returns: {
           assessment_id: string
           control_id: string
-          state: 'to_validate' | 'validated' | 'examining' | 'reviewing'
+          correcting: boolean
           conformity_level: string | null
-          findings: Pick<AssessmentFinding, 'id' | 'classification' | 'description' | 'risk' | 'recommendation' | 'priority' | 'proposed_deadline'>[]
-          contests: { id: string; reason: string; contested_at: string; previous_level: string | null; response: string | null; response_at: string | null }[]
-          reserve: string | null
+          findings: SentFinding[]
+          observations: SentObservation[]
         }[]
       }
+      save_audit_conclusion: { Args: { p_mission_id: string; p_conclusion: string; p_comment: string | null }; Returns: string }
+      set_mission_associate: { Args: { p_mission_id: string; p_user_id: string }; Returns: string }
       client_mission_contacts: {
         Args: Record<PropertyKey, never>
         Returns: { mission_id: string; provider_name: string; lead_name: string | null }[]
-      }
-      client_pending_results: {
-        Args: Record<PropertyKey, never>
-        Returns: { mission_id: string; pending: number }[]
       }
       get_my_activity_seal: {
         Args: Record<PropertyKey, never>

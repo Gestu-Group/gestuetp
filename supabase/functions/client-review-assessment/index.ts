@@ -1,223 +1,108 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
-import { isMissionApprover, recordClientValidated } from '../_shared/client-approvers.ts'
+import { matchReceived, readNames } from '../_shared/action-proofs.ts'
+import { logActivity } from '../_shared/audit-log.ts'
+import { authenticateCaller } from '../_shared/auth.ts'
+import { hasMissionRole } from '../_shared/client-approvers.ts'
+import { makeRoom, prepareUploads } from '../_shared/client-files.ts'
 import { corsHeaders } from '../_shared/cors.ts'
-import { CHANGED_MEANWHILE, CHECK_FAILED, refuse } from '../_shared/mission-steps.ts'
-import { mfaRefusal } from '../_shared/mfa.ts'
+import { CHECK_FAILED, refuse } from '../_shared/mission-steps.ts'
 import { notifyMany } from '../_shared/notify.ts'
 
-const MAX_COMMENT = 2000
+const BUCKET = 'observation-files'
+const MAX_TEXT = 2000
+const NOT_FOUND = 'Ce résultat n’est pas ouvert à vos observations.'
+const REFUSED: Record<string, string> = {
+  closed: 'L’audit est clôturé ou n’est plus à cette étape : les observations ne sont plus possibles.',
+  correcting: 'L’équipe d’audit revoit déjà ce résultat. Vous pourrez réagir à la nouvelle version.',
+  waiting: 'Une observation sur ce résultat attend déjà la réponse de l’équipe d’audit.',
+}
 
+const done = (body: Record<string, unknown>): Response =>
+  new Response(JSON.stringify(body), { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
+
+/** Un seul fichier PDF. */
+const onePdf = (files: unknown): string[] | null => {
+  const names = readNames(files)
+  return names?.length === 1 && names[0].toLowerCase().endsWith('.pdf') ? names : null
+}
+
+/**
+ * Observation du client sur un résultat transmis. Elle n'est jamais obligatoire.
+ * { step: 'prepare', assessment_id, files: [{ name }] } donne un droit d'envoi pour le document joint, puis
+ * { step: 'submit', assessment_id, kind: 'reconsider' | 'reserve', text, files?: [{ path, name }] }.
+ */
 Deno.serve(async (req) => {
-  if (req.method === 'OPTIONS') {
-    return new Response('ok', { headers: corsHeaders })
-  }
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
 
   try {
-    const authHeader = req.headers.get('Authorization')
-    if (!authHeader) {
-      return new Response(
-        JSON.stringify({ error: 'Non autorisé' }),
-        { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      )
+    const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
+    const auth = await authenticateCaller(admin, req)
+    if (!auth.ok) return refuse(auth.message, auth.status)
+    const caller = auth.profile
+
+    const { step, assessment_id, kind, text: raw, files } = await req.json() as Record<string, unknown>
+    if (typeof assessment_id !== 'string' || !assessment_id || (step !== 'prepare' && step !== 'submit')) return refuse('step et assessment_id requis', 400)
+    if (step === 'submit' && kind !== 'reconsider' && kind !== 'reserve') return refuse('kind requis', 400)
+
+    // Même réponse pour un résultat inconnu et pour celui d'un autre client.
+    const { data: assessment, error: assessmentError } = await admin.from('control_assessments')
+      .select('id, mission_id, control:controls(code)').eq('id', assessment_id).maybeSingle()
+    if (assessmentError) { console.error('client-observation résultat:', assessmentError.message); return refuse(CHECK_FAILED, 500) }
+    if (!assessment) return refuse(NOT_FOUND, 403)
+    const { data: mission, error: missionError } = await admin.from('missions')
+      .select('id, cabinet_id, client_id, status, lead_auditor_id, associate_id').eq('id', assessment.mission_id).maybeSingle()
+    if (missionError) { console.error('client-observation mission:', missionError.message); return refuse(CHECK_FAILED, 500) }
+    if (caller.role !== 'client' || !mission?.client_id || !(await hasMissionRole(admin, caller.id, mission, ['contributor', 'approver']))) return refuse(NOT_FOUND, 403)
+    // Une réserve engage l'organisation auditée : elle figure au rapport.
+    if (kind === 'reserve' && !(await hasMissionRole(admin, caller.id, mission, ['approver']))) {
+      return refuse('Une réserve engage votre organisation : elle demande le rôle « Approbateur ».', 403)
+    }
+    if (mission.status !== 'client_review') return refuse(REFUSED.closed, 409)
+
+    const folder = `${mission.id}/${assessment.id}/${caller.id}`
+    if (step === 'prepare') {
+      const names = onePdf(files)
+      if (!names) return refuse('Joignez un seul document PDF, de 32 Mo au plus.', 400)
+      const { data: saved, error: savedError } = await admin.from('result_contests').select('file_path').eq('assessment_id', assessment.id).not('file_path', 'is', null)
+      if (savedError) { console.error('client-observation documents:', savedError.message); return refuse(CHECK_FAILED, 500) }
+      if (!(await makeRoom(admin, BUCKET, folder, new Set((saved ?? []).map((f) => f.file_path))))) return refuse("Trop d'envois en cours pour ce résultat. Réessayez dans une heure.", 409)
+      return done({ uploads: await prepareUploads(admin, BUCKET, folder, names) })
     }
 
-    const supabaseAdmin = createClient(
-      Deno.env.get('SUPABASE_URL')!,
-      Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
-    )
-
-    const token = authHeader.replace('Bearer ', '')
-    const mfaDenied = mfaRefusal(token, corsHeaders)
-    if (mfaDenied) return mfaDenied
-    const { data: { user: caller }, error: authError } = await supabaseAdmin.auth.getUser(token)
-    if (authError || !caller) {
-      return new Response(
-        JSON.stringify({ error: 'Non autorisé' }),
-        { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      )
+    const text = typeof raw === 'string' ? raw.trim() : ''
+    if (!text) return refuse('Écrivez votre explication avant d’envoyer.', 400)
+    if (text.length > MAX_TEXT) return refuse(`Votre texte dépasse ${MAX_TEXT} caractères.`, 400)
+    let file: { path: string; name: string; size: number } | null = null
+    if (Array.isArray(files) && files.length > 0) {
+      if (!onePdf(files)) return refuse('Joignez un seul document PDF, de 32 Mo au plus.', 400)
+      const { data: objects, error: listError } = await admin.storage.from(BUCKET).list(folder, { limit: 100, sortBy: { column: 'created_at', order: 'desc' } })
+      if (listError) { console.error('client-observation fichier:', listError.message); return refuse(CHECK_FAILED, 500) }
+      file = matchReceived(files, folder, objects.map((o) => ({ name: o.name, size: Number(o.metadata?.size ?? 0) })))?.[0] ?? null
+      if (!file) return refuse("Votre document n'est pas arrivé. Joignez-le de nouveau.", 400)
     }
 
-    const { data: callerProfile } = await supabaseAdmin
-      .from('users')
-      .select('id, organization_id, is_active, role')
-      .eq('auth_id', caller.id)
-      .single()
-
-    if (!callerProfile) {
-      return new Response(
-        JSON.stringify({ error: 'Profil introuvable' }),
-        { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      )
-    }
-
-    // Un compte désactivé conserve un JWT valide jusqu'à expiration : on refuse
-    // explicitement l'action (cohérent avec close-mission / manage-member).
-    if (!callerProfile.is_active) {
-      return new Response(
-        JSON.stringify({ error: 'Compte désactivé' }),
-        { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      )
-    }
-
-    // Parser le payload
-    const payload = await req.json() as {
-      assessment_id: string
-      decision: 'approved' | 'rejected'
-      comment: string | null
-      with_reserve?: boolean
-      /** Dernière contestation affichée à l'approbateur, ou null. */
-      seen_contest_id?: string | null
-    }
-    const { assessment_id, decision } = payload
-    const comment = typeof payload.comment === 'string' ? payload.comment.trim() : ''
-    const withReserve = decision === 'approved' && payload.with_reserve === true
-
-    if (!assessment_id || (decision !== 'approved' && decision !== 'rejected')) {
-      return new Response(
-        JSON.stringify({ error: 'assessment_id et decision requis' }),
-        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      )
-    }
-
-    if (comment.length > MAX_COMMENT) return refuse(`Votre texte dépasse ${MAX_COMMENT} caractères.`, 400)
-    if (withReserve && !comment) return refuse('Expliquez votre réserve pour valider ce résultat.', 400)
-    if (decision === 'rejected' && !comment) {
-      return new Response(
-        JSON.stringify({ error: 'Un commentaire est obligatoire pour un rejet' }),
-        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      )
-    }
-
-    // Charger l'assessment et la mission
-    const { data: assessment } = await supabaseAdmin
-      .from('control_assessments')
-      .select('id, mission_id, status, auditor_id, control:controls(code)')
-      .eq('id', assessment_id)
-      .single()
-
-    if (!assessment) {
-      return new Response(
-        JSON.stringify({ error: 'Assessment introuvable' }),
-        { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      )
-    }
-
-    // Verifier que l'appelant est du côté client de la mission
-    const { data: mission } = await supabaseAdmin
-      .from('missions')
-      .select('id, cabinet_id, client_id, status, lead_auditor_id, associate_id')
-      .eq('id', assessment.mission_id)
-      .single()
-
-    // Un contact invité par le cabinet y est rattaché : son lien avec le client passe par sa fiche contact.
-    const isInvitedContact = callerProfile.role === 'client'
-    if (!mission || (!isInvitedContact && mission.client_id !== callerProfile.organization_id)) {
-      return new Response(
-        JSON.stringify({ error: 'Accès interdit — réservé au client de la mission' }),
-        { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      )
-    }
-
-    // La mission doit être explicitement en phase de validation client.
-    // (Le statut d'évaluation `in_review` est réutilisé pour la revue interne ;
-    // sans cette borne, le client agirait sur des évaluations non finalisées.)
-    if (mission.status !== 'client_review') {
-      return new Response(
-        JSON.stringify({ error: 'La mission n’est pas en phase de validation client' }),
-        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      )
-    }
-
-    // Décision réservée aux approbateurs de cette mission (cf. migration 00086)
-    if (!(await isMissionApprover(supabaseAdmin, callerProfile.id, mission))) {
-      return new Response(
-        JSON.stringify({ error: 'Permission Approbateur requise pour valider ce contrôle' }),
-        { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      )
-    }
-
-    // Verifier que le statut permet la revue client
-    if (assessment.status !== 'in_review') {
-      return new Response(
-        JSON.stringify({ error: 'Ce contrôle n\'est pas en attente de validation client' }),
-        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      )
-    }
-
-    // Une réserve clôt un désaccord : le client a contesté et l'équipe a répondu.
-    if (withReserve) {
-      const { data: answered, error: contestError } = await supabaseAdmin
-        .from('result_contests')
-        .select('id')
-        .eq('assessment_id', assessment_id)
-        .not('response', 'is', null)
-        .limit(1)
-      if (contestError) {
-        console.error('client-review contests:', contestError.message)
-        return refuse(CHECK_FAILED, 500)
-      }
-      if (!answered || answered.length === 0) {
-        return refuse('Une réserve s’ajoute seulement après une contestation à laquelle l’équipe d’audit a répondu.', 400)
-      }
-    }
-
-    // Statut, trace et copie du résultat contesté changent ensemble, ou pas du tout. Refus si l'équipe
-    // a renvoyé une autre version que celle affichée à l'approbateur.
-    const { data: decided, error: decideError } = await supabaseAdmin.rpc('decide_client_result', {
-      p_assessment: assessment_id,
-      p_user: callerProfile.id,
-      p_approve: decision === 'approved',
-      p_comment: comment || null,
-      p_reserve: withReserve,
-      p_seen: payload.seen_contest_id ?? null,
+    const { data: outcome, error } = await admin.rpc('add_client_observation', {
+      p_assessment: assessment.id, p_user: caller.id, p_kind: kind, p_text: text,
+      p_file_path: file?.path ?? null, p_file_name: file?.name ?? null, p_file_size: file?.size ?? null,
     })
-    if (decideError) {
-      console.error('client-review decide:', decideError.message)
-      return refuse('Erreur lors de la validation', 500)
-    }
-    if (decided !== true) return refuse(CHANGED_MEANWHILE, 409)
+    if (error?.code === '23505') return refuse(REFUSED.waiting, 409)
+    if (error) { console.error('client-observation:', error.message); return refuse("Votre observation n'a pas pu être enregistrée.", 500) }
+    if (outcome !== 'ok') return refuse(REFUSED[String(outcome)] ?? REFUSED.closed, 409)
 
-    // Événement de mission (RFC UX Lot 5) : rejet → toujours ; validation → seulement
-    // quand plus aucun contrôle n'est en attente de validation client (mission validée).
-    const cabinetId = (mission as { cabinet_id: string }).cabinet_id
-    if (decision === 'rejected') {
-      await supabaseAdmin.from('mission_status_events').insert({
-        mission_id: assessment.mission_id,
-        organization_id: cabinetId,
-        event_type: 'client_rejected',
-        actor_user_id: callerProfile.id,
-        reason: comment || null,
-        metadata: { assessment_id },
-      })
-    } else {
-      await recordClientValidated(supabaseAdmin, mission, callerProfile.id)
-    }
-
-    // Notifier l'équipe d'audit de la réponse client (in-app, fail-soft). Une contestation prévient
-    // aussi l'auditeur du contrôle : c'est lui qui le corrige.
-    const rejected = decision === 'rejected'
     // Relation imbriquée non typée : forme fixée par le select ci-dessus.
-    const code = (assessment.control as unknown as { code?: string } | null)?.code
-    const label = code ? `Résultat ${code}` : 'Résultat'
-    await notifyMany(supabaseAdmin, [mission.lead_auditor_id, mission.associate_id, rejected ? assessment.auditor_id : null], {
-      type: 'client_response',
-      title: rejected ? `${label} contesté par le client` : `${label} validé ${withReserve ? 'avec réserve ' : ''}par le client`,
-      body: rejected
-        ? `Répondez au client et corrigez si besoin, puis soumettez de nouveau. Motif : ${comment}`
-        : withReserve ? `Réserve : ${comment}` : 'Le client a validé un résultat.',
-      link: `/missions/${assessment.mission_id}`,
-      metadata: { mission_id: assessment.mission_id, assessment_id },
+    const code = (assessment.control as unknown as { code?: string } | null)?.code ?? ''
+    const label = kind === 'reserve' ? 'Réserve du client' : 'Demande de reconsidération'
+    await logActivity(admin, {
+      organizationId: mission.cabinet_id, actorUserId: caller.id, action: 'observation.received',
+      targetType: 'assessment', targetId: assessment.id, targetLabel: code, summary: `${label}, contrôle ${code}`,
     })
-
-    return new Response(
-      JSON.stringify({ success: true, new_status: decision === 'approved' ? 'approved' : 'draft' }),
-      { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-    )
+    await notifyMany(admin, [mission.lead_auditor_id, mission.associate_id], {
+      type: 'client_response', title: `${label} : ${code}`, body: text,
+      link: `/missions/${mission.id}`, metadata: { mission_id: mission.id, assessment_id: assessment.id },
+    })
+    return done({ success: true })
   } catch (err) {
-    console.error('client-review unexpected:', err)
-    return new Response(
-      JSON.stringify({ error: 'Erreur interne' }),
-      { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-    )
+    console.error('client-review-assessment unexpected:', err instanceof Error ? err.message : err)
+    return refuse('Erreur interne', 500)
   }
 })

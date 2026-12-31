@@ -18,7 +18,7 @@ interface FieldworkState {
   setGuidedStep: (step: number) => void
   toggleAutoAdvance: () => void
   saveAssessment: SaveControlForm
-  submitAssessment: (id: string, conformityOverrideReason?: string | null, contestResponse?: string) => Promise<boolean>
+  submitAssessment: (id: string, conformityOverrideReason?: string | null) => Promise<boolean>
   approveAssessment: (id: string, comment: string, stage?: string) => Promise<boolean>
   rejectAssessment: (id: string, comment: string, stage?: string) => Promise<boolean>
 }
@@ -123,13 +123,12 @@ export function useFieldworkState(
     return true
   }, [refetch, patchLocal])
 
-  const submitAssessment = useCallback(async (id: string, conformity_override_reason?: string | null, contestResponse?: string): Promise<boolean> => {
+  const submitAssessment = useCallback(async (id: string, conformity_override_reason?: string | null): Promise<boolean> => {
     setSaving(true)
     setSaveError(null)
     const res = await invokeEdgeFunction('submit-assessment', {
       assessment_id: id,
       conformity_override_reason: conformity_override_reason ?? null,
-      ...(contestResponse ? { contest_response: contestResponse } : {}),
     })
     if (!res.ok) {
       setSaveError(res.error ?? 'Erreur lors de la soumission.')

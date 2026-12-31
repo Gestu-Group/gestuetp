@@ -1,12 +1,10 @@
 import { Check, Clock, X, Calendar, UserCheck, Users } from 'lucide-react'
 import { useValidationTimeline, type ValidatorInfo } from './useValidationTimeline'
-import { isWithClient } from '../../review/reviewQueue'
 import type { AssessmentWithControl } from '../../useAuditorAssessments'
 import type { AssessmentValidation, ValidationStage } from '../../../../types/database.types'
 
 interface ValidationTabProps {
   assessment: AssessmentWithControl | null
-  missionStatus: string
   missionEndDate?: string | null
 }
 
@@ -17,7 +15,7 @@ const STAGE_LABELS: Record<ValidationStage, string> = {
   client_review: 'Client',
 }
 
-const STAGE_ORDER: ValidationStage[] = ['auditor_submitted', 'lead_review', 'associate_review', 'client_review']
+const STAGE_ORDER: ValidationStage[] = ['auditor_submitted', 'lead_review', 'associate_review']
 
 function fullName(v: ValidatorInfo | undefined): string {
   if (!v) return '—'
@@ -31,18 +29,16 @@ function formatDateTime(iso: string): string {
   })
 }
 
-function currentStageFor(status: string, stage: ValidationStage, missionStatus: string): boolean {
-  if (isWithClient(status, missionStatus)) return stage === 'client_review'
+function currentStageFor(status: string, stage: ValidationStage): boolean {
   if (stage === 'auditor_submitted') return status === 'submitted'
   if (stage === 'lead_review') return status === 'submitted'
   if (stage === 'associate_review') return status === 'in_review'
-  if (stage === 'client_review') return status === 'approved'
   return false
 }
 
 function stageIconFor(stage: ValidationStage) {
   if (stage === 'lead_review') return <UserCheck size={11} />
-  if (stage === 'associate_review' || stage === 'client_review') return <Users size={11} />
+  if (stage === 'associate_review') return <Users size={11} />
   return null
 }
 
@@ -58,7 +54,7 @@ function formatDeadline(iso: string): string {
   return new Date(iso).toLocaleDateString('fr-FR', { day: '2-digit', month: 'long' })
 }
 
-export function ValidationTab({ assessment, missionStatus, missionEndDate }: ValidationTabProps) {
+export function ValidationTab({ assessment, missionEndDate }: ValidationTabProps) {
   const { validations, validatorMap, loading, error } = useValidationTimeline(assessment?.id ?? null)
 
   if (!assessment) {
@@ -88,7 +84,7 @@ export function ValidationTab({ assessment, missionStatus, missionEndDate }: Val
             key={stage}
             stage={stage}
             validation={validationByStage.get(stage)}
-            isCurrent={!validationByStage.get(stage) && currentStageFor(assessment.status, stage, missionStatus)}
+            isCurrent={!validationByStage.get(stage) && currentStageFor(assessment.status, stage)}
             validator={validationByStage.get(stage) ? validatorMap.get(validationByStage.get(stage)!.validated_by) : undefined}
           />
         ))}

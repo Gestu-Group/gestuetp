@@ -1,7 +1,8 @@
 import { supabase } from '../../lib/supabase'
 import { EMPTY_ENGAGEMENT_CONTEXT } from '../clients/engagementContext'
 import { fetchClientIdentity } from '../clients/clientNodeIdentity'
-import { loadClientReserves } from './loadClientReserves'
+import { hasClientReviewPhase } from '../missions/mission-constants'
+import { loadClientObservations } from './loadClientObservations'
 import type { MissionDetail, MissionMemberRow } from '../missions/useMissionDetail'
 import type { DomainWithControls } from '../frameworks/useFrameworkDetail'
 import type { AssessmentFinding, CabinetClient } from '../../types/database.types'
@@ -86,8 +87,8 @@ export async function loadAuditReportData(mission: MissionDetail): Promise<Audit
     }
   }
 
-  // 3c. Réserves de l'entité auditée - CRITIQUE
-  const clientReserves = await loadClientReserves(mission, assessments)
+  // 3c. Observations et réserves de l'entité auditée - CRITIQUE
+  const observed = await loadClientObservations(mission, assessments)
 
   // 4. Client (cabinet_clients lié à la mission)
   let client: CabinetClient | null = null
@@ -170,6 +171,7 @@ export async function loadAuditReportData(mission: MissionDetail): Promise<Audit
     cabinetPrimaryColor: br?.primary_color ?? null,
     cabinetAccentColor: br?.accent_color ?? null,
     evidenceDocs,
-    clientReserves,
+    clientReserves: observed.reserves,
+    clientObservations: hasClientReviewPhase(mission) && (mission.status === 'client_review' || mission.status === 'closure') ? observed.summary : null,
   }
 }

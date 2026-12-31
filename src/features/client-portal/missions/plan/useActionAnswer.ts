@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react'
 import { invokeEdgeFunction } from '../../../../lib/invokeEdgeFunction'
-import { TRANSPORT_ERROR } from '../results/useResultDecision'
+import { TRANSPORT_ERROR } from '../sendClientFiles'
 import type { ActionAnswer } from './clientPlan'
 
 export interface ActionAnswerApi {

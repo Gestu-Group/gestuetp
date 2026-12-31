@@ -10,7 +10,7 @@ export interface MissionDetail extends Mission {
   client: Organization
   cabinet: Organization
   lead_auditor_user: Pick<User, 'id' | 'first_name' | 'last_name'> | null
-  associate_user: Pick<User, 'id' | 'first_name' | 'last_name'> | null
+  associate_user: Pick<User, 'id' | 'first_name' | 'last_name' | 'is_active'> | null
 }
 
 export interface MissionMemberRow {
@@ -60,7 +60,7 @@ async function fetchMission(missionId: string, signal: AbortSignal): Promise<Mis
       client:organizations!missions_client_id_fkey(*),
       cabinet:organizations!missions_cabinet_id_fkey(*),
       lead_auditor_user:users!missions_lead_auditor_id_fkey(id, first_name, last_name),
-      associate_user:users!missions_associate_id_fkey(id, first_name, last_name)
+      associate_user:users!missions_associate_id_fkey(id, first_name, last_name, is_active)
     `)
     .eq('id', missionId)
     .abortSignal(signal)

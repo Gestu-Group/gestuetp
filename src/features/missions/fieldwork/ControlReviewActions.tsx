@@ -10,8 +10,6 @@ interface ControlReviewActionsProps {
   controlCode: string
   reviewerRole: ReviewerRole
   leadApproved: boolean
-  /** Le contrôle attend la décision du client : l'équipe consulte. */
-  withClient: boolean
   onApprove?: (id: string, comment: string, stage?: string) => Promise<boolean>
   onReject?: (id: string, comment: string, stage?: string) => Promise<boolean>
 }
@@ -21,7 +19,6 @@ export function ControlReviewActions({
   controlCode,
   reviewerRole,
   leadApproved,
-  withClient,
   onApprove,
   onReject,
 }: ControlReviewActionsProps) {
@@ -29,8 +26,9 @@ export function ControlReviewActions({
   const [comment, setComment] = useState('')
   const [action, setAction] = useState<'idle' | 'approving' | 'rejecting'>('idle')
 
-  const canAct = !withClient && (reviewerRole === 'lead' || (reviewerRole === 'associate' && leadApproved))
-  const waitingForLead = !withClient && reviewerRole === 'associate' && !leadApproved
+  const canAct = reviewerRole === (leadApproved ? 'associate' : 'lead')
+  const waitingForLead = reviewerRole === 'associate' && !leadApproved
+  const waitingForAssociate = reviewerRole === 'lead' && leadApproved
   const stage: ReviewStage = reviewerRole === 'associate' ? 'associate_review' : 'lead_review'
 
   const handleApprove = async () => {
@@ -53,17 +51,13 @@ export function ControlReviewActions({
 
   return (
     <div className="px-6 py-4 border-t border-gray-200 bg-[#FAFAFA] shrink-0">
-      {withClient && (
-        <p className="p-2.5 mb-3 bg-blue-50 border border-blue-200 rounded-lg text-[11px] text-blue-700">
-          Ce contrôle est chez le client : lui seul peut se prononcer.
-        </p>
-      )}
       {waitingForLead && (
         <div className="flex items-center gap-2 p-2.5 mb-3 bg-gold-50 border border-gold-200 rounded-lg">
           <AlertTriangle size={15} className="text-gold-600" />
           <p className="text-[11px] text-gold-700">En attente de la validation du chef de mission avant votre approbation.</p>
         </div>
       )}
+      {waitingForAssociate && <p className="mb-3 text-[13px] text-gray-700">Ce contrôle attend la décision de l&rsquo;associé.</p>}
       <div className="flex gap-2 mb-3">
         <input
           value={comment}

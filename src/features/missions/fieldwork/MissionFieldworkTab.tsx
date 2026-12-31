@@ -1,5 +1,4 @@
 import { useMemo, useRef, useState, useCallback } from 'react'
-import { isWithClient } from '../review/reviewQueue'
 import { ArrowLeft, Keyboard, RotateCcw } from 'lucide-react'
 import { useAuth } from '../../../hooks/useAuth'
 import { useAuditorAssessments } from '../useAuditorAssessments'
@@ -183,12 +182,9 @@ export function MissionFieldworkTab({ mission, domains, members, assignments, on
 
   // Compute selected assessment + reviewer role BEFORE any early return so hooks below stay above the rule-of-hooks line
   const selectedAssessment = assessments.find((a) => a.control_id === state.selectedId)
-  const reviewerRole: 'lead' | 'associate' | 'none' = isLead ? 'lead' : isAssociate ? 'associate' : 'none'
+  // Une même personne peut tenir les deux rôles sur une ancienne mission : elle décide alors à chaque étape.
+  const reviewerRole: 'lead' | 'associate' | 'none' = isLead && !(isAssociate && selectedAssessment?.status === 'in_review') ? 'lead' : isAssociate ? 'associate' : 'none'
   const isReviewerForSelected = isLeadOrAssociate && !!selectedAssessment && selectedAssessment.auditor_id !== profile?.id
-  const selectedReviewAssessment = selectedAssessment ? allSubmitted.find((a) => a.id === selectedAssessment.id) : undefined
-  const leadHasApprovedSelected = selectedReviewAssessment?.validations?.some(
-    (v) => v.stage === 'lead_review' && v.decision === 'approved'
-  ) ?? false
 
   const [showShortcutsHelp, setShowShortcutsHelp] = useState(false)
 
@@ -330,8 +326,7 @@ export function MissionFieldworkTab({ mission, domains, members, assignments, on
             saveError={state.saveError}
             isReviewer={isReviewerForSelected}
             reviewerRole={reviewerRole}
-            leadApproved={leadHasApprovedSelected}
-            withClient={isWithClient(selectedAssessment.status, mission.status)}
+            leadApproved={selectedAssessment.status === 'in_review'}
             onModeChange={state.setMode}
             onGuidedStepChange={state.setGuidedStep}
             onToggleAutoAdvance={state.toggleAutoAdvance}

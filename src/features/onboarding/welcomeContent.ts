@@ -23,7 +23,7 @@ export interface StaffSituation {
 export interface ClientSituation {
   /** Organisation qui conduit chaque mission ouverte à cette personne. */
   providers: (string | null)[]
-  /** Se prononce sur les résultats ; chez un régulateur, ils se consultent. */
+  /** Peut envoyer des observations ; chez un régulateur, les résultats se consultent. */
   asksDecision: boolean
 }
 
@@ -80,7 +80,7 @@ export function clientWelcome({ providers, asksDecision }: ClientSituation): Wel
     steps: [
       { title: 'Vous envoyez vos documents', text: 'Et répondez au questionnaire, en plusieurs fois si besoin.' },
       { title: "L'équipe d'audit évalue", text: 'Vous êtes prévenu si une précision est nécessaire.' },
-      { title: asksDecision ? 'Vous validez les résultats' : 'Vous consultez les résultats', text: "Puis vous suivez le plan d'action jusqu'à sa clôture." },
+      { title: asksDecision ? 'Vous lisez les résultats et envoyez vos observations' : 'Vous consultez les résultats', text: "Puis vous suivez le plan d'action jusqu'à sa clôture." },
     ],
   }
 }
