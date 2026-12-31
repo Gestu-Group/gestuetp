@@ -2,8 +2,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { PDFViewer } from '@react-pdf/renderer'
 import { AuditReportDocument } from '../reports/audit-report-v2/AuditReportDocument'
 import { buildSampleReportData } from '../reports/audit-report-v2/sampleReportData'
-import { ScopingNoteDocument } from '../reports/scoping-note-v2/ScopingNoteDocument'
-import { buildSampleScopingData } from '../reports/scoping-note-v2/sampleScopingData'
+import { ScopingNoteDocument } from '../reports/scoping-note/ScopingNoteDocument'
+import { SAMPLE_SCOPING_NOTE } from '../reports/scoping-note/sampleScopingNote'
 import { InterviewCRDocument } from '../reports/interview-cr-v2/InterviewCRDocument'
 import { buildSampleInterviewData } from '../reports/interview-cr-v2/sampleInterviewData'
 import type { ReportTemplateSection } from '../../types/database.types'
@@ -21,7 +21,7 @@ interface Props {
 function buildDocument(documentType: string, sections: Props['sections'], texts: Record<string, string>): JSX.Element {
   const templateTexts = Object.keys(texts).length > 0 ? texts : null
   if (documentType === 'scoping_note') {
-    return <ScopingNoteDocument data={{ ...buildSampleScopingData(), templateSections: sections, templateTexts }} />
+    return <ScopingNoteDocument content={{ ...SAMPLE_SCOPING_NOTE, template: { sections, texts: templateTexts } }} agreement={null} />
   }
   if (documentType === 'interview_cr') {
     return <InterviewCRDocument data={{ ...buildSampleInterviewData(), templateSections: sections, templateTexts }} />

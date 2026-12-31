@@ -32,11 +32,15 @@ export const STEPS: Scenario[] = [
   { fn: 'submit-assessment', label: 'constats illisibles', persona: at({ status: 'fieldwork' }, { status: 'draft', conformity_level: 'na' }, { broken: ['assessment_findings'] }), call: approve, want: 'panne' },
   { fn: 'submit-assessments-bulk', label: 'constats illisibles', persona: at({ status: 'fieldwork' }, { status: 'draft' }, { broken: ['assessment_findings'] }), call: body({ assessment_ids: ['a'] }), want: 'panne' },
   { fn: 'submit-assessments-bulk', label: 'mission clôturée', persona: { ...at({ status: 'closure' }, { status: 'draft' }), tables: { missions: { status: 'closure' }, control_assessments: { status: 'draft' }, assessment_findings: null } }, call: body({ assessment_ids: ['m'] }), want: 'fait', text: 'clôturée' },
+  { fn: 'submit-assessment', label: 'soumettre ne termine pas le cadrage', persona: at({ status: 'scoping' }, { status: 'draft', conformity_level: 'c' }), call: approve, want: 'conflit' },
+  { fn: 'review-assessment', label: 'relire ne termine pas le cadrage', persona: at({ status: 'scoping' }, { status: 'submitted', auditor_id: 'x' }), call: approve, want: 'conflit' },
+  { fn: 'launch-questionnaire', label: 'mission clôturée', persona: at({ status: 'closure' }, null), call: body({ mission_id: 'm', template_id: 't', due_date: '2099-01-01' }), want: 'conflit' },
   // Affectation
   { fn: 'assign-controls', label: 'mission clôturée', persona: at({ status: 'closure', framework_id: 'f' }, { status: 'approved', control_id: 'k' }), call: assign, want: 'conflit' },
   { fn: 'assign-controls', label: 'contrôle déjà approuvé', persona: at({ status: 'fieldwork' }, { status: 'approved', control_id: 'k', auditor_id: 'x' }), call: assign, want: 'conflit' },
   { fn: 'assign-controls', label: 'nouveau contrôle une fois les résultats transmis', persona: at({ status: 'client_review' }, null), call: assign, want: 'conflit' },
   { fn: 'assign-controls', label: 'brouillon confié à un collègue', persona: at({ status: 'fieldwork' }, { status: 'draft', control_id: 'k', auditor_id: 'x' }), call: assign, want: 'fait', stores: '{"auditor_id":"v"}' },
+  { fn: 'assign-controls', label: 'affecter ne termine pas le cadrage', persona: at({ status: 'scoping' }, null), call: assign, want: 'fait', hides: '"status":"planning"' },
   { fn: 'assign-controls', label: 'évaluations illisibles', persona: at({ status: 'fieldwork' }, {}, { broken: ['control_assessments'] }), call: assign, want: 'panne' },
   // Envoi au client
   { fn: 'send-to-client-review', label: 'après la revue interne', persona: at({ status: 'internal_review' }, { status: 'approved' }), call: body({ mission_id: 'm' }), want: 'fait', stores: '"status":"client_review"' },

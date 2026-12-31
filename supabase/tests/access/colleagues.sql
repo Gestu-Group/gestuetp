@@ -174,6 +174,9 @@ begin
   insert into ids values ('mission_client', v_ver);
   insert into public.assessment_observations (assessment_id, observation_text, observation_by) values (pg_temp.id('client_approved'), 'Question', pg_temp.id('approbateur'));
   update public.control_assessments set conformity_level = 'c', evidence_notes = 'Note interne' where id = pg_temp.id('client_in_review');
+  insert into public.mission_scoping_notes (mission_id, version, content, shared_by, approval_requested) values (v_ver, 1, '{}', pg_temp.id('chef'), true) returning id into v_id;
+  insert into ids values ('note', v_id);
+  insert into public.mission_scope (mission_id, objectives) values (v_ver, 'Objectifs internes');
   insert into public.mission_closure_requests (mission_id, requested_by, requested_at) values (v_ver, pg_temp.id('chef'), now());
   insert into public.reports (mission_id, format, status, version, file_path) values (v_ver, 'pdf', 'ready', 1, 'test/rapport.pdf') returning id into v_id;
   insert into ids values ('rapport', v_id);
@@ -553,7 +556,7 @@ insert into essais (qui, quoi, attendu, sql) values
   ('approbateur', 'écrire directement une observation', 'refus', $q$insert into public.result_contests (assessment_id, mission_id, reason) values (pg_temp.id('client_approved'), pg_temp.id('mission_client'), 'x')$q$),
   ('approbateur', 'lire une demande de clôture', 'refus', $q$select 1 from public.mission_closure_requests$q$),
   ('approbateur', 'lire un rapport non remis', 'refus', $q$select 1 from public.reports where id = pg_temp.id('rapport')$q$),
-  ('approbateur', 'lire le fichier d''un rapport non remis', 'refus', $q$select 1 from storage.objects where bucket_id = 'mission-reports'$q$),
+  ('approbateur', 'lire le fichier d''un rapport non remis', 'refus', $q$select 1 from storage.objects where bucket_id = 'mission-reports' and name = 'test/rapport.pdf'$q$),
   ('chef', 'lire le rapport de sa mission', 'permis', $q$select 1 from public.reports where id = pg_temp.id('rapport')$q$),
   ('chef', 'lire le fichier du rapport de sa mission', 'permis', $q$select 1 from storage.objects where bucket_id = 'mission-reports'$q$),
   ('seul', 'lire le fichier du rapport d''un autre cabinet', 'refus', $q$select 1 from storage.objects where bucket_id = 'mission-reports' and name = 'test/rapport.pdf'$q$),
@@ -605,6 +608,22 @@ insert into essais (qui, quoi, attendu, sql) values
   ('auditeur', 'changer la date de fin', 'refus', $q$select 1 where public.set_mission_end_date(pg_temp.id('mission'), current_date + 90) = 'ok'$q$),
   ('seul', 'changer la date de fin d''un autre cabinet', 'refus', $q$select 1 where public.set_mission_end_date(pg_temp.id('mission'), current_date + 90) = 'ok'$q$),
   ('chef', 'fixer une date de fin hors limites', 'refus', $q$select 1 where public.set_mission_end_date(pg_temp.id('mission'), current_date + 9000) = 'ok'$q$),
+  -- Cadrage (00417)
+  ('chef', 'lire une note de cadrage', 'permis', $q$select 1 from public.mission_scoping_notes where id = pg_temp.id('note')$q$),
+  ('approbateur', 'lire la note de cadrage de sa mission', 'permis', $q$select 1 from public.mission_scoping_notes where id = pg_temp.id('note')$q$),
+  ('seul', 'lire la note de cadrage d''un autre cabinet', 'refus', $q$select 1 from public.mission_scoping_notes$q$),
+  ('approbateur', 'lire le brouillon du cadrage', 'refus', $q$select 1 from public.mission_scope$q$),
+  ('approbateur', 'lire les contrôles reliés à un risque', 'refus', $q$select 1 from public.mission_risk_controls$q$),
+  ('approbateur', 'donner son accord sur la note', 'permis', $q$select 1 where public.respond_scoping_note(pg_temp.id('note'), true, null) = 'ok'$q$),
+  ('chef', 'donner l''accord à la place du client', 'refus', $q$select 1 where public.respond_scoping_note(pg_temp.id('note'), true, null) = 'ok'$q$),
+  ('chef', 'modifier une note partagée', 'refus', $q$update public.mission_scoping_notes set content = '{}'$q$),
+  ('chef', 'partager une note sans passer par le serveur', 'refus', $q$insert into public.mission_scoping_notes (mission_id, version, content) values (pg_temp.id('mission_client'), 2, '{}')$q$),
+  ('chef', 'décrire la mission', 'permis', $q$select 1 where (public.save_mission_scope(pg_temp.id('mission'), (select updated_at from public.mission_scope where mission_id = pg_temp.id('mission')), '{"objectives": "x"}') ->> 'status') = 'ok'$q$),
+  ('auditeur', 'décrire la mission', 'refus', $q$select 1 where (public.save_mission_scope(pg_temp.id('mission'), (select updated_at from public.mission_scope where mission_id = pg_temp.id('mission')), '{"objectives": "x"}') ->> 'status') = 'ok'$q$),
+  ('seul', 'décrire la mission d''un autre cabinet', 'refus', $q$select 1 where (public.save_mission_scope(pg_temp.id('mission'), (select updated_at from public.mission_scope where mission_id = pg_temp.id('mission')), '{"objectives": "x"}') ->> 'status') = 'ok'$q$),
+  ('chef', 'écrire le cadrage sans passer par la fonction', 'refus', $q$update public.mission_scope set objectives = 'x'$q$),
+  ('auditeur', 'terminer le cadrage', 'refus', $q$select 1 where public.finish_scoping(pg_temp.id('mission')) <> 'forbidden'$q$),
+  ('approbateur', 'terminer le cadrage', 'refus', $q$select 1 where public.finish_scoping(pg_temp.id('mission_client')) <> 'forbidden'$q$),
   -- Serveur (Edge Functions)
   ('serveur', 'supprimer un risque revu', 'permis', $q$delete from public.risk_scenarios where id = pg_temp.id('risque_revu')$q$),
   ('serveur', 'changer le statut', 'permis', $q$update public.control_assessments set status = 'approved' where id = pg_temp.id('soumis')$q$),

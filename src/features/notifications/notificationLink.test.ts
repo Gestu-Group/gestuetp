@@ -17,6 +17,10 @@ describe('resolveNotificationLink', () => {
     expect(resolveNotificationLink({ type: 'client_review', link: '/client/missions/m?onglet=resultats&resultat=a', metadata: {} }, false)).toBe('/client/missions/m?onglet=resultats&resultat=a')
     expect(resolveNotificationLink({ type: 'car', link: '/client/missions/m', metadata: {} }, false)).toBe('/client/missions/m?onglet=plan-action')
   })
+  it('ouvre la note de cadrage, côté client comme côté équipe', () => {
+    expect(resolveNotificationLink({ type: 'invitation', link: '/client/missions/m/note', metadata: {} }, false)).toBe('/client/missions/m/note')
+    expect(resolveNotificationLink({ type: 'client_response', link: '/missions/m?tab=scoping&sub=note', metadata: {} }, true)).toBe('/controles/m?tab=scoping&sub=note')
+  })
   it('ouvre l’action corrective concernée côté équipe', () => {
     const car = { type: 'car' as const, link: '/missions/m', metadata: { mission_id: 'm', action_id: 'c' } }
     expect(resolveNotificationLink(car, false)).toBe('/missions/m?tab=action_plan&action=c')

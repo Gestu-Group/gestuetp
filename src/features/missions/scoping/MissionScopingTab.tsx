@@ -1,292 +1,114 @@
-import { useState, useCallback, useEffect, useMemo, lazy, Suspense } from 'react'
-import { useAuth } from '../../../hooks/useAuth'
-import { loadReportTemplate } from '../../reports/loadReportTemplate'
-import { invokeEdgeFunction } from '../../../lib/invokeEdgeFunction'
-import type { ScopingNoteData } from '../../reports/scoping-note/context'
-import type { ScopingTab } from '../missionTab'
+import { useMemo, useState } from 'react'
+import { SECONDARY_BUTTON } from '../../../components/ui/buttonStyles'
+import { ErrorAlert } from '../../../components/ui/ErrorAlert'
+import { LoadingSpinner } from '../../../components/ui/LoadingSpinner'
+import type { DomainWithControls } from '../../frameworks/useFrameworkDetail'
 import { isAwaited } from '../evidenceStatus'
-import { useScopingData } from './useScopingData'
-import { useSaveScoping } from './useSaveScoping'
-import { advanceMissionStatus } from '../advanceMissionStatus'
-import { useCabinetPermissions } from '../../../hooks/useCabinetPermissions'
-import { useReviewLabels } from '../../organization-settings/useReviewLabels'
+import { scopeDomains } from '../frame/missionCounts'
+import type { ScopingTab } from '../missionTab'
+import type { MissionDetail, MissionMemberRow } from '../useMissionDetail'
 import { useMissionEvidenceRequests } from '../useMissionEvidenceRequests'
 import { useMissionQuestionnaire } from '../useMissionQuestionnaire'
-import { ScopingScopeTab } from './ScopingScopeTab'
-import { ScopingQuestionnaireTab } from './ScopingQuestionnaireTab'
-import { ScopingDocumentsTab } from './ScopingDocumentsTab'
-import { ScopingRisksTab } from './ScopingRisksTab'
-import { ScopingActorsTab } from './ScopingActorsTab'
+import { ActorsPart, type InvitePrefill } from './actors/ActorsPart'
+import { ControlsPart } from './controls/ControlsPart'
+import { DocumentsPart } from './documents/DocumentsPart'
+import { FinishScoping } from './FinishScoping'
+import { MissionPart } from './mission/MissionPart'
+import { NotePart } from './note/NotePart'
+import type { NoteTexts } from './note/noteState'
+import { QuestionnairePart } from './questionnaire/QuestionnairePart'
+import { SCOPE_QUESTIONS } from './questionnaire/scopeQuestions'
+import { RisksPart } from './risks/RisksPart'
+import { useRiskProposals } from './risks/useRiskProposals'
+import { documentFacts, firstMissing, scopingChecklist } from './scopingChecklist'
+import { ScopingInvite } from './ScopingInvite'
+import { ScopingNav } from './ScopingNav'
 import { useMissionActors } from './useMissionActors'
-import { hasClientReviewPhase, isStepEnabled } from '../mission-constants'
-import { ScopingProgressSidebar, type ScopingNotice } from './ScopingProgressSidebar'
-import { scopingChecklist } from './scopingChecklist'
-import { scopeDomains } from '../frame/missionCounts'
-import { PortalInviteModal } from './PortalInviteModal'
-import { AssujettiInviteModal } from '../../regul/AssujettiInviteModal'
-import { useEdition } from '../../edition/EditionContext'
-import { missionHasClientPortal } from '../missionPortal'
-import { LoadingSpinner } from '../../../components/ui/LoadingSpinner'
-import { ErrorAlert } from '../../../components/ui/ErrorAlert'
-import type { MissionDetail, MissionMemberRow } from '../useMissionDetail'
-import type { DomainWithControls } from '../../frameworks/useFrameworkDetail'
-import type { CabinetClient } from '../../../types/database.types'
-
-const ScopingNoteV2Modal = lazy(() => import('../../reports/scoping-note-v2/ScopingNoteV2Modal'))
-type ScopingPreview = ScopingNoteData & { templateSections?: { key: string; visible: boolean; options?: Record<string, unknown> }[] | null; templateTexts?: Record<string, string> | null }
+import { useNoteAudience } from './useNoteAudience'
+import { useRemindClient } from './useRemindClient'
+import { useScopingActions } from './useScopingActions'
+import { useScopingData } from './useScopingData'
 
 interface MissionScopingTabProps {
   mission: MissionDetail
   members: MissionMemberRow[]
   domains: DomainWithControls[]
-  client: CabinetClient | null
   onRefetch: () => void
-  /** Sous-onglet du Cadrage à ouvrir à l'arrivée (deep-link depuis le cockpit). */
+  /** Partie à ouvrir à l'arrivée. */
   initialSubTab?: ScopingTab
+  onFinished: () => void
+  onEditDate?: () => void
 }
 
-
-export function MissionScopingTab({ mission, members, domains, client, onRefetch, initialSubTab }: MissionScopingTabProps) {
-  const { profile } = useAuth()
-  const { hasCapability } = useEdition()
-  // Portail côté partie auditée : masqué en édition Entreprise (!client_portal) ou
-  // mission réflexive (org qui s'audite elle-même) - RFC 0013 F5.
-  const showPortal = missionHasClientPortal(mission, hasCapability)
-  // Regul (supervision) : l'assujetti est une organisation directe (pas de fiche
-  // cabinet_clients) → flux d'invitation dédié (invite-assujetti) plutôt que le
-  // portail client Comply, qui échouait avec « Fiche client introuvable ».
-  const isSupervision = hasCapability('supervision')
-  const portalMissions = useMemo(
-    () => [{ id: mission.id, name: mission.name, hasClientReview: hasClientReviewPhase(mission) }],
-    [mission],
-  )
-  const { lead, associate } = useReviewLabels()
-  const { canAssignTeam } = useCabinetPermissions()
-  const canValidateScoping = canAssignTeam || (!!profile && (profile.id === mission.lead_auditor_id || profile.id === mission.associate_id))
-  const { exclusions, risks, loading, error, refetch: refetchScoping } = useScopingData(mission.id)
-  const { addExclusion, removeExclusion, addRisk, removeRisk, saving, error: saveError } = useSaveScoping(refetchScoping)
-  const { instance, answeredCount, totalCount, refetch: refetchQuestionnaire } = useMissionQuestionnaire(mission.id)
-  // Lecture unique : les compteurs du cadrage suivent chaque demande et chaque décision.
+/** Le cadrage : ses parties à gauche, avec leur état réel, et la partie ouverte à droite. */
+export function MissionScopingTab({ mission, members, domains, onRefetch, initialSubTab, onFinished, onEditDate }: MissionScopingTabProps): JSX.Element {
+  const audience = useNoteAudience(mission)
+  const showPortal = audience !== 'internal'
+  const data = useScopingData(mission.id)
+  const actions = useScopingActions(mission.id, data.refetch)
+  // Une seule lecture par sujet : la liste des parties et leur contenu ne se contredisent jamais.
+  const questionnaire = useMissionQuestionnaire(mission.id)
   const evidence = useMissionEvidenceRequests(mission.id)
+  const people = useMissionActors(mission.id)
+  const [chosen, setChosen] = useState<ScopingTab | undefined>(initialSubTab)
+  const [inviting, setInviting] = useState<{ person?: InvitePrefill } | null>(null)
+  const [invitations, setInvitations] = useState(0)
+  const [noteDraft, setNoteDraft] = useState<NoteTexts | null>(null)
+  const [kept, setKept] = useState<Set<string>>(new Set())
+  const proposals = useRiskProposals(mission.id)
+  const [askScope, setAskScope] = useState(false)
+
   const { requests } = evidence
-  // Source unique pour les acteurs : le badge d'onglet ET le contenu partagent cet
-  // état, sinon un ajout dans l'onglet ne rafraîchit pas le compteur (source unique).
-  const { actors, loading: actorsLoading, error: actorsError, saving: actorsSaving, add: addActor, update: updateActor, remove: removeActor } = useMissionActors(mission.id)
-  const [activeTab, setActiveTab] = useState<ScopingTab>(initialSubTab ?? 'scope')
-  // Sous-étapes du Cadrage désélectionnables via le template du cabinet (RFC 0009).
-  // isStepEnabled('scoping.risks') intègre déjà l'implicite moteur controle.
-  const showRisks = isStepEnabled(mission, 'scoping.risks')
-  const showQuestionnaire = isStepEnabled(mission, 'scoping.questionnaire')
-  const showDocuments = isStepEnabled(mission, 'scoping.documents')
-  const showActors = isStepEnabled(mission, 'scoping.actors')
-  // Garde-fou : si l'onglet actif a été désélectionné, retomber sur Périmètre
-  // (toujours obligatoire) plutôt que d'afficher un panneau vide.
-  useEffect(() => {
-    const enabled: Record<ScopingTab, boolean> = {
-      scope: true, questionnaire: showQuestionnaire, documents: showDocuments, risks: showRisks, actors: showActors,
-    }
-    if (!enabled[activeTab]) setActiveTab('scope')
-  }, [activeTab, showQuestionnaire, showDocuments, showRisks, showActors])
-  const [actionLoading, setActionLoading] = useState(false)
-  const [notice, setNotice] = useState<ScopingNotice | null>(null)
-  const [showPortalModal, setShowPortalModal] = useState(false)
-  // Pré-remplissage de l'invitation quand elle part d'un Acteur du cadrage.
-  const [portalPrefill, setPortalPrefill] = useState<{ name: string; email: string; jobTitle?: string } | null>(null)
-  const closePortalModal = useCallback(() => { setShowPortalModal(false); setPortalPrefill(null) }, [])
+  const documents = documentFacts(requests)
+  const remind = useRemindClient(mission.id, questionnaire.totalCount - questionnaire.answeredCount, requests.filter((r) => isAwaited(r.status)).length)
+  const excluded = useMemo(() => new Set(data.exclusions.map((e) => e.control_id)), [data.exclusions])
+  const included = scopeDomains(domains, excluded).reduce((n, d) => n + d.controls.length, 0)
+  const items = scopingChecklist(mission, {
+    objectives: Boolean(data.scope?.objectives), notes: data.notes, controls: included, excluded: excluded.size, actors: people.actors.length, risks: data.risks.length,
+    questionnaire: { sent: questionnaire.instance !== null, answered: questionnaire.answeredCount, total: questionnaire.totalCount },
+    documents, unread: [...(questionnaire.error ? ['questionnaire' as const] : []), ...(evidence.error ? ['documents' as const] : []), ...(people.error ? ['actors' as const] : [])],
+  }, audience)
 
-  const questProgress = totalCount > 0 ? Math.round((answeredCount / totalCount) * 100) : 0
+  const firstRead = data.loading || (people.loading && people.actors.length === 0) || (questionnaire.loading && !questionnaire.instance) || (evidence.loading && requests.length === 0)
+  const [ready, setReady] = useState(false)
+  if (!ready && !firstRead) {
+    setReady(true)
+    if (!chosen) setChosen(firstMissing(items)?.key ?? 'mission')
+  }
+  if (!ready) return <LoadingSpinner />
+  if (!data.loaded) return <div className="space-y-3"><ErrorAlert message={data.error ?? 'Le cadrage ne se charge pas.'} /><button type="button" className={`${SECONDARY_BUTTON} min-h-11`} onClick={data.refetch}>Réessayer</button></div>
+  const closed = mission.status === 'closure'
 
-  // Le statut de chaque demande est tenu par la base à chaque dépôt.
-  const docsExpected = requests.length
-  const docsReceived = requests.filter((r) => r.status === 'uploaded' || r.status === 'accepted').length
-
-  const outOfScope = useMemo(() => new Set(exclusions.map((e) => e.control_id)), [exclusions])
-  const retained = scopeDomains(domains, outOfScope).reduce((n, d) => n + d.controls.length, 0)
-  const checklist = scopingChecklist(mission, {
-    controls: retained, excluded: outOfScope.size, actors: actors.length, risks: risks.length,
-    questionnaire: { sent: instance !== null, answered: answeredCount, total: totalCount },
-    documents: { received: docsReceived, requested: docsExpected },
-  }, showPortal)
-
-  const handleAddExclusion = useCallback((controlId: string, reason: string) => {
-    addExclusion({ mission_id: mission.id, control_id: controlId, reason })
-  }, [mission.id, addExclusion])
-
-  const handleAddRisk = useCallback(async (data: { mission_id: string; title: string; risk_level: 'critical' | 'high' | 'medium' | 'low'; description: string; source: string; created_by: string }) => {
-    return addRisk(data)
-  }, [addRisk])
-
-  // === ACTION 1: Relancer le client ===
-  const handleRemindClient = useCallback(async () => {
-    setActionLoading(true)
-    setNotice(null)
-    // Insert via Edge Function (service_role) : l'insert REST direct \u00e9tait bloqu\u00e9 par la
-    // RLS (pas de policy INSERT pour authenticated). RFC n\u00b017 Lot 3.
-    const pendingDocs = requests.filter((r) => isAwaited(r.status)).length
-    const questPending = totalCount - answeredCount
-    const res = await invokeEdgeFunction<{ count: number }>('remind-client', { mission_id: mission.id, questPending, pendingDocs })
-    if (!res.ok) {
-      setNotice({ ok: false, text: res.error ?? 'La relance n’est pas partie. Réessayez dans un instant.' })
-    } else if ((res.data?.count ?? 0) === 0) {
-      setNotice({ ok: false, text: 'Personne à relancer : aucun accès actif du côté de l’organisation auditée.' })
-    } else {
-      const c = res.data?.count ?? 0
-      setNotice({ ok: true, text: `Relance envoyée à ${c} personne${c > 1 ? 's' : ''}.` })
-    }
-    setActionLoading(false)
-  }, [mission, requests, totalCount, answeredCount])
-
-  // === ACTION 2: Generer la note de cadrage (PDF) ===
-  // Moteur de rapport react-pdf (RFC 0021 Lot 4) : jsPDF retire. On ouvre l'apercu
-  // in-app de la note de cadrage.
-  const [notePreview, setNotePreview] = useState<ScopingPreview | null>(null)
-
-  const handleGenerateNote = useCallback(async () => {
-    setNotice(null)
-    try {
-      const base = { mission, members, domains, exclusions, risks, client, questionnaireProgress: questProgress, documentsReceived: docsReceived, documentsExpected: docsExpected, reviewLabels: { lead, associate } }
-      const tpl = await loadReportTemplate(mission.cabinet_id, mission.client_id ?? null, 'scoping_note')
-      setNotePreview({ ...base, templateSections: tpl?.sections ?? null, templateTexts: tpl?.texts ?? null })
-    } catch (err) {
-      console.error('handleGenerateNote:', err)
-      setNotice({ ok: false, text: 'La note de cadrage ne s’ouvre pas. Réessayez dans un instant.' })
-    }
-  }, [mission, members, domains, exclusions, risks, client, questProgress, docsReceived, docsExpected, lead, associate])
-
-  // === ACTION 3: Valider le cadrage ===
-  const handleValidateScoping = useCallback(async () => {
-    setActionLoading(true)
-    setNotice(null)
-
-    if (!(await advanceMissionStatus(mission.id, 'scoping', 'planning'))) {
-      setNotice({ ok: false, text: 'Validation impossible : la mission n’est pas en cadrage, ou vous n’avez pas ce droit.' })
-    } else {
-      setNotice({ ok: true, text: 'Cadrage validé. La planification peut commencer.' })
-      onRefetch()
-    }
-    setActionLoading(false)
-  }, [mission.id, onRefetch])
-
-  if (loading) return <LoadingSpinner />
-  if (error) return <ErrorAlert message={error} />
+  // Une partie retirée du modèle de mission ne s'ouvre pas, même par un ancien lien.
+  const active = items.find((i) => i.key === chosen)?.key ?? 'mission'
+  const canAsk = showPortal && !questionnaire.instance && items.some((i) => i.key === 'questionnaire')
+  const open = (tab: ScopingTab): void => { setChosen(tab); data.refetch() }
+  const scoping = mission.status === 'initialization' || mission.status === 'scoping'
 
   return (
-    <div className="flex min-h-[660px] flex-col overflow-hidden rounded-xl border border-gray-200 bg-white xl:flex-row">
-      {/* LEFT PANEL */}
-      <div className="flex min-w-0 flex-1 flex-col overflow-hidden border-gray-200 xl:border-r">
-        {/* Tabs */}
-        <div className="flex overflow-x-auto border-b border-gray-200 bg-[#FAFAFA]">
-          <TabBtn label="P&eacute;rim&egrave;tre" count={domains.length} active={activeTab === 'scope'} onClick={() => setActiveTab('scope')} />
-          {showQuestionnaire && (
-            <TabBtn label="Questionnaire" count={`${answeredCount}/${totalCount}`} active={activeTab === 'questionnaire'} onClick={() => setActiveTab('questionnaire')} />
-          )}
-          {showDocuments && (
-            <TabBtn label="Documents" count={docsExpected > 0 ? `${docsReceived}/${docsExpected}` : undefined} active={activeTab === 'documents'} onClick={() => setActiveTab('documents')} />
-          )}
-          {showRisks && (
-            <TabBtn label="Risques" count={risks.length} active={activeTab === 'risks'} onClick={() => setActiveTab('risks')} />
-          )}
-          {showActors && (
-            <TabBtn label="Acteurs" count={actors.length} active={activeTab === 'actors'} onClick={() => setActiveTab('actors')} />
-          )}
-        </div>
-
-        {saveError && <div className="mx-4 mt-3"><ErrorAlert message={saveError} /></div>}
-
-        {/* Tab content */}
-        {activeTab === 'scope' && (
-          <ScopingScopeTab mission={mission} domains={domains} exclusions={exclusions} client={client} onAddExclusion={handleAddExclusion} onRemoveExclusion={removeExclusion} saving={saving} showPortal={showPortal} />
-        )}
-        {showQuestionnaire && activeTab === 'questionnaire' && <ScopingQuestionnaireTab mission={mission} onRefetch={() => { onRefetch(); refetchQuestionnaire() }} showPortal={showPortal} />}
-        {showDocuments && activeTab === 'documents' && (
-          <div className="flex-1 overflow-y-auto p-4">
-            <ScopingDocumentsTab evidence={evidence} missionId={mission.id} domains={domains} exclusions={exclusions} showPortal={showPortal} />
-          </div>
-        )}
-        {showRisks && activeTab === 'risks' && (
-          <ScopingRisksTab missionId={mission.id} risks={risks} userId={profile?.id ?? ''} onAddRisk={handleAddRisk} onRemoveRisk={removeRisk} onPromoted={refetchScoping} saving={saving} error={saveError} />
-        )}
-        {showActors && activeTab === 'actors' && (
-          <ScopingActorsTab
-            missionId={mission.id}
-            clientOrgId={mission.client_id}
-            showPortal={showPortal}
-            onInviteActor={(p) => { setPortalPrefill(p ?? null); setShowPortalModal(true) }}
-            actors={actors}
-            loading={actorsLoading}
-            error={actorsError}
-            saving={actorsSaving}
-            add={addActor}
-            update={updateActor}
-            remove={removeActor}
-          />
-        )}
+    <div className="grid items-start gap-4 lg:grid-cols-[17rem_minmax(0,1fr)] lg:gap-6">
+      <div className="space-y-3 lg:sticky lg:top-[calc(var(--mission-frame,140px)-0.5rem)]">
+        <ScopingNav items={items} active={active} onOpen={open} />
+        {scoping ? <FinishScoping missionId={mission.id} items={items} onFinished={onFinished} /> : <p className="text-[13px] text-gray-700">Cadrage terminé.</p>}
       </div>
-
-      {/* RIGHT SIDEBAR */}
-      <div className="shrink-0 border-t border-gray-200 xl:w-[360px] xl:border-t-0">
-        <ScopingProgressSidebar
-          client={client}
-          items={checklist}
-          onRemindClient={handleRemindClient}
-          onGenerateNote={handleGenerateNote}
-          onValidateScoping={handleValidateScoping}
-          canValidateScoping={canValidateScoping}
-          onInvitePortal={() => { setPortalPrefill(null); setShowPortalModal(true) }}
-          onNavigate={(tab) => setActiveTab(tab)}
-          actionLoading={actionLoading}
-          notice={notice}
-          showPortal={showPortal}
-        />
+      <div className="min-w-0 space-y-4">
+        {data.error && <ErrorAlert message="Cet écran n’est pas à jour : la connexion a été interrompue. Votre saisie reste affichée." />}
+        {/* Reste en place une fois ouverte : revenir vite sur cette partie ne perd ni la saisie ni son enregistrement en cours. */}
+        <div hidden={active !== 'mission'}><MissionPart visible={active === 'mission'} mission={mission} scope={data.scope} onSaved={data.refetch} onContinue={() => open('scope')} onAskClient={canAsk ? () => { setAskScope(true); open('questionnaire') } : undefined} /></div>
+        {active === 'scope' && <ControlsPart missionId={mission.id} domains={domains} exclusions={data.exclusions} actions={actions} canEdit={scoping || mission.status === 'planning' || mission.status === 'fieldwork'} showPortal={showPortal} kept={kept} onKeep={(id) => setKept((k) => new Set(k).add(id))} />}
+        {active === 'actors' && <ActorsPart missionId={mission.id} clientOrgId={mission.client_id} showPortal={showPortal} api={people} onInvite={(person) => setInviting({ person })} invitedToken={invitations} />}
+        {active === 'questionnaire' && <QuestionnairePart mission={mission} api={questionnaire} showPortal={showPortal} initialQuestions={askScope ? SCOPE_QUESTIONS : []} onLaunched={() => { onRefetch(); questionnaire.refetch() }} onRemind={remind} />}
+        {active === 'documents' && <DocumentsPart missionId={mission.id} evidence={evidence} domains={domains} excluded={excluded} received={documents.received} showPortal={showPortal} onRemind={remind} />}
+        {active === 'risks' && <RisksPart api={proposals} canEdit={!closed} domains={domains} excluded={excluded} risks={data.risks} actions={actions} hasAnswers={questionnaire.answeredCount > 0} onPromoted={data.refetch} />}
+        {active === 'note' && <NotePart mission={mission} audience={audience} scope={data.scope} notes={data.notes} controls={included} excluded={excluded.size} people={{ team: members.length, contacts: people.actors.length }} onGo={open} onEditDate={onEditDate} onInvite={() => setInviting({})} accessToken={invitations} draft={noteDraft} onDraft={setNoteDraft} onShared={data.refetch} />}
       </div>
-
-      {/* Portal invite modal : la modale r\u00e9sout elle-m\u00eame la fiche depuis la mission
-          (plus de d\u00e9pendance \u00e0 `client`, qui pouvait \u00eatre null \u2192 bouton muet). */}
-      {showPortal && showPortalModal && (
-        isSupervision ? (
-          <AssujettiInviteModal
-            entityOrgId={mission.client_id}
-            entityName={mission.client?.name ?? ''}
-            missions={portalMissions}
-            prefill={portalPrefill ?? undefined}
-            onClose={closePortalModal}
-            onSuccess={() => setNotice({ ok: true, text: 'Invitation envoyée.' })}
-          />
-        ) : (
-          <PortalInviteModal
-            missionId={mission.id}
-            cabinetId={mission.cabinet_id}
-            clientOrgId={mission.client_id}
-            prefill={portalPrefill ?? undefined}
-            onContactCreated={async ({ name, email, jobTitle }) => {
-              const exists = actors.some((a) => a.email && a.email.toLowerCase() === email.toLowerCase())
-              if (!exists) {
-                await addActor({ name, email, job_title: jobTitle ?? null, department: null, phone: null, is_primary: false })
-              }
-            }}
-            onClose={closePortalModal}
-            onSuccess={() => setNotice({ ok: true, text: 'Invitation envoyée.' })}
-          />
-        )
-      )}
-
-      {notePreview && (
-        <Suspense fallback={null}>
-          <ScopingNoteV2Modal data={notePreview} onClose={() => setNotePreview(null)} />
-        </Suspense>
+      {showPortal && inviting && (
+        <ScopingInvite mission={mission} prefill={inviting.person} onClose={() => { setInviting(null); setInvitations((n) => n + 1) }} onInvited={() => setInvitations((n) => n + 1)}
+          onContactCreated={({ name, email, jobTitle }) => {
+            if (people.actors.some((a) => a.email?.toLowerCase() === email.toLowerCase())) return
+            void people.add({ name, email, job_title: jobTitle ?? null, department: null, phone: null, is_primary: false })
+          }} />
       )}
     </div>
-  )
-}
-
-function TabBtn({ label, count, active, onClick }: { label: string; count?: number | string; active: boolean; onClick: () => void }) {
-  return (
-    <button onClick={onClick} className={`px-5 py-3 text-xs font-medium relative whitespace-nowrap ${active ? 'text-forest-700 font-semibold' : 'text-gray-500 hover:text-forest-700'}`}>
-      {label}
-      {count !== undefined && (
-        <span className={`ml-1 text-[10px] font-semibold px-1.5 rounded-full ${active ? 'bg-forest-100 text-forest-700' : 'bg-gray-100 text-gray-500'}`}>{count}</span>
-      )}
-      {active && <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-forest-700" />}
-    </button>
   )
 }

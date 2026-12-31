@@ -130,11 +130,11 @@ export function OrgChartImportModal({ missionId, onAdd, onClose }: OrgChartImpor
           <Sparkles size={16} className="text-forest-700" />
           <div className="flex-1">
             <p className="text-[14px] font-bold text-forest-900">Importer l&rsquo;organigramme</p>
-            <p className="text-[11px] text-forest-700 mt-0.5">
+            <p className="text-xs text-forest-700 mt-0.5">
               L&rsquo;IA extrait automatiquement les acteurs SI (RSSI, DSI, DPO&hellip;) du document.
             </p>
           </div>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-600 p-1" aria-label="Fermer">
+          <button onClick={onClose} className="text-gray-600 hover:text-gray-600 p-1" aria-label="Fermer">
             <X size={16} />
           </button>
         </div>
@@ -145,21 +145,21 @@ export function OrgChartImportModal({ missionId, onAdd, onClose }: OrgChartImpor
           {/* Upload zone */}
           {suggestions.length === 0 && (
             <div className="mb-4">
-              <label className="text-[11px] font-bold text-gray-700 uppercase tracking-wide block mb-1.5">
+              <label className="text-xs font-bold text-gray-700 uppercase tracking-wide block mb-1.5">
                 Document organigramme (PDF ou image, max 10 Mo)
               </label>
               <label className="flex items-center gap-3 px-4 py-6 border-2 border-dashed border-gray-200 rounded-lg cursor-pointer hover:border-forest-300 hover:bg-forest-50/30 transition-colors">
-                <Upload size={20} className="text-gray-400" />
+                <Upload size={20} className="text-gray-600" />
                 <div className="flex-1 min-w-0">
                   {file ? (
                     <>
                       <p className="text-[13px] font-semibold text-gray-900 truncate">{file.name}</p>
-                      <p className="text-[11px] text-gray-400">{(file.size / 1024).toFixed(0)} Ko · {file.type || 'type inconnu'}</p>
+                      <p className="text-xs text-gray-600">{(file.size / 1024).toFixed(0)} Ko · {file.type || 'type inconnu'}</p>
                     </>
                   ) : (
                     <>
                       <p className="text-[13px] font-semibold text-gray-700">Sélectionnez un fichier</p>
-                      <p className="text-[11px] text-gray-400">Glissez-déposez ou cliquez pour parcourir</p>
+                      <p className="text-xs text-gray-600">Glissez-déposez ou cliquez pour parcourir</p>
                     </>
                   )}
                 </div>
@@ -174,7 +174,7 @@ export function OrgChartImportModal({ missionId, onAdd, onClose }: OrgChartImpor
                 <button
                   onClick={() => void handleExtract()}
                   disabled={!file || extracting}
-                  className="bg-forest-700 text-white px-4 py-2 rounded-lg text-[12px] font-semibold hover:bg-forest-900 disabled:opacity-50 inline-flex items-center gap-1.5"
+                  className="bg-forest-700 text-white px-4 py-2 rounded-lg text-[13px] font-semibold hover:bg-forest-900 disabled:opacity-50 inline-flex items-center gap-1.5"
                 >
                   {extracting ? <><Loader2 size={12} className="animate-spin" /> Extraction...</> : <><Sparkles size={12} /> Extraire les acteurs</>}
                 </button>
@@ -186,12 +186,12 @@ export function OrgChartImportModal({ missionId, onAdd, onClose }: OrgChartImpor
           {suggestions.length > 0 && (
             <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <p className="text-[11px] font-bold uppercase tracking-wide text-gray-700">
+                <p className="text-xs font-bold uppercase tracking-wide text-gray-700">
                   {suggestions.length} acteur{suggestions.length > 1 ? 's' : ''} détecté{suggestions.length > 1 ? 's' : ''} · {picked.size} sélectionné{picked.size > 1 ? 's' : ''}
                 </p>
                 <button
                   onClick={() => { setSuggestions([]); setFile(null); setEdits({}); setPicked(new Set()) }}
-                  className="text-[11px] text-gray-500 hover:text-gray-700 inline-flex items-center gap-1"
+                  className="text-xs text-gray-500 hover:text-gray-700 inline-flex items-center gap-1"
                 >
                   <FileImage size={11} /> Recommencer avec un autre fichier
                 </button>
@@ -220,7 +220,7 @@ export function OrgChartImportModal({ missionId, onAdd, onClose }: OrgChartImpor
                           onChange={(e) => updateField(idx, 'name', e.target.value)}
                           disabled={!isPicked}
                           placeholder="Nom"
-                          className="col-span-2 px-2 py-1 border border-gray-200 rounded text-[12px] outline-none focus:border-forest-500 disabled:opacity-50 disabled:bg-gray-50"
+                          className="col-span-2 px-2 py-1 border border-gray-200 rounded text-[13px] outline-none focus:border-forest-500 disabled:opacity-50 disabled:bg-gray-50"
                         />
                         <input
                           type="text"
@@ -228,7 +228,7 @@ export function OrgChartImportModal({ missionId, onAdd, onClose }: OrgChartImpor
                           onChange={(e) => updateField(idx, 'job_title', e.target.value)}
                           disabled={!isPicked}
                           placeholder="Fonction"
-                          className="px-2 py-1 border border-gray-200 rounded text-[11px] outline-none focus:border-forest-500 disabled:opacity-50 disabled:bg-gray-50"
+                          className="px-2 py-1 border border-gray-200 rounded text-xs outline-none focus:border-forest-500 disabled:opacity-50 disabled:bg-gray-50"
                         />
                         <input
                           type="text"
@@ -236,7 +236,7 @@ export function OrgChartImportModal({ missionId, onAdd, onClose }: OrgChartImpor
                           onChange={(e) => updateField(idx, 'department', e.target.value)}
                           disabled={!isPicked}
                           placeholder="Direction"
-                          className="px-2 py-1 border border-gray-200 rounded text-[11px] outline-none focus:border-forest-500 disabled:opacity-50 disabled:bg-gray-50"
+                          className="px-2 py-1 border border-gray-200 rounded text-xs outline-none focus:border-forest-500 disabled:opacity-50 disabled:bg-gray-50"
                         />
                         <input
                           type="email"
@@ -244,7 +244,7 @@ export function OrgChartImportModal({ missionId, onAdd, onClose }: OrgChartImpor
                           onChange={(e) => updateField(idx, 'email', e.target.value)}
                           disabled={!isPicked}
                           placeholder="Email"
-                          className="px-2 py-1 border border-gray-200 rounded text-[11px] outline-none focus:border-forest-500 disabled:opacity-50 disabled:bg-gray-50"
+                          className="px-2 py-1 border border-gray-200 rounded text-xs outline-none focus:border-forest-500 disabled:opacity-50 disabled:bg-gray-50"
                         />
                         <input
                           type="tel"
@@ -252,7 +252,7 @@ export function OrgChartImportModal({ missionId, onAdd, onClose }: OrgChartImpor
                           onChange={(e) => updateField(idx, 'phone', e.target.value)}
                           disabled={!isPicked}
                           placeholder="Téléphone"
-                          className="px-2 py-1 border border-gray-200 rounded text-[11px] outline-none focus:border-forest-500 disabled:opacity-50 disabled:bg-gray-50"
+                          className="px-2 py-1 border border-gray-200 rounded text-xs outline-none focus:border-forest-500 disabled:opacity-50 disabled:bg-gray-50"
                         />
                       </div>
                     </div>
@@ -263,7 +263,7 @@ export function OrgChartImportModal({ missionId, onAdd, onClose }: OrgChartImpor
           )}
 
           {!extracting && suggestions.length === 0 && !file && (
-            <div className="mt-3 flex items-start gap-2 p-3 bg-gold-50 border border-gold-200 rounded-lg text-[11px] text-gold-700">
+            <div className="mt-3 flex items-start gap-2 p-3 bg-gold-50 border border-gold-200 rounded-lg text-xs text-gold-600">
               <AlertCircle size={13} className="mt-0.5 shrink-0" />
               <p>
                 <strong>Astuce :</strong> un PDF haute qualité ou une image nette donne de meilleurs résultats. L&rsquo;IA cible RSSI, DSI, DPO, AQSSI, responsables infra/réseau, RH SSI et continuité.
@@ -273,14 +273,14 @@ export function OrgChartImportModal({ missionId, onAdd, onClose }: OrgChartImpor
         </div>
 
         <div className="px-5 py-3 border-t border-gray-200 bg-[#FAFAFA] flex items-center gap-2">
-          <button onClick={onClose} className="text-[12px] text-gray-500 hover:text-gray-700 px-3 py-2">
+          <button onClick={onClose} className="text-[13px] text-gray-500 hover:text-gray-700 px-3 py-2">
             Annuler
           </button>
           {suggestions.length > 0 && (
             <button
               onClick={() => void handleAdd()}
               disabled={picked.size === 0 || adding}
-              className="ml-auto bg-gold-500 text-forest-900 px-4 py-2 rounded-lg text-[12px] font-semibold hover:bg-gold-600 disabled:opacity-50 inline-flex items-center gap-1.5"
+              className="ml-auto bg-gold-500 text-forest-900 px-4 py-2 rounded-lg text-[13px] font-semibold hover:bg-gold-600 disabled:opacity-50 inline-flex items-center gap-1.5"
             >
               {adding ? <><Loader2 size={12} className="animate-spin" /> Ajout...</> : <><Check size={12} /> Ajouter {picked.size} acteur{picked.size > 1 ? 's' : ''}</>}
             </button>

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RequestedDocument } from '../missions/exchanges/requestedDocuments'
-import { directivesTask, evaluationsTask, laterTask, missionTasks, readingTask, sortTasks, taskSummary, type TaskAction, type DirectiveRow, type TaskMission } from './clientTasks'
+import { directivesTask, evaluationsTask, laterTask, missionTasks, noteTask, readingTask, sortTasks, taskSummary, type TaskAction, type DirectiveRow, type TaskMission } from './clientTasks'
 import { missionSteps } from './missionSteps'
 
 const mission = (o: Partial<TaskMission> = {}): TaskMission => ({
@@ -20,6 +20,15 @@ describe('actions du client', () => {
     const viewer = mission({ permission: 'viewer', status: 'client_review' })
     expect(missionTasks(viewer, { documents: [doc(null)], actions: [action()] })).toEqual([])
     expect(laterTask(viewer, [action({ status: 'in_progress', deadline: '2027-03-01' })])).toBeNull()
+  })
+  it('propose la note de cadrage une seule fois, sans rien exiger', () => {
+    const note = { version: 1, approval_requested: true, read_at: '2027-01-02', response: null }
+    expect(noteTask(mission({ status: 'scoping' }), note)?.to).toBe('/client/missions/m1/note')
+    expect(noteTask(mission({ status: 'scoping' }), { ...note, response: 'agreed' })).toBeNull()
+    expect(noteTask(mission({ permission: 'viewer' }), note)).toBeNull()
+    expect(noteTask(mission({ permission: 'viewer' }), { ...note, read_at: null })?.detail).toBe('Ce qui est prévu pour cette mission')
+    expect(noteTask(mission({ status: 'closure' }), { ...note, read_at: null })).toBeNull()
+    expect(noteTask(mission(), null)).toBeNull()
   })
   it('propose de lire les résultats sans rien exiger', () => {
     const observing = mission({ status: 'client_review', observations_due_date: '2027-01-20' })

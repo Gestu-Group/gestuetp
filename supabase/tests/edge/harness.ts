@@ -115,6 +115,7 @@ function answer(p: Persona, url: URL, body: string): unknown[] | Record<string, 
   if (/\/rpc\/(decide_observation|respond_to_action|decide_action|submit_action_proof)$/.test(path)) return p.changed !== true
   if (path.includes('/rpc/add_client_observation')) return p.changed ? 'waiting' : 'ok'
   if (path.includes('/rpc/close_mission')) return p.changed ? 'changed' : 'ok'
+  if (path.includes('/rpc/share_scoping_note')) return p.changed ? { status: 'incomplete' } : { status: 'ok', id: 'n', version: 2, approval: true }
   if (path.includes('/rpc/mission_closure_blocker')) return p.blocker ?? null
   if (path.includes('/rpc/entitlement_allows')) return true
   if (path.includes('/rpc/ai_usage_gate')) return p.aiGate ?? 'ok'
@@ -189,7 +190,7 @@ function fakeSupabase(p: Persona, writes: string[], stored: string[], sent: stri
       writes.push(`${req.method} ${path.split('/').pop()}`)
       stored.push(body)
     }
-    if (/\/rpc\/(decide_observation|respond_to_action|decide_action|submit_action_proof|add_client_observation|close_mission)$/.test(path)) stored.push(body)
+    if (/\/rpc\/(decide_observation|respond_to_action|decide_action|submit_action_proof|add_client_observation|close_mission|share_scoping_note)$/.test(path)) stored.push(body)
     if (path.startsWith('/auth/v1/admin/')) writes.push(`${req.method} ${path}`)
     if (p.broken?.includes(path.split('/').pop() ?? '')) return Response.json({ message: 'panne' }, { status: 500 })
     if (req.method === 'POST' && p.duplicates?.includes(path.split('/').pop() ?? '')) return Response.json({ code: '23505', message: 'doublon' }, { status: 409 })

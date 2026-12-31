@@ -48,6 +48,16 @@ const save = (more: Record<string, unknown> = {}): Call => end('save_report', { 
 const team = (action: string, more: Record<string, unknown>): Call => ({ body: { mission_id: 'm', action, ...more } })
 const chief = (member: string): Partial<Persona> => ({ team: true, perms: ['*'], tables: { missions: { lead_auditor_id: 'u', associate_id: 'z' }, mission_members: { user_id: member } } })
 
+// La note de cadrage
+const scoping = { status: 'scoping' }
+const share: Call = { body: { mission_id: 'm', scoping_note: { action: 'share', commitments: 'Fournir les documents', limits: 'Pas de certificat', requested_from: 'v' } } }
+const recall: Call = { body: { mission_id: 'm', scoping_note: { action: 'remind' } } }
+const noted = (note: Record<string, unknown> | null): Partial<Persona> => {
+  const p = lead(scoping, {})
+  return { ...p, tables: { ...p.tables, mission_scoping_notes: note } }
+}
+const awaited = { version: 2, approval_requested: true, requested_from: 'v', response: null }
+
 export const CLIENT_REVIEW: Scenario[] = [
   { fn: 'manage-team', label: 'associé ajouté comme un membre', persona: chief('a'), call: team('add', { user_id: 'v', role: 'associate' }), want: 'invalide' },
   { fn: 'manage-team', label: 'associé retiré par le chef de mission', persona: chief('z'), call: team('remove', { member_id: 'x' }), want: 'refusé' },
@@ -90,6 +100,12 @@ export const CLIENT_REVIEW: Scenario[] = [
   { fn: 'review-assessment', label: 'pendant les travaux, le client ne reçoit rien', persona: lead({ status: 'fieldwork', associate_id: null }, { status: 'submitted', auditor_id: 'x' }), call: approve, want: 'fait', stays: ['example.test'] },
   { fn: 'remind-client', label: 'rappel sur les résultats', persona: lead(step, {}), call: { body: { mission_id: 'm', observations: true } }, want: 'fait', leaves: ['awa@example.test', 'Rappel'] },
   { fn: 'remind-client', label: 'rappel après la clôture', persona: lead({ status: 'closure' }, {}), call: { body: { mission_id: 'm', observations: true } }, want: 'conflit' },
+  { fn: 'remind-client', label: 'note partagée, client prévenu', persona: lead(scoping, {}), call: share, want: 'fait', text: '"version":2', stores: '"p_requested_from":"v"', leaves: ['awa@example.test', 'Note de cadrage', '/note'], stays: ['Pas de certificat'] },
+  { fn: 'remind-client', label: 'note sans objectifs', persona: lead(scoping, {}, contact, { changed: true }), call: share, want: 'invalide', stays: ['example.test'] },
+  { fn: 'remind-client', label: 'note partagée par un simple membre', persona: { ...lead(scoping, {}), tables: { missions: { status: 'scoping', lead_auditor_id: 'chef', associate_id: 'z' } } }, call: share, want: 'refusé' },
+  { fn: 'remind-client', label: 'note d’une mission sur sa propre organisation', persona: lead({ ...scoping, client_id: 'org' }, {}), call: share, want: 'fait', stays: ['example.test'] },
+  { fn: 'remind-client', label: 'rappel sur la note', persona: noted(awaited), call: recall, want: 'fait', leaves: ['awa@example.test'] },
+  { fn: 'remind-client', label: 'rappel après la réponse', persona: noted({ ...awaited, response: 'agreed' }), call: recall, want: 'conflit' },
 
   { fn: 'close-mission', label: 'demande du chef, associé prévenu', persona: lead({ ...step, associate_id: 'z' }, {}), call: end('request'), want: 'fait', stores: '"user_id":"z"' },
   { fn: 'close-mission', label: 'demande avec une correction en cours', persona: lead({ ...step, associate_id: 'z' }, {}, contact, { blocker: 'controls' }), call: end('request'), want: 'conflit' },

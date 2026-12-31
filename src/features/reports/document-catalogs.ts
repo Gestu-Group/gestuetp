@@ -4,7 +4,7 @@
 // multi-documents. SANS dependance react-pdf : importe uniquement les catalogues.
 import type { SectionCatalogEntry } from './report-kit/catalog'
 import { SECTION_CATALOG as AUDIT_SECTIONS } from './audit-report-v2/section-catalog'
-import { SCOPING_SECTION_CATALOG } from './scoping-note-v2/catalog'
+import { SCOPING_SECTION_CATALOG } from './scoping-note/catalog'
 import { CR_SECTION_CATALOG } from './interview-cr-v2/catalog'
 
 export type DocumentType = 'audit_report' | 'scoping_note' | 'interview_cr'

@@ -1,6 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { corsHeaders } from '../_shared/cors.ts'
-import { CHANGED_MEANWHILE, CHECK_FAILED, MISSION_CLOSED, refuse, submittedStatus } from '../_shared/mission-steps.ts'
+import { CHANGED_MEANWHILE, CHECK_FAILED, MISSION_CLOSED, SCOPING_OPEN, isScoping, refuse, submittedStatus } from '../_shared/mission-steps.ts'
 import { mfaRefusal } from '../_shared/mfa.ts'
 import { notify } from '../_shared/notify.ts'
 
@@ -170,6 +170,7 @@ Deno.serve(async (req) => {
       return refuse(CHECK_FAILED, 500)
     }
     if (mission.status === 'closure') return refuse(MISSION_CLOSED, 409)
+    if (isScoping(mission.status)) return refuse(SCOPING_OPEN, 409)
 
     const isLead = mission.lead_auditor_id === callerProfile.id
     const hasAssociate = !!mission.associate_id
@@ -231,7 +232,7 @@ Deno.serve(async (req) => {
       .from('missions')
       .update({ status: 'fieldwork' })
       .eq('id', assessment.mission_id)
-      .in('status', ['initialization', 'scoping', 'planning'])
+      .in('status', ['planning'])
 
     // 10. Auto-transition: si TOUS les assessments sont soumis → passer en internal_review
     const { data: allAssessments } = await supabaseAdmin

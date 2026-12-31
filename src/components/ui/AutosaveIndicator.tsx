@@ -33,7 +33,7 @@ export function AutosaveIndicator({ status, lastSavedAt, onRetry }: AutosaveIndi
 
   if (status === 'modified') {
     return (
-      <span className="inline-flex items-center gap-1.5 text-[11.5px] text-gray-400">
+      <span className="inline-flex items-center gap-1.5 text-xs text-gray-600">
         <CircleDot size={12} />
         Modifications non enregistrées
       </span>
@@ -70,7 +70,7 @@ export function AutosaveIndicator({ status, lastSavedAt, onRetry }: AutosaveIndi
   // saved (or idle with a previous save) → show relative time
   if (lastSavedAt) {
     return (
-      <span className="inline-flex items-center gap-1.5 text-[11.5px] text-gray-400">
+      <span className="inline-flex items-center gap-1.5 text-xs text-gray-600">
         <Check size={12} className="text-success" />
         Enregistré {formatRelative(now - lastSavedAt)}
       </span>

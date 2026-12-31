@@ -3,9 +3,11 @@ import { corsHeaders } from '../_shared/cors.ts'
 import { mfaRefusal } from '../_shared/mfa.ts'
 import { ALL_ROLES, findMissionContacts, informClientOfResults } from '../_shared/client-approvers.ts'
 import { notifyMany } from '../_shared/notify.ts'
+import { remindScopingNote, shareScopingNote, type ScopingNoteRequest } from '../_shared/scoping-note.ts'
 
 // Relance des utilisateurs clients d'une mission (RFC n°17 Lot 3). Remplace l'insert
 // REST côté client qui était bloqué par la RLS (pas de policy INSERT pour authenticated).
+// Partage aussi la note de cadrage : figer la version et prévenir le client vont ensemble.
 // L'appelant doit être chef de mission ou associé ; l'insert passe par service_role.
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
@@ -28,10 +30,12 @@ Deno.serve(async (req) => {
       .from('users').select('id, organization_id, is_active').eq('auth_id', caller.id).single()
     if (!callerProfile || !callerProfile.is_active) return json({ error: 'Profil introuvable' }, 403)
 
-    const { mission_id, questPending, pendingDocs, observations } = await req.json() as {
+    const { mission_id, questPending, pendingDocs, observations, scoping_note } = await req.json() as {
       mission_id: string; questPending?: number; pendingDocs?: number
       /** Rappel sur les résultats transmis, au lieu du cadrage. */
       observations?: boolean
+      /** Note de cadrage : la partager, ou rappeler que la réponse est attendue. */
+      scoping_note?: ScopingNoteRequest
     }
     if (!mission_id) return json({ error: 'mission_id requis' }, 400)
 
@@ -40,6 +44,14 @@ Deno.serve(async (req) => {
     if (!mission || mission.cabinet_id !== callerProfile.organization_id) return json({ error: 'Accès interdit' }, 403)
     if (mission.lead_auditor_id !== callerProfile.id && mission.associate_id !== callerProfile.id) {
       return json({ error: 'Seuls le chef de mission et l\'associé peuvent relancer le client' }, 403)
+    }
+    if (scoping_note?.action === 'share') {
+      const r = await shareScopingNote(admin, mission, callerProfile.id, scoping_note)
+      return json(r.body, r.status)
+    }
+    if (scoping_note?.action === 'remind') {
+      const r = await remindScopingNote(admin, mission)
+      return json(r.body, r.status)
     }
     if (!mission.client_id) return json({ error: 'Cette mission n\'a pas de client à relancer' }, 400)
 

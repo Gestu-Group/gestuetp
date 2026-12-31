@@ -1,10 +1,36 @@
-import { createClient } from 'npm:@supabase/supabase-js@2'
+import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2'
 import { corsHeaders } from '../_shared/cors.ts'
 import { getClientContext } from '../_shared/client-context.ts'
 import { logAiCall } from '../_shared/log-ai-call.ts'
 import { authenticateCaller } from '../_shared/auth.ts'
 import { requireMissionTeam } from '../_shared/mission-team.ts'
 import { guardAiExposure } from '../_shared/ai-gate.ts'
+
+const LEVELS = ['critical', 'high', 'medium', 'low']
+
+/** Contrôles du périmètre reliés aux questions citées, proposés à l'auditeur. Vide si la lecture échoue. */
+async function controlsOfQuestions(admin: SupabaseClient, missionId: string, frameworkId: string, codes: string[]): Promise<Map<string, string[]>> {
+  const map = new Map<string, string[]>()
+  const wanted = [...new Set(codes.filter(Boolean))]
+  if (wanted.length === 0) return map
+  const [links, excluded] = await Promise.all([
+    admin.from('question_controls')
+      .select('control_id, question:questions!inner(code, template:questionnaire_templates!inner(framework_id))')
+      .in('question.code', wanted).eq('question.template.framework_id', frameworkId),
+    admin.from('mission_exclusions').select('control_id').eq('mission_id', missionId),
+  ])
+  if (links.error || excluded.error) {
+    console.error('[smart-risks] contrôles liés:', links.error?.message ?? excluded.error?.message)
+    return map
+  }
+  const out = new Set((excluded.data as { control_id: string }[]).map((e) => e.control_id))
+  // Relation imbriquée non typée : forme fixée par le select ci-dessus.
+  for (const l of links.data as unknown as { control_id: string; question: { code: string } }[]) {
+    const ids = map.get(l.question.code) ?? []
+    if (!out.has(l.control_id) && !ids.includes(l.control_id)) map.set(l.question.code, [...ids, l.control_id])
+  }
+  return map
+}
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
@@ -40,7 +66,7 @@ Deno.serve(async (req) => {
     }
 
     // Fetch context
-    const { data: mission } = await admin.from('missions').select('name, client_id, cabinet_id, framework:frameworks(name)').eq('id', mission_id).single()
+    const { data: mission } = await admin.from('missions').select('name, client_id, cabinet_id, framework_id, framework:frameworks(name)').eq('id', mission_id).single()
     if (!mission) {
       return new Response(JSON.stringify({ error: 'Mission introuvable' }),
         { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
@@ -165,9 +191,17 @@ JSON uniquement, en français. Maximum 8 risques.`
     }
 
     // Filter out duplicates
-    const newRisks = (parsed.risks ?? []).filter(r =>
-      !existingTitles.includes(r.title.toLowerCase())
+    const kept = (Array.isArray(parsed.risks) ? parsed.risks : []).filter(r =>
+      typeof r?.title === 'string' && !existingTitles.includes(r.title.toLowerCase())
     )
+    const linked = await controlsOfQuestions(admin, mission_id, mission.framework_id, kept.map((r) => String(r.source ?? '')))
+    const newRisks = kept.map((r) => ({
+      title: r.title.slice(0, 300),
+      risk_level: LEVELS.includes(r.risk_level) ? r.risk_level : 'medium',
+      description: String(r.description ?? '').slice(0, 5000),
+      source: String(r.source ?? '').slice(0, 300),
+      control_ids: linked.get(String(r.source ?? '')) ?? [],
+    }))
 
     console.log(`[smart-risks] Generated ${newRisks.length} new risks from questionnaire`)
 

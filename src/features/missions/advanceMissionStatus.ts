@@ -2,8 +2,8 @@ import { supabase } from '../../lib/supabase'
 import type { MissionStatus } from '../../types/database.types'
 
 /**
- * Fait avancer une mission depuis le navigateur. Seules deux transitions y sont permises
- * (migration 00380) : scoping -> planning et fieldwork -> internal_review.
+ * Fait avancer une mission depuis le navigateur. Seul le passage des travaux à la revue interne
+ * y est permis (migrations 00380 et 00417) ; le cadrage se termine par finish_scoping.
  * false si rien n'a changé : la base filtre sans erreur une mission non modifiable.
  */
 export async function advanceMissionStatus(missionId: string, from: MissionStatus, to: MissionStatus): Promise<boolean> {

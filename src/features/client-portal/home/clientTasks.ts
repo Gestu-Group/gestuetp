@@ -1,7 +1,7 @@
 import { canAnswerQuestionnaire, dayLabel, isPast } from '../../missions/evidenceStatus'
 import { actionDueDate } from '../../missions/action-plan/actionState'
 import { hasClientReviewPhase } from '../../missions/mission-constants'
-import type { CorrectiveActionRequest } from '../../../types/database.types'
+import type { CorrectiveActionRequest, MissionScopingNote } from '../../../types/database.types'
 import type { ClientMission } from '../useClientMissions'
 import type { RequestedDocument } from '../missions/exchanges/requestedDocuments'
 import { isProofBack, needsClient, viewOf } from '../missions/plan/clientPlan'
@@ -33,7 +33,11 @@ export interface MissionFacts {
   documents?: RequestedDocument[]
   questionnaire?: { total: number; remaining: number; dueDate: string | null }
   actions?: TaskAction[]
+  /** Dernière note de cadrage partagée. */
+  note?: NoteFacts | null
 }
+
+export type NoteFacts = Pick<MissionScopingNote, 'version' | 'approval_requested' | 'read_at' | 'response'>
 
 const many = (n: number, one: string, more: string): string => (n > 1 ? `${n} ${more}` : `${n} ${one}`)
 const earliest = (dates: (string | null)[]): string | null => dates.filter((d): d is string => d !== null).sort()[0] ?? null
@@ -102,6 +106,18 @@ export function readingTask(mission: TaskMission): ClientTask | null {
       : !observing ? 'Vous pouvez adresser vos remarques'
         : due && !isPast(due) ? `Vous pouvez envoyer vos observations jusqu'au ${dayLabel(due)}` : 'Vous pouvez envoyer vos observations',
     button: 'Consulter', to: `/client/missions/${mission.id}?onglet=resultats`,
+  }
+}
+
+/** Note de cadrage à lire, ou accord facultatif d'un approbateur. Rien une fois lue ou répondue. */
+export function noteTask(mission: TaskMission, note: NoteFacts | null | undefined): ClientTask | null {
+  if (!note || mission.status === 'closure' || mission.status === 'client_review') return null
+  const asked = note.approval_requested && !note.response && mission.permission === 'approver'
+  if (!asked && note.read_at) return null
+  return {
+    id: `note-${mission.id}`, kind: 'results', missionId: mission.id, title: 'Lire la note de cadrage', context: mission.name, due: null, late: false,
+    detail: asked ? 'Vous pouvez donner votre accord, ou signaler un point à corriger' : 'Ce qui est prévu pour cette mission',
+    button: 'Consulter', to: `/client/missions/${mission.id}/note`,
   }
 }
 
