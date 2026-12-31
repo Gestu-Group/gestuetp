@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { suggestControls, type ControlInfo } from './controls/controlIndex'
 import { groupDocuments, requestedDocuments } from './documents/documentCatalog'
 import { clientListsOf, mergeNames, periodError, scopeDraftOf } from './mission/scopeDraft'
-import { documentFacts, firstMissing, scopingChecklist, type ScopingFacts } from './scopingChecklist'
+import { documentFacts, firstMissing, needLabel, scopingChecklist, type ScopingFacts } from './scopingChecklist'
 import type { EvidenceByControl } from '../useEvidenceCatalog'
 import type { MissionEvidenceRequest } from '../../../types/database.types'
 
@@ -27,6 +27,12 @@ describe('avancement du cadrage', () => {
     expect(asked).toEqual({ requested: 3, received: 1, open: 0 })
     const items = scopingChecklist(mission, facts({ unread: ['actors'] }), 'client')
     expect(items.find((i) => i.key === 'actors')).toMatchObject({ done: false, detail: 'Non chargé, rechargez la page' })
+  })
+  it('n’annonce comme obligatoire que ce qui bloque la fin du cadrage', () => {
+    const items = scopingChecklist(mission, facts({}), 'client')
+    expect(items.filter((i) => i.required).map((i) => i.key)).toEqual(['scope'])
+    expect(needLabel(items.find((i) => i.key === 'risks') ?? items[0])).toBe('Facultatif')
+    expect(needLabel(items[0])).toBe('Conseillé')
   })
   it('commence par les objectifs', () => {
     expect(firstMissing(scopingChecklist(mission, facts({ objectives: false }), 'client'))?.key).toBe('mission')

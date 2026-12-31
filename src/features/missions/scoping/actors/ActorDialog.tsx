@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from 'react'
 import { Modal } from '../../../../components/ui/Modal'
 import { PRIMARY_BUTTON, SECONDARY_BUTTON } from '../../../../components/ui/buttonStyles'
+import { invokeEdgeFunction } from '../../../../lib/invokeEdgeFunction'
+import { isEmail } from '../../../../lib/email'
 import type { ClientContact, ClientContactInsert } from '../../../../types/database.types'
 import { CHECK, INPUT, LABEL } from '../formStyles'
 
@@ -10,6 +12,8 @@ interface ActorDialogProps {
   /** Absent pour une nouvelle personne. */
   actor: ClientContact | null
   saving: boolean
+  /** Adresses des autres interlocuteurs, en minuscules. */
+  takenEmails: string[]
   onSave: (values: ActorValues) => Promise<boolean>
   onDelete?: () => void
   onClose: () => void
@@ -24,16 +28,28 @@ const FIELDS: { key: TextField; label: string; type: string; wide?: boolean }[] 
   { key: 'phone', label: 'Téléphone', type: 'tel' },
 ]
 
-export function ActorDialog({ actor, saving, onSave, onDelete, onClose }: ActorDialogProps): JSX.Element {
+export function ActorDialog({ actor, saving, takenEmails, onSave, onDelete, onClose }: ActorDialogProps): JSX.Element {
   const [draft, setDraft] = useState<Record<TextField, string>>({
     name: actor?.name ?? '', job_title: actor?.job_title ?? '', department: actor?.department ?? '', email: actor?.email ?? '', phone: actor?.phone ?? '',
   })
   const [primary, setPrimary] = useState(actor?.is_primary ?? false)
   const [error, setError] = useState<string | null>(null)
+  const [checking, setChecking] = useState(false)
 
   const submit = async (e: FormEvent): Promise<void> => {
     e.preventDefault()
     if (!draft.name.trim()) { setError('Indiquez le nom de la personne.'); return }
+    const email = draft.email.trim().toLowerCase()
+    if (email && email !== actor?.email?.toLowerCase()) {
+      if (!isEmail(email)) { setError('Cette adresse e-mail n’est pas valide. Vérifiez-la.'); return }
+      if (takenEmails.includes(email)) { setError('Une autre personne de la liste a déjà cette adresse e-mail.'); return }
+      setError(null)
+      setChecking(true)
+      const res = await invokeEdgeFunction<{ refusal?: string | null }>('invite-client', { check_email: true, email })
+      setChecking(false)
+      // Contrôle indisponible : la personne est enregistrée, l'adresse sera revue à l'invitation.
+      if (res.ok && res.data?.refusal) { setError(res.data.refusal); return }
+    }
     const orNull = (k: TextField): string | null => draft[k].trim() || null
     const saved = await onSave({ name: draft.name.trim(), job_title: orNull('job_title'), department: orNull('department'), email: orNull('email'), phone: orNull('phone'), is_primary: primary })
     if (saved) onClose()
@@ -56,7 +72,7 @@ export function ActorDialog({ actor, saving, onSave, onDelete, onClose }: ActorD
         <div className="flex flex-wrap justify-end gap-3">
           {onDelete && <button type="button" className="mr-auto min-h-11 text-[13px] font-semibold text-red-700 underline underline-offset-2" disabled={saving} onClick={onDelete}>Retirer</button>}
           <button type="button" className={`${SECONDARY_BUTTON} min-h-11`} onClick={onClose}>Annuler</button>
-          <button type="submit" className={`${PRIMARY_BUTTON} min-h-11`} disabled={saving}>{saving ? 'Enregistrement...' : 'Enregistrer'}</button>
+          <button type="submit" className={`${PRIMARY_BUTTON} min-h-11`} disabled={saving || checking}>{checking ? 'Vérification de l’adresse...' : saving ? 'Enregistrement...' : 'Enregistrer'}</button>
         </div>
       </form>
     </Modal>

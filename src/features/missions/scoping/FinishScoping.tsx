@@ -20,7 +20,8 @@ export function FinishScoping({ missionId, items, onFinished }: FinishScopingPro
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const left = items.filter((i) => (!i.done && !i.optional) || i.waiting)
+  const blocking = items.filter((i) => i.required && !i.done)
+  const left = items.filter((i) => !i.required && ((!i.done && !i.optional) || i.waiting))
 
   const finish = async (): Promise<void> => {
     setBusy(true)
@@ -43,16 +44,22 @@ export function FinishScoping({ missionId, items, onFinished }: FinishScopingPro
       <Modal open={open} onClose={() => { setOpen(false); setError(null) }} title="Terminer le cadrage ?">
         <div className="space-y-4 text-[13px] text-gray-800">
           <p>La planification commence. Vous pourrez encore modifier le cadrage et relancer le client.</p>
+          {blocking.length > 0 && (
+            <div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-3">
+              <p className="font-semibold text-gray-900">Obligatoire avant de terminer</p>
+              <ul className="mt-1 list-disc space-y-1 pl-5">{blocking.map((i) => <li key={i.key}>{i.label} : {i.detail.toLowerCase()}</li>)}</ul>
+            </div>
+          )}
           {left.length > 0 && (
             <div className="rounded-lg border border-gold-400 bg-gold-50 p-3">
-              <p className="font-semibold text-gray-900">Ce qui n&rsquo;est pas terminé</p>
+              <p className="font-semibold text-gray-900">Conseillé, mais pas terminé</p>
               <ul className="mt-1 list-disc space-y-1 pl-5">{left.map((i) => <li key={i.key}>{i.label} : {i.detail.toLowerCase()}</li>)}</ul>
             </div>
           )}
           {error && <ErrorAlert message={error} />}
           <div className="flex flex-wrap justify-end gap-3">
             <button type="button" className={`${SECONDARY_BUTTON} min-h-11`} onClick={() => setOpen(false)}>Continuer le cadrage</button>
-            <button type="button" className={`${PRIMARY_BUTTON} min-h-11`} disabled={busy} onClick={() => void finish()}>{busy ? 'Enregistrement...' : 'Terminer le cadrage'}</button>
+            <button type="button" className={`${PRIMARY_BUTTON} min-h-11`} disabled={busy || blocking.length > 0} onClick={() => void finish()}>{busy ? 'Enregistrement...' : 'Terminer le cadrage'}</button>
           </div>
         </div>
       </Modal>

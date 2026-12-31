@@ -7,7 +7,7 @@ const mailing: Partial<Persona> = {
   tables: {
     feature_flags: null, organizations: { name: 'Autorité <b>' }, 
     platform_roles: { name: 'Contrôleur' }, missions: { name: 'Contrôle 2026' },
-    users: { first_name: 'Awa', last_name: 'Diallo' },
+    users: { role: 'client', first_name: 'Awa', last_name: 'Diallo' },
   },
 }
 const member = { email: 'a@example.test', first_name: 'Moussa', last_name: 'Fall', role_id: 'r', organization_id: 'org' }
@@ -17,6 +17,9 @@ const flagged = (brand: Record<string, unknown> | null): Partial<Persona> => ({
   ...mailing,
   tables: { ...mailing.tables, feature_flags: { id: 'f', is_globally_enabled: true }, feature_flag_overrides: null, organization_branding: brand },
 })
+
+const waiting: Partial<Persona> = { ...mailing, tables: { ...mailing.tables, client_portal_contacts: { contact_name: 'Fatou Ndiaye', email: 'f@example.test' }, users: { role: 'client', last_sign_in_at: null, password_changed_at: null, first_name: 'Awa', last_name: 'Diallo' } } }
+const again = { resend: true, mission_id: 'm', email: 'f@example.test' }
 
 export const EMAILS: Scenario[] = [
   {
@@ -39,4 +42,11 @@ export const EMAILS: Scenario[] = [
     fn: 'invite-client', label: 'mission et invitant', persona: mailing, call: { body: { ...contact, cabinet_client_id: 'x' } }, want: 'fait',
     leaves: ['vous invite à suivre votre mission', 'Contrôle 2026', 'Bonjour Fatou,', 'Awa Diallo'],
   },
+  { fn: 'invite-client', label: 'domaine sans messagerie', persona: mailing, call: { body: { ...contact, email: 'f@inconnu.test', cabinet_client_id: 'x' } }, want: 'invalide', stays: ['setup_token'] },
+  { fn: 'invite-client', label: "adresse d'un compte d'équipe", persona: { ...mailing, tables: { ...mailing.tables, users: { role: 'auditor' } } }, call: { body: { ...contact, cabinet_client_id: 'x' } }, want: 'conflit', stays: ['setup_token'] },
+  { fn: 'invite-client', label: 'nouveau lien', persona: waiting, call: { body: again }, want: 'fait', leaves: ['#setup_token=', 'Contrôle 2026'] },
+  { fn: 'invite-client', label: 'nouveau lien, compte déjà activé', persona: { ...waiting, tables: { ...waiting.tables, users: { role: 'client', last_sign_in_at: '2026-01-01' } } }, call: { body: again }, want: 'conflit', stays: ['setup_token'] },
+  { fn: 'invite-client', label: "nouveau lien, mission d'un autre cabinet", persona: { ...waiting, rowsOrg: 'autre' }, call: { body: again }, want: 'refusé', stays: ['setup_token'] },
+  { fn: 'invite-assujetti', label: 'nouveau lien', persona: waiting, call: { body: again }, want: 'fait', leaves: ['#setup_token='] },
+  { fn: 'invite-member', label: 'domaine sans messagerie', persona: mailing, call: { body: { ...member, email: 'a@inconnu.test' } }, want: 'invalide', stays: ['setup_token'] },
 ]

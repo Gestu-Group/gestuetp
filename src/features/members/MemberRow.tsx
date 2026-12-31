@@ -1,6 +1,6 @@
 import { useState, useRef } from 'react'
 import { createPortal } from 'react-dom'
-import { MoreVertical, Shield, UserX, UserCheck, Send, Eye, KeyRound } from 'lucide-react'
+import { MoreVertical, Shield, UserX, UserCheck, Eye, KeyRound } from 'lucide-react'
 import { Badge } from '../../components/ui/Badge'
 import { PermissionBadges } from './PermissionBadges'
 import type { MemberWithRoles } from './types'
@@ -30,6 +30,9 @@ export function MemberRow({
   const [menuPos, setMenuPos] = useState<{ top?: number; bottom?: number; right: number } | null>(null)
   const [showPerms, setShowPerms] = useState(false)
   const btnRef = useRef<HTMLButtonElement>(null)
+
+  // Jamais connecté et sans mot de passe : l'invitation attend encore.
+  const invited = member.is_active && !member.last_sign_in_at && !member.password_changed_at
 
   const toggleMenu = (): void => {
     if (!menuOpen && btnRef.current) {
@@ -93,9 +96,14 @@ export function MemberRow({
       </td>
       <td className="px-4 py-3">
         <Badge
-          label={member.is_active ? 'Actif' : 'Inactif'}
-          variant={member.is_active ? 'green' : 'gray'}
+          label={invited ? 'Invitation en attente' : member.is_active ? 'Actif' : 'Inactif'}
+          variant={invited ? 'gold' : member.is_active ? 'green' : 'gray'}
         />
+        {invited && canManageMembers && (
+          <button type="button" className="mt-1 block min-h-8 text-[13px] font-semibold text-forest-700 underline underline-offset-2" aria-label={`Renvoyer l’invitation à ${member.first_name} ${member.last_name}`} onClick={() => onResendInvite(member)}>
+            Renvoyer l&rsquo;invitation
+          </button>
+        )}
       </td>
       <td className="px-4 py-3">
         <button
@@ -128,11 +136,6 @@ export function MemberRow({
               )}
               {canManageMembers && (
                 <>
-                  <MenuButton
-                    icon={<Send size={14} />}
-                    label="Renvoyer l&rsquo;invitation"
-                    onClick={() => { onResendInvite(member); setMenuOpen(false) }}
-                  />
                   <MenuButton
                     icon={<KeyRound size={14} />}
                     label="Modifier le mot de passe"

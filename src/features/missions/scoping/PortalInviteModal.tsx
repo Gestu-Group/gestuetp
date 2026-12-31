@@ -2,6 +2,8 @@ import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '../../../lib/supabase'
 import { useAuth } from '../../../hooks/useAuth'
 import { ErrorAlert } from '../../../components/ui/ErrorAlert'
+import { ResendPortalInvite } from '../../client-portal/ResendPortalInvite'
+import { isEmail } from '../../../lib/email'
 import { PERMISSION_LABELS } from '../../client-portal/client-constants'
 import type { ClientPortalContact, ClientPermission } from '../../../types/database.types'
 
@@ -126,6 +128,7 @@ export function PortalInviteModal({ missionId, cabinetId, clientOrgId, prefill, 
       setError('Nom et email requis')
       return
     }
+    if (!isEmail(email)) { setError('Cette adresse e-mail n’est pas valide. Vérifiez-la.'); return }
     const ok = await handleInvite('', name.trim(), email.trim())
     if (!ok) return
     // R\u00e9percute le nouveau contact dans la liste des \u00ab Acteurs \u00bb de la mission.
@@ -190,6 +193,7 @@ export function PortalInviteModal({ missionId, cabinetId, clientOrgId, prefill, 
                             <p className="text-xs font-semibold truncate">{c.contact_name}</p>
                             <p className="text-xs text-gray-600 truncate">{c.email}{c.job_title ? ` \u2022 ${c.job_title}` : ''}</p>
                           </div>
+                          {alreadyInvited && c.portal_status !== 'active' && <ResendPortalInvite missionId={missionId} email={c.email} name={c.contact_name} className="min-h-8 shrink-0 text-xs font-semibold text-forest-700 underline underline-offset-2 disabled:opacity-60" />}
                           {alreadyInvited ? (
                             <select
                               value={permFor(c.id)}
