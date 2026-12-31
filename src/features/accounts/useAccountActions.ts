@@ -31,7 +31,7 @@ export function useAccountActions(onDone: () => void): { busy: boolean; run: (re
       toast.error(res.status && res.error ? res.error : 'Rien n’a été modifié. Réessayez dans un instant.')
       return false
     }
-    toast.success(`${DONE[body.action]} : ${name}`)
+    toast.success(`${body.action === 'delete' && !body.target_user_id ? 'Contact supprimé' : DONE[body.action]} : ${name}`)
     onDone()
     return true
   }, [onDone, toast])

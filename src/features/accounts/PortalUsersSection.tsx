@@ -28,7 +28,7 @@ function PortalUserRow({ user: u, canManage, closed, onAct }: RowProps): JSX.Ele
           {u.user_id && (u.state === 'suspended'
             ? !closed && <button type="button" className={BUTTON} aria-label={`Réactiver ${u.contact_name}`} onClick={() => onAct('reactivate')}>Réactiver</button>
             : <button type="button" className={BUTTON} aria-label={`Archiver ${u.contact_name}`} onClick={() => onAct('suspend')}>Archiver</button>)}
-          {u.user_id && <button type="button" className={`${BUTTON} text-red-700`} aria-label={`Supprimer ${u.contact_name}`} onClick={() => onAct('delete')}>Supprimer</button>}
+          <button type="button" className={`${BUTTON} text-red-700`} aria-label={`Supprimer ${u.contact_name}`} onClick={() => onAct('delete')}>Supprimer</button>
         </div>
       )}
     </li>
@@ -41,12 +41,12 @@ export function PortalUsersSection({ orgId, canManage, closed = false }: { orgId
   const [pending, setPending] = useState<PendingAction | null>(null)
   const act = (u: PortalUser, action: PendingAction['action']): void => setPending({
     action, kind: 'portal', name: u.contact_name, soleApprover: u.sole_approver,
-    ...(action === 'revoke_access' ? { contact_id: u.contact_id } : { target_user_id: u.user_id ?? undefined }),
+    ...(action === 'revoke_access' || !u.user_id ? { contact_id: u.contact_id } : { target_user_id: u.user_id ?? undefined }),
   })
   return (
     <section className={CARD}>
       <h3 className={CARD_TITLE}>Utilisateurs du portail</h3>
-      <p className="mt-1 text-[13px] text-gray-700">Archivez une personne qui n&rsquo;intervient plus, ou retirez-lui seulement l&rsquo;accès à vos missions.</p>
+      <p className="mt-1 text-[13px] text-gray-700">Archivez ou supprimez une personne qui n&rsquo;intervient plus, ou retirez-lui seulement l&rsquo;accès à vos missions.</p>
       {failed && <div className="mt-3"><ErrorAlert message="Les utilisateurs ne se chargent pas. Rechargez la page." /></div>}
       {loading && <p className="mt-3 text-[13px] text-gray-700">Chargement...</p>}
       {!loading && !failed && users.length === 0 && <p className="mt-3 text-[13px] text-gray-700">Personne pour le moment. Invitez les interlocuteurs depuis le cadrage d&rsquo;une mission.</p>}

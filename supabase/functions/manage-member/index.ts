@@ -3,7 +3,9 @@ import { corsHeaders } from '../_shared/cors.ts'
 import { authenticateCaller, type CallerProfile } from '../_shared/auth.ts'
 import { logActivity } from '../_shared/audit-log.ts'
 import { hasCabinetPerm } from '../_shared/cabinet-permissions.ts'
-import { canManagePortalOrg, canManageTarget, hasOtherAdmin, type Target } from './access.ts'
+import { canManageTarget, hasOtherAdmin, type Target } from './access.ts'
+import { refuse, type Result } from './result.ts'
+import { removeContact, revokeAccess } from './contacts.ts'
 
 /**
  * Edge Function : manage-member
@@ -11,7 +13,8 @@ import { canManagePortalOrg, canManageTarget, hasOtherAdmin, type Target } from 
  * Comptes d'une organisation et utilisateurs du portail de ses clients ou assujettis :
  *   - 'suspend'       → fermer le compte (réversible, sessions arrêtées)
  *   - 'reactivate'    → le rouvrir
- *   - 'delete'        → supprimer le compte ; le nom reste sur le travail d'audit
+ *   - 'delete'        → supprimer le compte, ou le contact qui n'en a pas (contact_id) ;
+ *                       le nom reste sur le travail d'audit
  *   - 'revoke_access' → retirer l'accès d'un contact à une mission, ou à toutes
  *
  * Refus : son propre compte, un compte hors périmètre, le dernier administrateur, un chef de
@@ -19,7 +22,6 @@ import { canManagePortalOrg, canManageTarget, hasOtherAdmin, type Target } from 
  */
 type AccountAction = 'suspend' | 'reactivate' | 'delete'
 interface Payload { action?: string; target_user_id?: string; contact_id?: string; mission_id?: string }
-interface Result { status: number; body: Record<string, unknown> }
 
 const ACTIONS: AccountAction[] = ['suspend', 'reactivate', 'delete']
 const PAST: Record<AccountAction, { action: string; member: string; portal: string }> = {
@@ -27,7 +29,6 @@ const PAST: Record<AccountAction, { action: string; member: string; portal: stri
   reactivate: { action: 'reactivated', member: 'Membre réactivé', portal: 'Utilisateur du portail réactivé' },
   delete: { action: 'deleted', member: 'Membre supprimé', portal: 'Utilisateur du portail supprimé' },
 }
-const refuse = (status: number, error: string): Result => ({ status, body: { error } })
 
 async function changeAccount(admin: SupabaseClient, caller: CallerProfile, action: AccountAction, targetId: string): Promise<Result> {
   if (targetId === caller.id) return refuse(400, 'Vous ne pouvez pas modifier votre propre compte.')
@@ -87,21 +88,6 @@ async function changeAccount(admin: SupabaseClient, caller: CallerProfile, actio
   return { status: 200, body: { success: true, erased: outcome === 'erased' } }
 }
 
-async function revokeAccess(admin: SupabaseClient, caller: CallerProfile, contactId: string, missionId: string | null): Promise<Result> {
-  const { data, error } = await admin.from('client_portal_contacts').select('id, contact_name, client_org_id').eq('id', contactId).maybeSingle()
-  if (error) throw new Error(`client_portal_contacts: ${error.message}`)
-  const contact = data as { id: string; contact_name: string; client_org_id: string } | null
-  if (!contact || !(await canManagePortalOrg(admin, caller, contact.client_org_id))) return refuse(403, 'Vous ne pouvez pas gérer cet accès.')
-  const { data: count, error: revokeError } = await admin.rpc('revoke_portal_access', { p_contact: contact.id, p_cabinet: caller.organization_id, p_mission: missionId })
-  if (revokeError) throw new Error(`revoke_portal_access: ${revokeError.message}`)
-  if (!count) return refuse(409, 'Cette personne n\'a plus cet accès. Rechargez la page.')
-  await logActivity(admin, {
-    organizationId: caller.organization_id, actorUserId: caller.id, action: 'portal.access_revoked', targetType: 'portal_contact', targetId: contact.id,
-    targetLabel: contact.contact_name, summary: `Accès au portail retiré : ${contact.contact_name}`, metadata: { mission_id: missionId, missions: count },
-  })
-  return { status: 200, body: { success: true } }
-}
-
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
   const reply = ({ status, body }: Result): Response =>
@@ -117,6 +103,7 @@ Deno.serve(async (req) => {
       if (!contact_id) return reply(refuse(400, 'Personne à préciser'))
       return reply(await revokeAccess(admin, auth.profile, contact_id, mission_id ?? null))
     }
+    if (action === 'delete' && contact_id && !target_user_id) return reply(await removeContact(admin, auth.profile, contact_id))
     const known = ACTIONS.find((a) => a === action)
     if (!known || !target_user_id) return reply(refuse(400, 'Action et compte à préciser'))
     return reply(await changeAccount(admin, auth.profile, known, target_user_id))
