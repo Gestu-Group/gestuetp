@@ -3,7 +3,7 @@ import { Badge } from '../../../components/ui/Badge'
 import { WorkProgramControlRow } from './WorkProgramControlRow'
 import { WorkProgramBulkToolbar } from './WorkProgramBulkToolbar'
 import type { DomainWithControls } from '../../frameworks/useFrameworkDetail'
-import type { MissionMemberRow, ControlAssignmentRow } from '../useMissionDetail'
+import { canBeAssigned, type MissionMemberRow, type ControlAssignmentRow } from '../useMissionDetail'
 
 interface WorkProgramTableProps {
   missionId: string
@@ -47,7 +47,7 @@ export function WorkProgramTable({
   }, [onSelectionChange])
 
   const assignMap = useMemo(() => new Map(assignments.map((a) => [a.control_id, a])), [assignments])
-  const auditors = members.filter((m) => m.role === 'auditor' || m.role === 'lead_auditor')
+  const auditors = members.filter((m) => canBeAssigned(m) || assignments.some((a) => a.auditor_id === m.user_id))
   const totalControls = domains.reduce((s, d) => s + d.controls.filter((c) => notExcluded(c.id)).length, 0)
 
   const matchFilter = useCallback((id: string): boolean => {

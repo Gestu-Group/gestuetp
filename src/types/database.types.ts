@@ -175,6 +175,8 @@ export interface User {
   client_org_id: string | null
   is_platform_owner: boolean
   password_changed_at: string | null
+  /** Compte supprimé : seul le nom reste. */
+  deleted_at: string | null
   created_at: string
   updated_at: string
 }
@@ -214,6 +216,19 @@ export interface UserUpdate {
 // Tables portail client
 // ============================================================
 
+export type PortalUserState = 'none' | 'invited' | 'active' | 'suspended'
+/** Ligne de la fonction portal_users. */
+export interface PortalUser {
+  contact_id: string
+  user_id: string | null
+  contact_name: string
+  email: string
+  job_title: string | null
+  state: PortalUserState
+  permission: ClientPermission | null
+  missions: number
+  sole_approver: boolean
+}
 export type PortalStatus = 'pending' | 'invited' | 'active'
 export type ClientPermission = 'contributor' | 'viewer' | 'approver'
 export type ActionPriority = 'critical' | 'high' | 'medium' | 'low'
@@ -1070,6 +1085,8 @@ export interface CabinetClient {
   /** Fiche client de démonstration (E4, migration 00235). */
   is_demo: boolean
   demo_owner_id: string | null
+  /** Client archivé : hors des listes, accès au portail fermés. */
+  archived_at: string | null
   created_at: string
   updated_at: string
 }
@@ -2650,6 +2667,7 @@ export interface Database {
     }
     Views: Record<string, never>
     Functions: {
+      portal_users: { Args: { p_org?: string; p_mission?: string }; Returns: PortalUser[] }
       save_mission_scope: { Args: { p_mission_id: string; p_expected: string | null; p_scope: Record<string, unknown> }; Returns: { status: string; updated_at?: string } }
       add_scope_to_client: { Args: { p_mission_id: string }; Returns: string }
       save_mission_risk: {

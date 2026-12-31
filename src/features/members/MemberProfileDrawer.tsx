@@ -106,7 +106,7 @@ function InfoTab({ member }: { member: MemberWithRoles }) {
       <section>
         <h3 className="text-xs font-semibold uppercase text-gray-400 mb-3">Statut</h3>
         <Badge
-          label={member.is_active ? 'Actif' : 'Inactif'}
+          label={member.is_active ? 'Actif' : 'Archivé'}
           variant={member.is_active ? 'green' : 'gray'}
         />
         {member.last_sign_in_at && (

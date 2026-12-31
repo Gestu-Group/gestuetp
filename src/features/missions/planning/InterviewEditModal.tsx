@@ -8,7 +8,7 @@ import { generateCompteRendu } from './interviewHelpers'
 import { loadReportTemplateForMission } from '../../reports/loadReportTemplate'
 import type { CRData } from '../../reports/interview-cr'
 import type { ClientContact, InterviewScheduleUpdate } from '../../../types/database.types'
-import type { MissionMemberRow } from '../useMissionDetail'
+import { canBeAssigned, type MissionMemberRow } from '../useMissionDetail'
 import type { InterviewWithRelations } from './usePlanningData'
 
 const InterviewCRV2Modal = lazy(() => import('../../reports/interview-cr-v2/InterviewCRV2Modal'))
@@ -43,7 +43,7 @@ export function InterviewEditModal({
   // Moteur de rapport react-pdf (RFC 0021 Lot 4) : jsPDF retire. Apercu in-app du CR.
   const [crPreview, setCrPreview] = useState<CRPreview | null>(null)
 
-  const auditorMembers = members.filter((m) => m.role === 'auditor' || m.role === 'lead_auditor')
+  const auditorMembers = members.filter((m) => canBeAssigned(m) || m.user_id === interview.auditor_id)
 
   const when = { scheduled_date: date, scheduled_time: slot.time, duration_minutes: slot.duration, location: slot.location.trim() || null }
   const newSlot = isNewSlot(interview, when)

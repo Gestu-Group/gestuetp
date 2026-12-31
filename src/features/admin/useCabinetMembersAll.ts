@@ -42,7 +42,7 @@ export function useCabinetMembersAll(cabinetId: string | undefined): Result {
       const { data: rows, error: queryError } = await supabase
         .from('users')
         .select('id, email, first_name, last_name, job_title, phone, is_active, is_platform_owner, last_sign_in_at, created_at')
-        .eq('organization_id', cabinetId)
+        .eq('organization_id', cabinetId).is('deleted_at', null)
         .order('is_active', { ascending: false })
         .order('last_sign_in_at', { ascending: false, nullsFirst: false })
         .abortSignal(abort.signal)

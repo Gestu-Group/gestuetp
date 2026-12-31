@@ -1,13 +1,22 @@
+import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useCabinetClients } from '../features/clients/useCabinetClients'
 import { useCabinetPermissions } from '../hooks/useCabinetPermissions'
+import { FilterBar } from '../components/filters/FilterBar'
+import { useFilters, type FilterDef } from '../components/filters/useFilters'
 import { Badge } from '../components/ui/Badge'
 import { LoadingSpinner } from '../components/ui/LoadingSpinner'
 import { ErrorAlert } from '../components/ui/ErrorAlert'
 import { EmptyState } from '../components/ui/EmptyState'
 
-export function ClientsListPage() {
-  const { clients, loading, error } = useCabinetClients()
+const FILTERS: FilterDef[] = [{ key: 'etat', label: 'État', type: 'select', options: [{ value: 'archived', label: 'Archivés' }, { value: 'all', label: 'Tous' }] }]
+
+export function ClientsListPage(): JSX.Element {
+  const { clients, loading, error } = useCabinetClients(true)
+  const [search, setSearch] = useState('')
+  const f = useFilters(FILTERS)
+  const shown = useMemo(() => clients.filter((c) => (f.values.etat === 'all' || Boolean(c.archived_at) === (f.values.etat === 'archived'))
+    && c.client_name.toLowerCase().includes(search.trim().toLowerCase())), [clients, f.values.etat, search])
   const { canManageClients } = useCabinetPermissions()
 
   if (loading) return <LoadingSpinner />
@@ -33,6 +42,9 @@ export function ClientsListPage() {
         )}
       </div>
 
+      {clients.length > 0 && <div className="mt-4"><FilterBar defs={FILTERS} state={f} search={{ value: search, onChange: setSearch, placeholder: 'Rechercher un client' }} /></div>}
+      {clients.length > 0 && shown.length === 0 && <p className="mt-6 text-[13px] text-gray-700">Aucun client ne correspond.</p>}
+
       {clients.length === 0 ? (
         <div className="mt-6">
           <EmptyState
@@ -52,13 +64,13 @@ export function ClientsListPage() {
         </div>
       ) : (
         <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {clients.map((client) => (
+          {shown.map((client) => (
             <Link
               key={client.id}
               to={`/clients/${client.id}`}
               className="block rounded-lg border border-gray-200 bg-white p-5 shadow-sm transition-shadow hover:shadow-md"
             >
-              <h3 className="text-base font-semibold text-gray-900">{client.client_name}</h3>
+              <h3 className="text-base font-semibold text-gray-900">{client.client_name} {client.archived_at && <Badge label="Archivé" variant="gray" />}</h3>
               {client.client_sector && (
                 <p className="text-xs text-gray-500">{client.client_sector}</p>
               )}

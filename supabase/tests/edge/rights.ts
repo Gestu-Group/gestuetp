@@ -107,7 +107,7 @@ export const RULES: Record<string, Rule> = {
   'manage-campaign': right({ action: 'delete', campaign_id: '00000000-0000-4000-8000-000000000001' }),
   'manage-entity': right({ action: 'update', entity_id: 'ent', name: 'n' }),
   'manage-manual-action': right({ action: 'set-status', car_id: 'c', status: 'closed' }),
-  'manage-member': right({ action: 'suspend', target_user_id: 'v' }),
+  'manage-member': right({ action: 'suspend', target_user_id: 'v' }, { setup: { tables: { users: { is_platform_owner: false, deleted_at: null } } } }),
   'manage-org-vocab': right({ action: 'x' }, OWN),
   'manage-team': right(),
   'notify-interview': right({ interview_id: 'i', event: 'scheduled' }),

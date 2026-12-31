@@ -9,12 +9,10 @@ interface ShareRequest { commitments: string; limits: string; change_note: strin
 const RETRY = 'Réessayez dans un instant.'
 
 async function readApprovers(missionId: string, signal: AbortSignal): Promise<NoteApprover[]> {
-  const { data, error } = await supabase.from('client_mission_access').select('contact:client_portal_contacts!inner(user_id, contact_name)')
-    .eq('mission_id', missionId).eq('permission', 'approver').abortSignal(signal)
+  const { data, error } = await supabase.rpc('portal_users', { p_mission: missionId }).abortSignal(signal)
   if (error) throw new Error(error.message)
-  // Cast : relation imbriquée, dont la forme est fixée par le select ci-dessus.
-  const rows = (data ?? []) as unknown as { contact: { user_id: string | null; contact_name: string } }[]
-  return rows.flatMap(({ contact: c }) => (c.user_id ? [{ userId: c.user_id, name: c.contact_name }] : []))
+  // Un compte archivé ne peut plus répondre.
+  return (data ?? []).flatMap((u) => (u.user_id && u.permission === 'approver' && u.state !== 'suspended' ? [{ userId: u.user_id, name: u.contact_name }] : []))
 }
 
 export async function previewNote(missionId: string, commitments: string, limits: string): Promise<ScopingNotePreview | null> {

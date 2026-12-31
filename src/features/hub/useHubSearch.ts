@@ -36,7 +36,7 @@ async function readAttached(ids: string[], signal: AbortSignal): Promise<Set<str
 /** Fiche client du cabinet, par organisation. Les clients de démonstration restent à leur auteur. */
 async function readClientIds(ids: string[], own: string, orgId: string, signal: AbortSignal): Promise<Map<string | null, string>> {
   const { data, error } = await supabase.from('cabinet_clients').select('id, client_org_id')
-    .eq('cabinet_id', orgId).in('client_org_id', ids).or(own).abortSignal(signal)
+    .eq('cabinet_id', orgId).in('client_org_id', ids).is('archived_at', null).or(own).abortSignal(signal)
   if (error) throw new Error(error.message)
   return new Map((data ?? []).map((r) => [r.client_org_id, r.id]))
 }

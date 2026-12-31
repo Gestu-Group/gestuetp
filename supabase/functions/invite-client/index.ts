@@ -10,7 +10,7 @@ import { resolveCabinetSiteUrl } from '../_shared/cabinet-site-url.ts'
 import { createSetupToken, buildSetupLink } from '../_shared/setup-token.ts'
 import { authenticateCaller } from '../_shared/auth.ts'
 import { emailRefusal, normalizeEmail, sameEmail } from '../_shared/email-address.ts'
-import { findAccount, resendPortalInvite, TEAM_ACCOUNT } from '../_shared/portal-account.ts'
+import { findAccount, resendPortalInvite, SUSPENDED, TEAM_ACCOUNT } from '../_shared/portal-account.ts'
 import { hasCabinetPerm } from '../_shared/cabinet-permissions.ts'
 
 interface InvitePayload {
@@ -80,7 +80,7 @@ Deno.serve(async (req) => {
     // Vérifier que le cabinet_client appartient à l'organisation de l'appelant
     const { data: cabinetClient } = await admin
       .from('cabinet_clients')
-      .select('id, cabinet_id, client_org_id')
+      .select('id, cabinet_id, client_org_id, archived_at')
       .eq('id', cabinet_client_id)
       .single()
 
@@ -91,6 +91,7 @@ Deno.serve(async (req) => {
       )
     }
 
+    if (cabinetClient.archived_at) return reply({ error: 'Ce client est archivé. Rétablissez-le avant d\'inviter cette personne.' }, 409)
     if (!cabinetClient.client_org_id) {
       return new Response(
         JSON.stringify({ error: 'Client non initialisé (organisation manquante). Recréez le client.' }),
@@ -127,6 +128,7 @@ Deno.serve(async (req) => {
     // Un compte d'équipe n'ouvre pas le portail : l'invitation ne mènerait nulle part.
     const account = await findAccount(admin, email)
     if (account && account.role !== 'client') return reply({ error: TEAM_ACCOUNT }, 409)
+    if (account && !account.is_active) return reply({ error: SUSPENDED }, 409)
 
     // Chercher si le contact existe déjà dans client_portal_contacts
     const { data: existingContacts } = await admin

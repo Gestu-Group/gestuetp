@@ -1,3 +1,4 @@
+import { REMOVED_EMAIL } from '../../accounts/portalState'
 import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '../../../lib/supabase'
 import { useAuth } from '../../../hooks/useAuth'
@@ -61,7 +62,7 @@ export function PortalInviteModal({ missionId, cabinetId, clientOrgId, prefill, 
     if (!ficheId) { setFicheMissing(true); setLoading(false); return }
 
     const { data: contactsData } = await supabase
-      .from('client_portal_contacts').select('*').eq('client_org_id', clientOrgId).order('created_at').abortSignal(sig)
+      .from('client_portal_contacts').select('*').eq('client_org_id', clientOrgId).not('email', 'like', REMOVED_EMAIL).order('created_at').abortSignal(sig)
     const { data: accessData } = await supabase
       .from('client_mission_access').select('contact_id, permission').eq('mission_id', missionId).abortSignal(sig)
     if (sig.aborted) return

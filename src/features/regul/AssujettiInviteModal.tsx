@@ -1,3 +1,4 @@
+import { REMOVED_EMAIL } from '../accounts/portalState'
 import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../hooks/useAuth'
@@ -46,6 +47,7 @@ export function AssujettiInviteModal({ entityOrgId, entityName, missions, prefil
       .from('client_portal_contacts')
       .select('id, contact_name, email, job_title, portal_status')
       .eq('client_org_id', entityOrgId) // RFC 0007 P2 : org auditée unifiée
+      .not('email', 'like', REMOVED_EMAIL)
       .order('created_at')
       .abortSignal(signal ?? new AbortController().signal)
     const missionIds = missions.map((m) => m.id)

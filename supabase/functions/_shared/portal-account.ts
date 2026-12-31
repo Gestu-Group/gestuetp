@@ -12,6 +12,7 @@ export interface PortalAccount { id: string; organization_id: string; role: stri
 
 const COLUMNS = 'id, organization_id, role, is_active, last_sign_in_at, password_changed_at'
 export const TEAM_ACCOUNT = 'Cette adresse ne peut pas ouvrir le portail : elle sert déjà à un autre type de compte. Utilisez une autre adresse.'
+export const SUSPENDED = 'Ce compte est archivé. Réactivez-le avant d\'inviter cette personne.'
 export const ALREADY_ACTIVE = 'Ce compte est déjà activé. La personne peut se connecter, ou utiliser « Mot de passe oublié ? ».'
 
 // deno-lint-ignore no-explicit-any
@@ -56,7 +57,7 @@ export async function resendPortalInvite(admin: any, caller: Caller, kind: 'clie
   if (!row) return refuse(404, 'Cette personne n\'a pas encore été invitée.')
   const account = toAccount(row)
   if (account.role !== 'client') return refuse(409, TEAM_ACCOUNT)
-  if (!account.is_active) return refuse(409, 'Ce compte est désactivé.')
+  if (!account.is_active) return refuse(409, SUSPENDED)
   if (account.activated) return refuse(409, ALREADY_ACTIVE)
 
   const token = await createSetupToken(admin, { userId: account.id, purpose: 'invite', ttlHours: 24, createdBy: caller.id })

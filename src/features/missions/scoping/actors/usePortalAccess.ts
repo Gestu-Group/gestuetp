@@ -1,25 +1,23 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '../../../../lib/supabase'
-
-/** `invited` : le compte n'est pas encore activé. */
-export type PortalAccess = 'invited' | 'active'
-
-interface AccessRow { permission: string; client_portal_contacts: { email: string; portal_status: string } }
+import type { PortalUser } from '../../../../types/database.types'
 
 /** Accès au portail pour cette mission, par adresse (rapprochement par adresse, RFC 0007). */
-export function usePortalAccess(missionId: string, enabled: boolean, refreshToken: unknown): Map<string, PortalAccess> {
-  const [access, setAccess] = useState<Map<string, PortalAccess>>(new Map())
+export function usePortalAccess(missionId: string, enabled: boolean, refreshToken: unknown): { access: Map<string, PortalUser>; failed: boolean; refetch: () => void } {
+  const [access, setAccess] = useState<Map<string, PortalUser>>(new Map())
+  const [failed, setFailed] = useState(false)
+  const [key, setKey] = useState(0)
   useEffect(() => {
     if (!enabled) return
     const ac = new AbortController()
-    void supabase.from('client_mission_access').select('permission, client_portal_contacts!inner(email, portal_status)').eq('mission_id', missionId).abortSignal(ac.signal).then(({ data, error }) => {
+    void supabase.rpc('portal_users', { p_mission: missionId }).abortSignal(ac.signal).then(({ data, error }) => {
       if (ac.signal.aborted) return
+      setFailed(error !== null)
       if (error) { console.error('usePortalAccess:', error.message); return }
-      // Cast : la jointure « !inner » n'est pas décrite dans les types tenus à la main.
-      const rows = (data ?? []) as unknown as AccessRow[]
-      setAccess(new Map(rows.map(({ client_portal_contacts: c }) => [c.email.toLowerCase(), c.portal_status === 'active' ? 'active' : 'invited'])))
+      setAccess(new Map((data ?? []).map((u) => [u.email.toLowerCase(), u])))
     })
     return () => ac.abort()
-  }, [missionId, enabled, refreshToken])
-  return access
+  }, [missionId, enabled, refreshToken, key])
+  const refetch = useCallback(() => setKey((k) => k + 1), [])
+  return { access, failed, refetch }
 }

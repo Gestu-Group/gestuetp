@@ -130,7 +130,7 @@ Deno.serve(async (req) => {
         // (autre user_platform_role qui accorde can_manage_roles à un user actif du cabinet)
         const { data: otherAdmins } = await supabaseAdmin
           .from('user_platform_roles')
-          .select('user_id, platform_roles!inner(organization_id, permissions), users!inner(is_active)')
+          .select('user_id, platform_roles!inner(organization_id, permissions), users!user_platform_roles_user_id_fkey!inner(is_active)')
           .eq('platform_roles.organization_id', callerProfile.organization_id)
           .neq('user_id', user_id)
           .eq('users.is_active', true)
