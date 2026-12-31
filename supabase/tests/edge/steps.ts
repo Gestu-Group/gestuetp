@@ -47,6 +47,7 @@ export const STEPS: Scenario[] = [
   { fn: 'assign-controls', label: 'contrôle exclu au cadrage', persona: at({ status: 'planning' }, null), call: assign, want: 'conflit', text: 'exclu' },
   { fn: 'assign-controls', label: 'auditeur hors de l\'équipe', persona: { ...inScope(at({ status: 'planning' }, null)), tables: { missions: { kind: 'audit', status: 'planning' }, mission_members: null } }, call: assign, want: 'conflit', text: 'équipe' },
   { fn: 'assign-controls', label: 'membre sans responsabilité sur la mission', persona: inScope(at({ status: 'planning', lead_auditor_id: 'chef', associate_id: 'z' }, null)), call: assign, want: 'refusé' },
+  { fn: 'assign-controls', label: 'responsable passé dans un autre cabinet', persona: inScope(at({ status: 'planning', cabinet_id: 'ailleurs', framework_id: 'f' }, null)), call: assign, want: 'refusé', text: 'votre cabinet' },
   // Envoi au client
   { fn: 'send-to-client-review', label: 'après la revue interne', persona: at({ status: 'internal_review' }, { status: 'approved' }), call: body({ mission_id: 'm' }), want: 'fait', stores: '"status":"client_review"' },
   { fn: 'send-to-client-review', label: 'pendant les travaux', persona: at({ status: 'fieldwork' }, { status: 'approved' }), call: body({ mission_id: 'm' }), want: 'conflit' },
