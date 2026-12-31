@@ -2,6 +2,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2'
 import { corsHeaders } from '../_shared/cors.ts'
 import { CHANGED_MEANWHILE, CHECK_FAILED, MISSION_CLOSED, SCOPING_OPEN, isScoping, refuse, submittedStatus } from '../_shared/mission-steps.ts'
 import { mfaRefusal } from '../_shared/mfa.ts'
+import { isInMissionTeam, NOT_IN_TEAM } from '../_shared/mission-team.ts'
 import { notify } from '../_shared/notify.ts'
 
 Deno.serve(async (req) => {
@@ -162,13 +163,14 @@ Deno.serve(async (req) => {
     // 7. Check if submitter is the lead auditor → skip lead_review
     const { data: mission, error: missionError } = await supabaseAdmin
       .from('missions')
-      .select('lead_auditor_id, associate_id, status')
+      .select('id, lead_auditor_id, associate_id, status')
       .eq('id', assessment.mission_id)
       .single()
     if (missionError || !mission) {
       console.error('submit-assessment mission:', missionError?.message)
       return refuse(CHECK_FAILED, 500)
     }
+    if (!(await isInMissionTeam(supabaseAdmin, callerProfile.id, mission))) return refuse(NOT_IN_TEAM, 403)
     if (mission.status === 'closure') return refuse(MISSION_CLOSED, 409)
     if (isScoping(mission.status)) return refuse(SCOPING_OPEN, 409)
 
