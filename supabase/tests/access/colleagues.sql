@@ -152,9 +152,10 @@ begin
     select pg_temp.id('mission_close'), control_id, pg_temp.id('partant'), 'approved' from public.control_assessments where id = a[1]
     returning id into v_id;
   insert into ids values ('evaluation_partant', v_id);
-  -- Mission en validation client : un résultat par statut, chacun avec un constat.
+  -- Mission à l'étape des observations du client : un résultat par statut, chacun avec un constat.
   insert into public.missions (cabinet_id, client_id, framework_id, name, status, lead_auditor_id)
-    values (m.cabinet_id, m.client_id, m.framework_id, 'Test validation client', 'client_review', pg_temp.id('chef')) returning id into v_ver;
+    values (m.cabinet_id, m.client_id, m.framework_id, 'Test observations client', 'client_review', pg_temp.id('chef')) returning id into v_ver;
+  update public.missions set associate_id = pg_temp.id('organisation') where id = v_ver;
   insert into public.client_mission_access (contact_id, mission_id, permission, granted_by)
     values (pg_temp.id('contact'), v_ver, 'approver', pg_temp.id('chef'));
   foreach v_who in array array['draft', 'rejected', 'submitted', 'in_review', 'approved'] loop
@@ -167,12 +168,20 @@ begin
     insert into ids values ('client_' || v_who, v_id);
     insert into public.assessment_findings (assessment_id, ord, classification, description) values (v_id, 0, 'observation', 'Test');
   end loop;
-  -- Contestation en correction : ce que le client a vu, et une réponse pas encore transmise.
-  insert into public.result_contests (assessment_id, mission_id, reason, contested_by, shown_level, shown_findings, response, response_by, response_at)
-    values (pg_temp.id('client_draft'), v_ver, 'Motif', pg_temp.id('approbateur'), 'pc', '[{"description": "Copie vue"}]', 'Réponse à venir', pg_temp.id('auditeur'), now());
+  -- Observation retenue : contrôle rouvert, avec ce que le client a lu et une consigne interne.
+  insert into public.result_contests (assessment_id, mission_id, reason, contested_by, shown_level, shown_findings, decision, response, instruction, response_by, response_at)
+    values (pg_temp.id('client_draft'), v_ver, 'Motif', pg_temp.id('approbateur'), 'pc', '[{"description": "Copie vue"}]', 'changed', 'Réponse au client', 'Consigne interne', pg_temp.id('chef'), now());
   insert into ids values ('mission_client', v_ver);
   insert into public.assessment_observations (assessment_id, observation_text, observation_by) values (pg_temp.id('client_approved'), 'Question', pg_temp.id('approbateur'));
   update public.control_assessments set conformity_level = 'c', evidence_notes = 'Note interne' where id = pg_temp.id('client_in_review');
+  insert into public.mission_closure_requests (mission_id, requested_by, requested_at) values (v_ver, pg_temp.id('chef'), now());
+  insert into public.reports (mission_id, format, status, version, file_path) values (v_ver, 'pdf', 'ready', 1, 'test/rapport.pdf') returning id into v_id;
+  insert into ids values ('rapport', v_id);
+  insert into storage.objects (bucket_id, name) values ('mission-reports', 'test/rapport.pdf');
+  -- Mission dont le chef a aussi le droit de composer les équipes.
+  insert into public.missions (cabinet_id, client_id, framework_id, name, status, lead_auditor_id, associate_id)
+    values (m.cabinet_id, m.client_id, m.framework_id, 'Test équipe', 'client_review', pg_temp.id('affectation'), pg_temp.id('redacteur')) returning id into v_id;
+  insert into ids values ('mission_equipe', v_id);
   -- Mission qui démarre, et fiche client du cabinet pour les logos.
   insert into public.missions (cabinet_id, client_id, framework_id, name, status, lead_auditor_id)
     values (m.cabinet_id, m.client_id, m.framework_id, 'Test démarrage', 'initialization', pg_temp.id('chef')) returning id into v_id;
@@ -522,10 +531,11 @@ insert into essais (qui, quoi, attendu, sql) values
   ('approbateur', 'lire hors du portail le constat d''un résultat à valider', 'refus', $q$select 1 from public.assessment_findings where assessment_id = pg_temp.id('client_in_review')$q$),
   ('approbateur', 'lire hors du portail un résultat validé', 'refus', $q$select 1 from public.control_assessments where id = pg_temp.id('client_approved')$q$),
   ('approbateur', 'lire hors du portail le constat d''un résultat validé', 'refus', $q$select 1 from public.assessment_findings where assessment_id = pg_temp.id('client_approved')$q$),
-  ('approbateur', 'consulter un résultat à valider', 'permis', $q$select 1 from public.client_mission_results(pg_temp.id('mission_client')) r where r.assessment_id = pg_temp.id('client_in_review') and r.state = 'to_validate' and r.conformity_level = 'c' and jsonb_array_length(r.findings) = 1$q$),
-  ('approbateur', 'consulter un résultat validé', 'permis', $q$select 1 from public.client_mission_results(pg_temp.id('mission_client')) r where r.assessment_id = pg_temp.id('client_approved') and r.state = 'validated'$q$),
-  ('approbateur', 'revoir ce qui a été contesté', 'permis', $q$select 1 from public.client_mission_results(pg_temp.id('mission_client')) r where r.assessment_id = pg_temp.id('client_draft') and r.state = 'examining' and r.conformity_level = 'pc' and r.findings->0->>'description' = 'Copie vue'$q$),
-  ('approbateur', 'lire une réponse avant le renvoi du résultat', 'refus', $q$select 1 from public.client_mission_results(pg_temp.id('mission_client')) r where r.contests::text like '%Réponse à venir%'$q$),
+  ('approbateur', 'consulter un résultat transmis', 'permis', $q$select 1 from public.client_mission_results(pg_temp.id('mission_client')) r where r.assessment_id = pg_temp.id('client_approved') and not r.correcting and jsonb_array_length(r.findings) = 1$q$),
+  ('approbateur', 'consulter un résultat en relecture', 'refus', $q$select 1 from public.client_mission_results(pg_temp.id('mission_client')) r where r.assessment_id = pg_temp.id('client_in_review')$q$),
+  ('approbateur', 'revoir ce qu''il avait lu pendant la correction', 'permis', $q$select 1 from public.client_mission_results(pg_temp.id('mission_client')) r where r.assessment_id = pg_temp.id('client_draft') and r.correcting and r.conformity_level = 'pc' and r.findings->0->>'description' = 'Copie vue'$q$),
+  ('approbateur', 'lire la réponse à son observation', 'permis', $q$select 1 from public.client_mission_results(pg_temp.id('mission_client')) r where r.observations::text like '%Réponse au client%'$q$),
+  ('approbateur', 'lire la consigne donnée à l''auditeur', 'refus', $q$select 1 from public.client_mission_results(pg_temp.id('mission_client')) r where r::text like '%Consigne interne%'$q$),
   ('approbateur', 'consulter un résultat en relecture jamais contesté', 'refus', $q$select 1 from public.client_mission_results(pg_temp.id('mission_client')) r where r.assessment_id = pg_temp.id('client_submitted')$q$),
   ('approbateur', 'lire une note interne dans ses résultats', 'refus', $q$select 1 from public.client_mission_results(pg_temp.id('mission_client')) r where r::text like '%Note interne%'$q$),
   ('approbateur', 'lire le catalogue des questions', 'refus', $q$select 1 from public.questions$q$),
@@ -538,29 +548,46 @@ insert into essais (qui, quoi, attendu, sql) values
   ('chef', 'lire les contacts réservés au client', 'refus', $q$select 1 from public.client_mission_contacts()$q$),
   ('approbateur', 'lire la fiche du cabinet', 'refus', $q$select 1 from public.organizations o join public.missions m on m.cabinet_id = o.id where m.id = pg_temp.id('mission_client')$q$),
   ('approbateur', 'lire la fiche de son organisation', 'permis', $q$select 1 from public.organizations o join public.missions m on m.client_id = o.id where m.id = pg_temp.id('mission_client')$q$),
-  ('approbateur', 'lire directement les contestations', 'refus', $q$select 1 from public.result_contests$q$),
-  ('approbateur', 'compter ses résultats en attente', 'permis', $q$select 1 from public.client_pending_results() p where p.mission_id = pg_temp.id('mission_client') and p.pending = 1$q$),
-  ('approbateur', 'contester sans passer par le serveur', 'refus', $q$select public.decide_client_result(pg_temp.id('client_in_review'), pg_temp.id('approbateur'), false, 'x', false, null)$q$),
-  ('approbateur', 'valider en groupe sans passer par le serveur', 'refus', $q$select public.approve_client_results(pg_temp.id('mission_client'), pg_temp.id('approbateur'), array[pg_temp.id('client_in_review')])$q$),
-  ('approbateur', 'poser une question sur un résultat', 'permis', $q$insert into public.assessment_observations (assessment_id, observation_text, observation_by) values (pg_temp.id('client_in_review'), 'x', pg_temp.id('approbateur'))$q$),
-  ('approbateur', 'poser une question sur un résultat non transmis', 'refus', $q$insert into public.assessment_observations (assessment_id, observation_text, observation_by) values (pg_temp.id('client_submitted'), 'x', pg_temp.id('approbateur'))$q$),
+  ('approbateur', 'lire directement les observations', 'refus', $q$select 1 from public.result_contests$q$),
+  ('approbateur', 'faire une observation sans passer par le serveur', 'refus', $q$select public.add_client_observation(pg_temp.id('client_approved'), pg_temp.id('approbateur'), 'reconsider', 'x', null, null, null)$q$),
+  ('approbateur', 'écrire directement une observation', 'refus', $q$insert into public.result_contests (assessment_id, mission_id, reason) values (pg_temp.id('client_approved'), pg_temp.id('mission_client'), 'x')$q$),
+  ('approbateur', 'lire une demande de clôture', 'refus', $q$select 1 from public.mission_closure_requests$q$),
+  ('approbateur', 'lire un rapport non remis', 'refus', $q$select 1 from public.reports where id = pg_temp.id('rapport')$q$),
+  ('approbateur', 'lire le fichier d''un rapport non remis', 'refus', $q$select 1 from storage.objects where bucket_id = 'mission-reports'$q$),
+  ('chef', 'lire le rapport de sa mission', 'permis', $q$select 1 from public.reports where id = pg_temp.id('rapport')$q$),
+  ('chef', 'lire le fichier du rapport de sa mission', 'permis', $q$select 1 from storage.objects where bucket_id = 'mission-reports'$q$),
+  ('seul', 'lire le fichier du rapport d''un autre cabinet', 'refus', $q$select 1 from storage.objects where bucket_id = 'mission-reports' and name = 'test/rapport.pdf'$q$),
+  ('chef', 'modifier un rapport sans passer par le serveur', 'refus', $q$update public.reports set delivered_at = now() where id = pg_temp.id('rapport')$q$),
+  ('chef', 'remplacer le fichier du rapport', 'refus', $q$update storage.objects set metadata = '{}' where bucket_id = 'mission-reports'$q$),
+  ('chef', 'déposer un rapport sans passer par le serveur', 'refus', $q$insert into storage.objects (bucket_id, name) values ('mission-reports', 'test/autre.pdf')$q$),
+  ('approbateur', 'déposer un document sans passer par le serveur', 'refus', $q$insert into storage.objects (bucket_id, name) values ('observation-files', 'test/autre.pdf')$q$),
+  ('chef', 'lire une demande de clôture', 'permis', $q$select 1 from public.mission_closure_requests where mission_id = pg_temp.id('mission_client')$q$),
+  ('auditeur', 'lire une demande de clôture', 'refus', $q$select 1 from public.mission_closure_requests$q$),
+  ('chef', 'demander la clôture sans passer par le serveur', 'refus', $q$update public.mission_closure_requests set requested_at = now()$q$),
+  ('chef', 'clôturer par la fonction de la base', 'refus', $q$select public.close_mission(pg_temp.id('mission_client'), pg_temp.id('chef'), 'conformant', null, '{}')$q$),
+  ('auditeur', 'désigner un autre associé', 'refus', $q$select 1 where public.set_mission_associate(pg_temp.id('mission_client'), pg_temp.id('risques')) <> 'forbidden'$q$),
+  ('chef', 'remplacer un associé disponible', 'refus', $q$select 1 where public.set_mission_associate(pg_temp.id('mission_client'), pg_temp.id('risques')) <> 'forbidden'$q$),
+  ('affectation', 'désigner un autre associé', 'permis', $q$select 1 where public.set_mission_associate(pg_temp.id('mission_client'), pg_temp.id('risques')) = 'ok'$q$),
+  ('affectation', 'chef de mission qui compose les équipes : remplacer un associé disponible', 'refus', $q$select 1 where public.set_mission_associate(pg_temp.id('mission_equipe'), pg_temp.id('risques')) <> 'forbidden'$q$),
+  ('affectation', 'prendre la place d''un associé disponible', 'refus', $q$select 1 where public.set_mission_associate(pg_temp.id('mission_client'), pg_temp.id('affectation')) <> 'forbidden'$q$),
+  ('affectation', 'désigner un associé qui évalue des contrôles', 'refus', $q$select 1 where public.set_mission_associate(pg_temp.id('mission_client'), pg_temp.id('auditeur')) = 'ok'$q$),
+  ('chef', 'préparer la conclusion', 'permis', $q$select 1 where public.save_audit_conclusion(pg_temp.id('mission_client'), 'conformant', 'Texte') = 'ok'$q$),
+  ('auditeur', 'préparer la conclusion', 'refus', $q$select 1 where public.save_audit_conclusion(pg_temp.id('mission_client'), 'conformant', 'Texte') = 'ok'$q$),
+  ('approbateur', 'préparer la conclusion', 'refus', $q$select 1 where public.save_audit_conclusion(pg_temp.id('mission_client'), 'conformant', 'Texte') = 'ok'$q$),
+  ('chef', 'écrire la conclusion sans passer par la fonction', 'refus', $q$update public.missions set audit_conclusion = 'conformant' where id = pg_temp.id('mission_client')$q$),
+  ('affectation', 'désigner le chef comme associé', 'refus', $q$select 1 where public.set_mission_associate(pg_temp.id('mission_client'), pg_temp.id('chef')) = 'ok'$q$),
+  ('affectation', 'désigner un client comme associé', 'refus', $q$select 1 where public.set_mission_associate(pg_temp.id('mission_client'), pg_temp.id('approbateur')) = 'ok'$q$),
   ('seul', 'consulter les résultats du client d''un autre cabinet', 'refus', $q$select 1 from public.client_mission_results(pg_temp.id('mission_client'))$q$),
-  ('auditeur', 'lire la contestation de son contrôle', 'permis', $q$select 1 from public.result_contests where assessment_id = pg_temp.id('client_draft')$q$),
-  ('chef', 'lire les contestations de sa mission', 'permis', $q$select 1 from public.result_contests where mission_id = pg_temp.id('mission_client')$q$),
-  ('risques', 'lire les contestations d''une mission sans y travailler', 'refus', $q$select 1 from public.result_contests$q$),
-  ('auditeur', 'répondre à une contestation sans passer par le serveur', 'refus', $q$update public.result_contests set response = 'x' where assessment_id = pg_temp.id('client_draft')$q$),
-  ('serveur', 'contester : copie, trace et brouillon', 'permis', $q$with x as materialized (select public.decide_client_result(pg_temp.id('client_in_review'), pg_temp.id('approbateur'), false, 'Motif', false, null) ok) select 1 from x where ok$q$),
-  ('serveur', 'valider un résultat', 'permis', $q$select 1 where public.decide_client_result(pg_temp.id('client_in_review'), pg_temp.id('approbateur'), true, null, false, null)$q$),
-  ('serveur', 'valider une version non relue', 'refus', $q$insert into public.result_contests (id, assessment_id, mission_id, reason) values ('00000000-0000-4000-8000-0000000000c1', pg_temp.id('client_in_review'), pg_temp.id('mission_client'), 'x'); select 1 where public.decide_client_result(pg_temp.id('client_in_review'), pg_temp.id('approbateur'), true, null, false, null)$q$),
-  ('serveur', 'valider avec réserve la version relue', 'permis', $q$insert into public.result_contests (id, assessment_id, mission_id, reason) values ('00000000-0000-4000-8000-0000000000c1', pg_temp.id('client_in_review'), pg_temp.id('mission_client'), 'x'); select 1 where public.decide_client_result(pg_temp.id('client_in_review'), pg_temp.id('approbateur'), true, 'Réserve', true, '00000000-0000-4000-8000-0000000000c1')$q$),
-  ('approbateur', 'répondre à sa propre question', 'refus', $q$insert into public.assessment_observations (assessment_id, observation_text, observation_by, response_text) values (pg_temp.id('client_in_review'), 'x', pg_temp.id('approbateur'), 'Accordé')$q$),
+  ('auditeur', 'lire l''observation sur son contrôle', 'permis', $q$select 1 from public.result_contests where assessment_id = pg_temp.id('client_draft')$q$),
+  ('chef', 'lire les observations de sa mission', 'permis', $q$select 1 from public.result_contests where mission_id = pg_temp.id('mission_client')$q$),
+  ('risques', 'lire les observations d''une mission sans y travailler', 'refus', $q$select 1 from public.result_contests$q$),
+  ('auditeur', 'répondre à une observation sans passer par le serveur', 'refus', $q$update public.result_contests set response = 'x' where assessment_id = pg_temp.id('client_draft')$q$),
+  ('serveur', 'observation : copie de ce que le client a lu', 'permis', $q$with x as materialized (select public.add_client_observation(pg_temp.id('client_approved'), pg_temp.id('approbateur'), 'reserve', 'Motif', null, null, null) r) select 1 from x where r = 'ok'$q$),
+  ('serveur', 'observation pendant une correction', 'refus', $q$select 1 where public.add_client_observation(pg_temp.id('client_draft'), pg_temp.id('approbateur'), 'reconsider', 'Motif', null, null, null) = 'ok'$q$),
+  ('serveur', 'observation après la clôture', 'refus', $q$select 1 where public.add_client_observation(pg_temp.id('evaluation_partant'), pg_temp.id('approbateur'), 'reconsider', 'Motif', null, null, null) = 'ok'$q$),
+  ('serveur', 'clôturer pendant une correction', 'refus', $q$select 1 where public.close_mission(pg_temp.id('mission_client'), pg_temp.id('chef'), 'conformant', null, '{}') = 'ok'$q$),
   ('chef', 'répondre à une question du client', 'permis', $q$update public.assessment_observations set response_text = 'Réponse', response_by = pg_temp.id('chef'), response_action = 'kept', response_at = now() where assessment_id = pg_temp.id('client_approved')$q$),
   ('chef', 'réécrire la question du client', 'refus', $q$update public.assessment_observations set observation_text = 'y'$q$),
-  ('serveur', 'contester un résultat déjà validé', 'refus', $q$select 1 where public.decide_client_result(pg_temp.id('client_approved'), pg_temp.id('approbateur'), false, 'Motif', false, null)$q$),
-  ('serveur', 'valider en groupe un résultat sans écart', 'permis', $q$select 1 from public.approve_client_results(pg_temp.id('mission_client'), pg_temp.id('approbateur'), array[pg_temp.id('client_in_review')])$q$),
-  ('serveur', 'valider en groupe un résultat contesté', 'refus', $q$insert into public.result_contests (assessment_id, mission_id, reason) values (pg_temp.id('client_in_review'), pg_temp.id('mission_client'), 'x'); select 1 from public.approve_client_results(pg_temp.id('mission_client'), pg_temp.id('approbateur'), array[pg_temp.id('client_in_review')])$q$),
-  ('serveur', 'valider en groupe un écart', 'refus', $q$update public.control_assessments set conformity_level = 'pc' where id = pg_temp.id('client_in_review'); select 1 from public.approve_client_results(pg_temp.id('mission_client'), pg_temp.id('approbateur'), array[pg_temp.id('client_in_review')])$q$),
-  ('serveur', 'valider en groupe un résultat en correction', 'refus', $q$select 1 from public.approve_client_results(pg_temp.id('mission_client'), pg_temp.id('approbateur'), array[pg_temp.id('client_draft'), pg_temp.id('client_submitted')])$q$),
   ('auditeur', 'lire son constat en correction', 'permis', $q$select 1 from public.assessment_findings where assessment_id = pg_temp.id('client_draft')$q$),
   ('chef', 'lire un résultat en relecture', 'permis', $q$select 1 from public.control_assessments where id = pg_temp.id('client_submitted')$q$),
   ('serveur', 'supprimer un auditeur sans perdre ses évaluations', 'permis', $q$delete from public.users where id = pg_temp.id('partant'); select 1 from public.control_assessments where id = pg_temp.id('evaluation_partant') and auditor_id is null$q$),

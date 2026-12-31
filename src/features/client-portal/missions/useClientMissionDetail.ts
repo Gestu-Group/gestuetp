@@ -16,7 +16,11 @@ export interface ClientMissionDetail extends MissionContact, Pick<ClientMission,
   cabinet_id: string
   client_id: string | null
   client_name: string | null
-  /** Le client se prononce sur les résultats ; sinon il les consulte (contrôle d'un régulateur). */
+  /** Fin du délai de réponse sur les résultats. */
+  observations_due_date: string | null
+  audit_conclusion: string | null
+  audit_conclusion_comment: string | null
+  /** Le client peut envoyer des observations ; sinon il consulte les résultats (contrôle d'un régulateur). */
   asks_decision: boolean
 }
 
@@ -55,7 +59,7 @@ export function useClientMissionDetail(missionId: string | undefined): UseClient
 
     // Fetch mission (sans join pour éviter erreur 300)
     const missionRes = await fetch(
-      `${baseUrl}/rest/v1/missions?id=eq.${missionId}&select=id,name,status,start_date,end_date,cabinet_id,framework_id,client_id,kind,workflow_version,workflow_disabled_steps`,
+      `${baseUrl}/rest/v1/missions?id=eq.${missionId}&select=id,name,status,start_date,end_date,cabinet_id,framework_id,client_id,kind,workflow_version,workflow_disabled_steps,observations_due_date,audit_conclusion,audit_conclusion_comment`,
       { headers, signal }
     )
     if (signal?.aborted) return
@@ -112,6 +116,9 @@ export function useClientMissionDetail(missionId: string | undefined): UseClient
       client_id: (m.client_id as string | null) ?? null,
       client_name: clientName,
       asks_decision: hasClientReviewPhase(m),
+      observations_due_date: (m.observations_due_date as string | null) ?? null,
+      audit_conclusion: (m.audit_conclusion as string | null) ?? null,
+      audit_conclusion_comment: (m.audit_conclusion_comment as string | null) ?? null,
       // Réponse REST non typée : colonnes fixées par le select ci-dessus.
       kind: (m.kind as ClientMission['kind']) ?? null,
       workflow_version: (m.workflow_version as ClientMission['workflow_version']) ?? null,

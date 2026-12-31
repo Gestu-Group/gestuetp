@@ -25,7 +25,7 @@ const CONFIG: Record<NotificationType, NotifTypeConfig> = {
   mission_closure: { label: 'Clôture', tone: 'green', Icon: Flag },
   invitation: { label: 'Invitation', tone: 'forest', Icon: UserPlus },
   support: { label: 'Support', tone: 'gold', Icon: LifeBuoy },
-  client_review: { label: 'Validation client', tone: 'gold', Icon: ClipboardCheck },
+  client_review: { label: 'Résultats transmis', tone: 'gold', Icon: ClipboardCheck },
   mission_assigned: { label: 'Affectation', tone: 'forest', Icon: Briefcase },
   car: { label: 'Action corrective', tone: 'gold', Icon: ListChecks },
   admin_view: { label: 'Consultation', tone: 'gray', Icon: Eye },

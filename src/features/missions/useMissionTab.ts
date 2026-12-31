@@ -9,6 +9,8 @@ interface UseMissionTabResult {
   setActiveTab: (tab: MissionTab) => void
   /** Évaluation à ouvrir dans les Travaux. */
   assessmentId: string | null
+  /** Contrôle dont l'observation du client est à ouvrir. */
+  observedId: string | null
   openAssessment: (assessmentId: string) => void
   /** Change à chaque arrivée sur une évaluation, même si l'onglet Travaux est déjà affiché. */
   visitKey: string
@@ -37,7 +39,7 @@ export function useMissionTab(role: { isPrivileged: boolean; loading: boolean },
       if (ac.signal.aborted) return
       if (error) console.error('useMissionTab:', error.message)
       const tab = clientResponseTab((data ?? undefined) as TargetAssessment | undefined, profile?.id, role.isPrivileged)
-      setParams(tab === 'fieldwork' ? { tab, assessment: assessmentId } : { tab }, { replace: true })
+      setParams(tab === 'fieldwork' ? { tab, assessment: assessmentId } : { tab, observation: assessmentId }, { replace: true })
     })()
     return () => ac.abort()
   }, [choosing, isRoleKnown, assessmentId, profile?.id, role.isPrivileged, setParams])
@@ -46,6 +48,7 @@ export function useMissionTab(role: { isPrivileged: boolean; loading: boolean },
     activeTab: forbidden ? 'overview' : askedTab,
     setActiveTab: useCallback((tab) => { if (tab !== askedTab) setParams({ tab }) }, [askedTab, setParams]),
     assessmentId,
+    observedId: params.get('observation'),
     openAssessment: useCallback((assessment) => setParams({ tab: 'fieldwork', assessment }), [setParams]),
     visitKey: assessmentId ? key : 'travaux',
     choosing,

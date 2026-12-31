@@ -87,7 +87,7 @@ const aiLimits: Scenario[] = [
 ]
 
 /** Approbateur invité par le cabinet : son compte est rattaché au cabinet (org), sa fiche contact au client (ent). */
-const clientReview = body({ assessment_id: 'a', decision: 'approved' })
+const clientReview = body({ step: 'submit', assessment_id: 'a', kind: 'reconsider', text: 'Preuve oubliée' })
 const invited: Partial<Persona> = { role: 'client', team: true, row: { status: 'client_review' } }
 
 export const SCENARIOS: Scenario[] = [

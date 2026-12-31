@@ -14,7 +14,7 @@ const STATUS_LABELS: Record<string, string> = {
   planning: 'Planification',
   fieldwork: 'Terrain',
   internal_review: 'Revue interne',
-  client_review: 'Revue client',
+  client_review: 'Observations client',
   closure: 'Clôture',
 }
 

@@ -82,9 +82,10 @@ export function buildSampleReportData(): AuditReportData {
     clientReserves: [{
       assessmentId: 'a4', expressedAt: '2026-03-18T10:00:00Z', expressedBy: 'Fatou Fall',
       text: 'Nous maintenons que les journaux des serveurs critiques sont bien exploités.',
-      position: 'Les journaux des serveurs critiques sont relus chaque semaine.',
+      decision: 'kept',
       response: 'La relecture manuelle ne remplace pas une centralisation. Le constat est maintenu.',
     }],
+    clientObservations: { total: 1, unexamined: 0 },
     evidenceDocs: [
       { id: 'e1', file_name: 'Politique_SSI_v3.pdf', document_type: 'Politique', created_at: '2026-03-05' },
       { id: 'e2', file_name: 'Registre_sauvegardes.xlsx', document_type: 'Preuve', created_at: '2026-03-10' },

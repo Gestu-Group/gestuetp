@@ -18,7 +18,7 @@ export function ClientMissionCard({ mission, waiting, complete }: ClientMissionC
   const turn = waiting ? 'Action attendue'
     : mission.status === 'closure' ? 'Clôturée'
       : mission.permission === 'viewer' ? 'Consultation seulement'
-        : mission.status === 'client_review' && hasClientReviewPhase(mission) ? 'Validation en cours'
+        : mission.status === 'client_review' && hasClientReviewPhase(mission) ? 'Résultats transmis'
           : complete ? `Votre ${providerTerm} travaille` : null
 
   return (

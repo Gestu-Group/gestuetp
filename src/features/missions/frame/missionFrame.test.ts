@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import type { ObservationCounts } from '../client-review/observationState'
 import type { AssessmentStatus, MissionStatus } from '../../../types/database.types'
 import type { DomainWithControls } from '../../frameworks/useFrameworkDetail'
 import { conformityOf, countControls, scopeDomains, type CountedAssessment } from './missionCounts'
@@ -76,7 +77,7 @@ describe('étapes', () => {
 describe('prochaine action', () => {
   const none = { assigned: 0, toEvaluate: 0, returned: 0, toDecide: 0 }
   const input = (status: MissionStatus, over: Partial<NextActionInput> = {}): NextActionInput => ({
-    mission: { status, audit_conclusion: null }, role: 'lead', mine: none, unassigned: 0, returned: 0, canClose: false, clientName: 'Banque Témoin',
+    mission: { status, audit_conclusion: null, observations_due_date: null }, role: 'lead', mine: none, unassigned: 0, returned: 0, canClose: false, clientName: 'Banque Témoin',
     counts: { total: 10, evaluated: 10, approved: 10, toValidate: 0, toEvaluate: 0 }, ...over,
   })
   it('demande de décider avant d’évaluer', () => {
@@ -89,8 +90,21 @@ describe('prochaine action', () => {
     expect(computeNextAction(input('fieldwork', { role: 'auditor', mine: { ...none, assigned: 4 } })).active).toBe(false)
     expect(computeNextAction(input('client_review', { role: 'auditor', mine: { ...none, assigned: 4, returned: 1 } })).title).toBe('Corrigez 1 contrôle renvoyé')
   })
-  it('attend le client sans rien demander', () => {
-    const counts = { total: 10, evaluated: 10, approved: 7, toValidate: 3, toEvaluate: 0 }
-    expect(computeNextAction(input('client_review', { counts })).active).toBe(false)
+  const observed = (over: Partial<ObservationCounts> = {}, rest: Partial<NonNullable<NextActionInput['followUp']>> = {}): NextActionInput['followUp'] =>
+    ({ observations: { total: 0, toExamine: 0, correcting: 0, reserves: 0, ...over }, requested: false, returned: false, report: 'none', ...rest })
+  it('n’attend jamais le client pour clôturer', () => {
+    expect(computeNextAction(input('client_review', { canClose: true, followUp: observed() }))).toMatchObject({ active: true, title: 'Vous pouvez préparer la clôture', detail: 'Banque Témoin n’a envoyé aucune observation. Sa réponse n’est pas obligatoire.' })
+  })
+  it('fait passer les observations avant la clôture', () => {
+    expect(computeNextAction(input('client_review', { canClose: true, followUp: observed({ total: 2, toExamine: 2 }) })).title).toBe('Examinez 2 observations de Banque Témoin')
+    expect(computeNextAction(input('client_review', { followUp: observed({ total: 1, correcting: 1 }) }))).toMatchObject({ active: false, title: '1 contrôle est en correction' })
+  })
+  it('réserve la clôture à l’associé', () => {
+    const asked = observed({}, { requested: true })
+    expect(computeNextAction(input('client_review', { canClose: true, role: 'associate', followUp: asked }))).toMatchObject({ active: true, title: 'Relisez la conclusion, puis clôturez la mission' })
+    expect(computeNextAction(input('client_review', { canClose: true, role: 'associate', followUp: observed() })).active).toBe(false)
+    expect(computeNextAction(input('client_review', { canClose: true, followUp: asked })).active).toBe(false)
+    expect(computeNextAction(input('client_review', { canClose: true, followUp: observed({}, { returned: true }) })).title).toBe('Reprenez la conclusion d’audit')
+    expect(computeNextAction(input('client_review', { canClose: true, role: 'associate', alsoAssociate: true, followUp: observed({ total: 1 }) })).title).toBe('Vous pouvez clôturer la mission')
   })
 })

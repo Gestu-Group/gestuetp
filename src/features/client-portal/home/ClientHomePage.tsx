@@ -2,7 +2,7 @@ import { useAuth } from '../../../hooks/useAuth'
 import { LoadingSpinner } from '../../../components/ui/LoadingSpinner'
 import { useVocab } from '../../edition/useVocab'
 import { hasClientReviewPhase } from '../../missions/mission-constants'
-import { taskSummary, type ClientTask } from './clientTasks'
+import { readingTask, taskSummary, type ClientTask } from './clientTasks'
 import { FirstSteps } from './FirstSteps'
 import { HomeMissions } from './HomeMissions'
 import { CARD, HomeSection } from './HomeSection'
@@ -44,12 +44,10 @@ function HomeContent({ home, readOnly }: { home: ClientHomeApi; readOnly: boolea
 
   const only = missions.length === 1 ? missions[0] : null
   const starting = only !== null && (only.status === 'initialization' || only.status === 'scoping')
-  // Contrôle clôturé : le client n'a rien à décider, mais il peut lire les résultats et adresser ses remarques.
-  const toRead = missions.filter((m) => m.status === 'closure' && !hasClientReviewPhase(m)).sort((a, b) => (b.end_date ?? '').localeCompare(a.end_date ?? ''))[0]
-  const reading: ClientTask | null = toRead ? {
-    id: 'lire', kind: 'results', missionId: toRead.id, title: 'Lire les résultats', context: toRead.name, due: null, late: false, blocking: false,
-    detail: toRead.permission === 'viewer' ? 'Consultation seulement' : 'Vous pouvez adresser vos remarques', button: 'Consulter', to: `/client/missions/${toRead.id}?onglet=resultats`,
-  } : null
+  // Un contrôle clôturé suffit : les plus anciens restent dans la liste des missions.
+  const byDate = [...missions].sort((a, b) => (b.end_date ?? '').localeCompare(a.end_date ?? ''))
+  const lastClosed = byDate.find((m) => m.status === 'closure' && readingTask(m) !== null)
+  const reading = byDate.filter((m) => m.status === 'client_review' || m === lastClosed).map(readingTask).filter((t): t is ClientTask => t !== null)
 
   return (
     <>
@@ -57,12 +55,12 @@ function HomeContent({ home, readOnly }: { home: ClientHomeApi; readOnly: boolea
         <div className="min-w-0 space-y-6">
           <TodoSection tasks={tasks} failed={failed} readOnly={readOnly} onRetry={home.refetch} />
           <LaterSection tasks={later} />
-          {reading && (
+          {reading.length > 0 && (
             <HomeSection id="facultatif" title="Facultatif">
-              <ul className={`overflow-hidden ${CARD}`}><TaskRow task={reading} icon="optional" /></ul>
+              <ul className={`divide-y divide-gray-200 overflow-hidden ${CARD}`}>{reading.map((t) => <TaskRow key={t.id} task={t} icon="optional" />)}</ul>
             </HomeSection>
           )}
-          {starting && <FirstSteps asksDecision={hasClientReviewPhase(only)} approverTerm={vocab.clientApproverTerm} />}
+          {starting && <FirstSteps asksDecision={hasClientReviewPhase(only)} />}
         </div>
         <div className="min-w-0 space-y-6">
           {(interview !== null || home.interviewFailed) && (

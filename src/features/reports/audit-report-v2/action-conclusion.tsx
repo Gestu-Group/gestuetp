@@ -1,7 +1,7 @@
 import { View, Text } from '@react-pdf/renderer'
-import { generateActionPlanNarrative, generateConclusionNarrative, reservesConclusion } from '../auditReportNarratives'
+import { generateActionPlanNarrative, generateConclusionNarrative, observationsConclusion } from '../auditReportNarratives'
 import type { AssessmentWithControl } from '../audit-report/context'
-import { Prose, SectionBanner, PdfTable } from './components'
+import { Field, Prose, SectionBanner, PdfTable } from './components'
 import { resolveBody } from '../report-kit/theme'
 import type { SectionProps } from './sections'
 
@@ -39,13 +39,14 @@ export function ActionPlanSection({ data, theme, num, title, lead, options }: Se
 }
 
 export function ConclusionSection({ data, theme, num, title, lead, bodyOverride }: SectionProps): JSX.Element {
-  const reserves = data.clientReserves?.length ?? 0
+  const comment = data.mission.audit_conclusion_comment?.trim()
   return (
     <View>
       <SectionBanner num={num} title={title} lead={lead} theme={theme} />
       <Prose paragraphs={resolveBody(bodyOverride, generateConclusionNarrative(data))} />
-      {/* Ajouté aussi à une conclusion rédigée par le cabinet : les réserves ne se masquent pas. */}
-      {reserves > 0 ? <Prose paragraphs={[reservesConclusion(reserves)]} /> : null}
+      {/* Ajoutés aussi à un texte personnalisé par le cabinet : ni la conclusion de l'équipe ni les réserves ne se masquent. */}
+      {comment ? <Field label="Commentaire de l'équipe d'audit" text={comment} /> : null}
+      <Prose paragraphs={observationsConclusion(data)} />
     </View>
   )
 }

@@ -21,7 +21,7 @@ export function ClientAccessCard({ provider, missions, loading, failed, onRetry 
   const answers = 'Vous répondez et déposez des documents.'
   // Chez un régulateur, l'assujetti ne valide pas les résultats.
   const rights: Record<string, { label: string; text: string }> = {
-    approver: { label: vocab.clientApproverTerm, text: isRegul ? answers : 'Vous répondez, déposez des documents et validez les résultats.' },
+    approver: { label: vocab.clientApproverTerm, text: isRegul ? answers : 'Vous répondez, déposez des documents, envoyez des observations et émettez des réserves.' },
     contributor: { label: vocab.clientContributorTerm, text: answers },
   }
   const readOnly = { label: vocab.clientViewerTerm, text: 'Vous consultez sans modifier.' }

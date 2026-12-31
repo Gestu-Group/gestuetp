@@ -1,30 +1,32 @@
 import { describe, expect, it } from 'vitest'
 import { conformityScore } from '../../../../lib/conformity'
-import { countResults, domainScores, inView, isReturned, needsExam, scoreBand, type ClientFinding, type ClientResult } from './clientResults'
+import { domainScores, hasGap, inView, isUpdated, isWaiting, scoreBand, type ClientObservation, type ClientFinding, type ClientResult } from './clientResults'
 
 const finding = (classification: ClientFinding['classification']): ClientFinding =>
   ({ id: 'f', classification, description: 'd', risk: null, recommendation: null, priority: null, proposed_deadline: null })
-const contest = { id: 'c', reason: 'r', contested_at: '2026-12-01', previous_level: 'pc', response: null, response_at: null }
+const observation = (over: Partial<ClientObservation> = {}): ClientObservation => ({
+  id: 'o', kind: 'reconsider', reason: 'r', contested_at: '2026-12-01', file_name: null, author: 'A', mine: true, previous_level: 'pc', previous_findings: [],
+  decision: null, response: null, response_at: null, responder: null, ...over,
+})
 const result = (over: Partial<ClientResult> = {}): ClientResult => ({
-  id: 'a', controlId: 'k', code: 'A.1', name: 'n', requirement: null, domainId: 'd', domainName: 'D',
-  state: 'to_validate', level: 'c', findings: [], contests: [], reserve: null, ...over,
+  id: 'a', controlId: 'k', code: 'A.1', name: 'n', requirement: null, domainId: 'd', domainName: 'D', correcting: false, level: 'c', findings: [], observations: [], ...over,
 })
 
-describe('résultats à valider par le client', () => {
-  it('ne regroupe que les résultats sans écart et jamais contestés', () => {
-    expect(needsExam(result({ findings: [finding('observation')] }))).toBe(false)
-    expect(needsExam(result({ level: 'na' }))).toBe(false)
-    expect(needsExam(result({ level: 'lc' }))).toBe(true)
-    expect(needsExam(result({ level: null }))).toBe(true)
-    expect(needsExam(result({ findings: [finding('minor_nc')] }))).toBe(true)
-    expect(needsExam(result({ contests: [contest] }))).toBe(true)
+describe('résultats lus par le client', () => {
+  it('distingue les écarts', () => {
+    expect(hasGap(result({ findings: [finding('observation')] }))).toBe(false)
+    expect(hasGap(result({ level: 'na' }))).toBe(false)
+    expect(hasGap(result({ level: 'lc' }))).toBe(true)
+    expect(hasGap(result({ findings: [finding('minor_nc')] }))).toBe(true)
   })
-  it('garde un résultat contesté visible jusqu\'à son renvoi', () => {
-    const results = [result(), result({ state: 'examining', contests: [contest] }), result({ state: 'reviewing', contests: [contest] }), result({ state: 'validated' })]
-    expect(countResults(results)).toEqual({ total: 4, toValidate: 1, contested: 2, validated: 1 })
-    expect(results.filter((r) => inView(r, 'contestes'))).toHaveLength(2)
-    expect(isReturned(results[1])).toBe(false)
-    expect(isReturned(result({ contests: [contest] }))).toBe(true)
+  it('suit une observation jusqu’au nouveau résultat', () => {
+    expect(isWaiting(result({ observations: [observation()] }))).toBe(true)
+    const kept = result({ observations: [observation({ decision: 'changed' }), observation({ decision: 'kept' })] })
+    expect([isWaiting(kept), isUpdated(kept)]).toEqual([false, false])
+    const changed = result({ observations: [observation({ decision: 'changed' })] })
+    expect(isUpdated(changed)).toBe(true)
+    expect(isUpdated({ ...changed, correcting: true })).toBe(false)
+    expect([result(), changed].filter((r) => inView(r, 'observations'))).toHaveLength(1)
   })
   it('calcule le score par domaine comme l\'équipe d\'audit', () => {
     expect(domainScores([result(), result({ level: 'nc' }), result({ level: 'na' }), result({ domainId: 'e', level: null })]))

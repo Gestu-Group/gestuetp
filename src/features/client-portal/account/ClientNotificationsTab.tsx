@@ -29,7 +29,7 @@ function Preferences({ userId, email, onRetry }: { userId: string; email: string
   }
 
   const types: { type: NotificationType; label: string; text: string }[] = [
-    { type: 'client_review', label: 'Résultats à valider', text: `Quand ${provider} vous transmet des résultats.` },
+    { type: 'client_review', label: 'Résultats et rapport', text: `Quand ${provider} vous transmet des résultats, répond à une observation ou vous remet le rapport.` },
     { type: 'car', label: 'Actions correctives', text: `Quand ${provider} accepte votre réponse ou demande une précision.` },
     { type: 'invitation', label: 'Échanges et relances', text: `Quand ${provider} demande un document, envoie un questionnaire, prévoit un entretien ou vous relance.` },
   ]

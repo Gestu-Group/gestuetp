@@ -1,5 +1,5 @@
 import { View, Text, StyleSheet } from '@react-pdf/renderer'
-import { describeVerdict, generateContextNarrative, generateMethodologyNarrative, generateExecutiveNarrative, generateDomainNarrative } from '../auditReportNarratives'
+import { verdictOf, generateContextNarrative, generateMethodologyNarrative, generateExecutiveNarrative, generateDomainNarrative } from '../auditReportNarratives'
 import { resolveBody } from '../report-kit/theme'
 import { Prose, SectionBanner, H3 } from './components'
 import { RadarChart } from './charts'
@@ -68,8 +68,8 @@ export function MethodologySection({ data, theme, num, title, lead, bodyOverride
 
 export function SynthesisSection({ data, theme, num, title, lead }: SectionProps): JSX.Element {
   const t = data.totals
-  const v = describeVerdict(t.conformityScore, t.ncMajor)
-  const vColor = v.label === 'Favorable' ? '#15803d' : v.label === 'Favorable avec réserves' ? theme.accent : v.label === 'Réservée' ? '#c2410c' : '#b91c1c'
+  const v = verdictOf(data)
+  const vColor = { good: '#15803d', mixed: theme.accent, poor: '#c2410c', bad: '#b91c1c' }[v.tone]
   return (
     <View>
       <SectionBanner num={num} title={title} lead={lead} theme={theme} />

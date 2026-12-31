@@ -10,7 +10,7 @@ const STAGE_LABEL: Record<ValidationEvent['stage'], string> = {
   auditor_submitted: 'Soumission auditeur',
   lead_review: 'Revue chef de mission',
   associate_review: 'Revue associé',
-  client_review: 'Revue client',
+  client_review: 'Client',
 }
 
 function fmt(date: string): string {

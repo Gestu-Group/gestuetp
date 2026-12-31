@@ -274,7 +274,7 @@ END $$;
 --   initialization : 5 contrôles (mission tout juste démarrée)
 --   fieldwork      : 50% des contrôles (en cours)
 --   internal_review: 85% des contrôles (auditeur finalise)
---   client_review  : 100% (auditeur a fini, attend validation client)
+--   client_review  : 100% (auditeur a fini, résultats transmis au client)
 --   closure        : 100% (mission close)
 --
 -- La sélection des contrôles partiels utilise md5(control_id || mission_id)

@@ -2,7 +2,7 @@ import { useAuth } from '../../../../hooks/useAuth'
 import { ObservationThread } from '../ObservationThread'
 import { useControlObservations } from '../useControlObservations'
 
-/** Questions du client à l'équipe d'audit : elles n'arrêtent pas la validation. */
+/** Questions du client à l'équipe d'audit : elles ne changent pas le résultat. */
 export function ResultQuestions({ assessmentId, canContribute }: { assessmentId: string; canContribute: boolean }): JSX.Element {
   const { profile } = useAuth()
   const obs = useControlObservations(assessmentId)
@@ -12,7 +12,7 @@ export function ResultQuestions({ assessmentId, canContribute }: { assessmentId:
     <section className="bg-white border border-gray-200 rounded-xl p-5 space-y-3">
       <div>
         <h3 className="text-[14px] font-bold text-gray-900">Questions à l&apos;équipe d&apos;audit</h3>
-        <p className="text-[13px] text-gray-600">Une question ne conteste pas le résultat et ne remplace pas votre décision.</p>
+        <p className="text-[13px] text-gray-600">Une question ne change pas le résultat.</p>
       </div>
       {obs.loadingObs ? <p className="text-[13px] text-gray-600">Chargement des échanges</p>
         : obs.loadError ? <p role="alert" className="text-[13px] text-[#A93226]">Les échanges n&apos;ont pas pu être chargés. Rechargez la page.</p>
