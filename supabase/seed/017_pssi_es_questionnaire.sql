@@ -191,7 +191,7 @@ insert into public.questions (template_id, code, text, description, question_typ
  'boolean', null, true, 28),
 
 ('00000000-0000-0000-0000-000000000025', 'INC-02',
- 'Combien d''incidents de sécurité majeurs avez-vous subi au cours des 12 derniers mois ?',
+ 'Combien d''incidents de sécurité majeurs avez-vous subis au cours des 12 derniers mois ?',
  null,
  'single_choice', '["Aucun", "1 à 3", "4 à 10", "Plus de 10"]', true, 29),
 

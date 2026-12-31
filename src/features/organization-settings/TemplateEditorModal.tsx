@@ -1,4 +1,5 @@
-import { useState, lazy, Suspense } from 'react'
+import { useState, Suspense } from 'react'
+import { lazyPart } from '../../lib/lazyLoad'
 import { X, Plus } from 'lucide-react'
 import { DOCUMENT_CATALOGS, getSectionCatalog } from '../reports/document-catalogs'
 import { TemplateTextsFields } from './TemplateTextsFields'
@@ -7,7 +8,7 @@ import { useTemplateRows } from './useTemplateRows'
 import type { ReportDocumentType, ReportTemplate, ReportTemplateInsert } from '../../types/database.types'
 import { useToast } from '../../hooks/useToast'
 
-const TemplatePreviewPane = lazy(() => import('./TemplatePreviewPane'))
+const TemplatePreviewPane = lazyPart(() => import('./TemplatePreviewPane'))
 
 interface Result { ok: boolean; error?: string }
 

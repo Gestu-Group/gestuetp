@@ -1,4 +1,5 @@
-import { lazy, Suspense, useMemo, useState } from 'react'
+import { Suspense, useMemo, useState } from 'react'
+import { lazyPart } from '../../../lib/lazyLoad'
 import { EmptyState } from '../../../components/ui/EmptyState'
 import { ErrorAlert } from '../../../components/ui/ErrorAlert'
 import { LoadingSpinner } from '../../../components/ui/LoadingSpinner'
@@ -27,7 +28,7 @@ import { useClosureActions } from './useClosureActions'
 import { useConclusion } from './useConclusion'
 
 // Aperçu react-pdf chargé à la demande : hors du chargement initial.
-const AuditReportV2Modal = lazy(() => import('../../reports/audit-report-v2/AuditReportV2Modal'))
+const AuditReportV2Modal = lazyPart(() => import('../../reports/audit-report-v2/AuditReportV2Modal'))
 
 interface MissionClosureTabProps {
   mission: MissionDetail

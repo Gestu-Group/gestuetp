@@ -1,4 +1,5 @@
-import { lazy, Suspense, useState } from 'react'
+import { Suspense, useState } from 'react'
+import { lazyPart } from '../../../../lib/lazyLoad'
 import { SECONDARY_BUTTON } from '../../../../components/ui/buttonStyles'
 import { useToast } from '../../../../hooks/useToast'
 import type { ClientContact } from '../../../../types/database.types'
@@ -8,7 +9,7 @@ import { AREA, HINT, LABEL } from '../../scoping/formStyles'
 import type { PlannedInterview } from '../usePlanningData'
 import { generateCompteRendu } from './interviewHelpers'
 
-const InterviewCRV2Modal = lazy(() => import('../../../reports/interview-cr-v2/InterviewCRV2Modal'))
+const InterviewCRV2Modal = lazyPart(() => import('../../../reports/interview-cr-v2/InterviewCRV2Modal'))
 export type CRPreview = CRData & { templateSections?: { key: string; visible: boolean; options?: Record<string, unknown> }[] | null; templateTexts?: Record<string, string> | null }
 
 export interface InterviewNotesProps {

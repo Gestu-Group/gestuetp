@@ -56,6 +56,9 @@ body {
   input[type="tel"],
   input[type="number"],
   input[type="date"],
+  input[type="time"],
+  input[type="datetime-local"],
+  input[type="month"],
   textarea,
   select {
     font-family: var(--font-sans);
@@ -80,10 +83,27 @@ body {
   input[type="tel"]:focus,
   input[type="number"]:focus,
   input[type="date"]:focus,
+  input[type="time"]:focus,
+  input[type="datetime-local"]:focus,
+  input[type="month"]:focus,
   textarea:focus,
   select:focus {
     border-color: var(--color-forest-500);
     box-shadow: 0 0 0 3px var(--color-forest-100);
+  }
+
+  /* Safari colle la date et l'heure en haut de la case : on les centre. */
+  input[type="date"],
+  input[type="time"],
+  input[type="datetime-local"],
+  input[type="month"] {
+    display: inline-flex !important;
+    align-items: center;
+  }
+
+  input::-webkit-date-and-time-value {
+    margin: 0;
+    text-align: left;
   }
 
   input:disabled,

@@ -1,4 +1,4 @@
-import { lazy, Suspense, type ComponentType } from 'react'
+import { Suspense } from 'react'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { Toaster } from 'sonner'
 import { AuthProvider } from './features/auth/AuthContext'
@@ -20,16 +20,13 @@ import { AppLayout } from './components/layout/AppLayout'
 import { ClientLayout } from './features/client-portal/layout/ClientLayout'
 import { AdminLayout } from './features/admin/AdminLayout'
 import { RecorderProvider } from './features/support/recorder/RecorderContext'
+import { lazyPage } from './lib/lazyLoad'
 import { LoginPage } from './pages/LoginPage'
 
 // Code-splitting (P1 perf) : chaque PAGE est chargee en chunk separe a la demande,
 // pour que le bundle initial ne contienne que le shell (providers, guards, layouts)
 // et la page courante. Les pages exposent un export NOMME -> helper qui l'adapte en
 // export default attendu par React.lazy. LoginPage reste statique (premier rendu).
-function lazyPage(loader: () => Promise<Record<string, unknown>>, name: string) {
-  return lazy(async () => ({ default: (await loader())[name] as ComponentType }))
-}
-
 const RiskPage = lazyPage(() => import('./features/risk/RiskPage'), 'RiskPage')
 const RiskRegisterPage = lazyPage(() => import('./features/risk/RiskRegisterPage'), 'RiskRegisterPage')
 const RiskAssetsPage = lazyPage(() => import('./features/risk/RiskAssetsPage'), 'RiskAssetsPage')

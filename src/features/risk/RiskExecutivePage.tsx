@@ -1,4 +1,5 @@
-import { useMemo, useState, lazy, Suspense } from 'react'
+import { useMemo, useState, Suspense } from 'react'
+import { lazyPart } from '../../lib/lazyLoad'
 import { FileText } from 'lucide-react'
 import { useSupervisedPortfolio } from './useSupervisedPortfolio'
 import { useSupervisedRegister } from './useSupervisedPortfolio'
@@ -14,7 +15,7 @@ import { ErrorAlert } from '../../components/ui/ErrorAlert'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { useCabinetPermissions } from '../../hooks/useCabinetPermissions'
 
-const NationalReportModal = lazy(() => import('../reports/national-report/NationalReportModal'))
+const NationalReportModal = lazyPart(() => import('../reports/national-report/NationalReportModal'))
 
 /** Synthèse exécutive (RFC 0018 Lot C) : lecture dirigeant de la situation cyber nationale. */
 export function RiskExecutivePage(): JSX.Element {
