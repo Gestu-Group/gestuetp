@@ -178,6 +178,8 @@ begin
   insert into public.mission_scoping_notes (mission_id, version, content, shared_by, approval_requested) values (v_ver, 1, '{}', pg_temp.id('chef'), true) returning id into v_id;
   insert into ids values ('note', v_id);
   insert into public.mission_scope (mission_id, objectives) values (v_ver, 'Objectifs internes');
+  insert into public.mission_independence (mission_id, user_id, answer, answered_at) values (pg_temp.id('mission'), pg_temp.id('chef'), 'none', now());
+  insert into public.mission_calendar (mission_id, slot, start_date, end_date) values (pg_temp.id('mission'), 'internal_review', current_date, current_date + 5);
   insert into public.mission_closure_requests (mission_id, requested_by, requested_at) values (v_ver, pg_temp.id('chef'), now());
   insert into public.reports (mission_id, format, status, version, file_path) values (v_ver, 'pdf', 'ready', 1, 'test/rapport.pdf') returning id into v_id;
   insert into ids values ('rapport', v_id);
@@ -625,6 +627,22 @@ insert into essais (qui, quoi, attendu, sql) values
   ('chef', 'écrire le cadrage sans passer par la fonction', 'refus', $q$update public.mission_scope set objectives = 'x'$q$),
   ('auditeur', 'terminer le cadrage', 'refus', $q$select 1 where public.finish_scoping(pg_temp.id('mission')) <> 'forbidden'$q$),
   ('approbateur', 'terminer le cadrage', 'refus', $q$select 1 where public.finish_scoping(pg_temp.id('mission_client')) <> 'forbidden'$q$),
+  -- Planification (00421)
+  ('auditeur', 'déclarer son indépendance', 'permis', $q$select 1 where public.declare_independence(pg_temp.id('mission'), 'none', null, null) = 'ok'$q$),
+  ('seul', 'déclarer son indépendance dans un autre cabinet', 'refus', $q$select 1 where public.declare_independence(pg_temp.id('mission'), 'none', null, null) = 'ok'$q$),
+  ('auditeur', 'lire la déclaration d''un collègue', 'refus', $q$select 1 from public.mission_independence where user_id = pg_temp.id('chef')$q$),
+  ('chef', 'lire les déclarations de l''équipe', 'permis', $q$select 1 from public.mission_independence where user_id = pg_temp.id('chef')$q$),
+  ('approbateur', 'lire les déclarations d''indépendance', 'refus', $q$select 1 from public.mission_independence$q$),
+  ('chef', 'écrire une déclaration sans passer par la fonction', 'refus', $q$update public.mission_independence set answer = 'none'$q$),
+  ('auditeur', 'décider après un lien signalé', 'refus', $q$select 1 where public.decide_independence(pg_temp.id('mission'), pg_temp.id('chef'), now(), 'keep', 'x', '{}', null) <> 'forbidden'$q$),
+  ('chef', 'décider de son propre cas', 'refus', $q$select 1 where public.decide_independence(pg_temp.id('mission'), pg_temp.id('chef'), now(), 'keep', 'x', '{}', null) <> 'own_case'$q$),
+  ('chef', 'fixer les dates des travaux', 'permis', $q$select 1 where public.set_mission_dates(pg_temp.id('mission'), 'fieldwork', null, current_date, current_date + 5) = 'ok'$q$),
+  ('auditeur', 'fixer les dates des travaux', 'refus', $q$select 1 where public.set_mission_dates(pg_temp.id('mission'), 'fieldwork', null, current_date, current_date + 5) = 'ok'$q$),
+  ('auditeur', 'lire le calendrier de sa mission', 'permis', $q$select 1 from public.mission_calendar where mission_id = pg_temp.id('mission')$q$),
+  ('approbateur', 'lire le calendrier détaillé', 'refus', $q$select 1 from public.mission_calendar$q$),
+  ('seul', 'lire le calendrier d''un autre cabinet', 'refus', $q$select 1 from public.mission_calendar$q$),
+  ('seul', 'lire les étapes d''une mission d''un autre cabinet', 'refus', $q$select 1 from public.client_mission_milestones(pg_temp.id('mission'))$q$),
+  ('approbateur', 'lire les contrôles couverts par un entretien', 'refus', $q$select 1 from public.interview_controls$q$),
   -- Archivage et suppression : réservés au serveur ; la liste du portail suit le périmètre.
   ('chef', 'supprimer un compte sans passer par le serveur', 'refus', $q$select public.close_account(pg_temp.id('partant'))$q$),
   ('approbateur', 'supprimer un compte', 'refus', $q$select public.close_account(pg_temp.id('partant'))$q$),

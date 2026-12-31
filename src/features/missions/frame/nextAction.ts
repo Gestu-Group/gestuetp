@@ -119,8 +119,8 @@ export function computeNextAction(input: NextActionInput): MissionAction {
         : act('Terminez le cadrage', 'La planification commence ensuite.', { label: 'Ouvrir le cadrage', tab: 'scoping' })
     case 'planning':
       return unassigned > 0
-        ? act(`Affectez ${controls(unassigned)}`, 'Chaque contrôle doit avoir un auditeur avant les travaux.', { label: 'Affecter', tab: 'planning' })
-        : act('Lancez les travaux', 'Tous les contrôles ont un auditeur.', { label: 'Ouvrir la planification', tab: 'planning' })
+        ? act(`Affectez ${unassigned > 1 ? `les ${unassigned} contrôles restants` : 'le dernier contrôle'}`, 'Chaque contrôle doit avoir un responsable avant les travaux.', { label: 'Affecter', tab: 'planning' })
+        : act('Vous pouvez commencer les travaux', 'Tous les contrôles ont un responsable.', { label: 'Ouvrir la planification', tab: 'planning' })
     case 'fieldwork':
       return fieldworkAction(input)
     case 'closure':

@@ -17,7 +17,7 @@ interface ControlContextTabProps {
  */
 export function ControlContextTab({ assessment, missionId }: ControlContextTabProps) {
   const ctx = useControlContext(missionId, assessment.control_id)
-  const { snippets } = useInterviewNotesForControl(missionId, assessment.control.code)
+  const { snippets } = useInterviewNotesForControl(missionId, assessment.control_id, assessment.control.code)
 
   return (
     <div className="p-3 space-y-3">

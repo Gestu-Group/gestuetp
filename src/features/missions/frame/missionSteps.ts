@@ -26,12 +26,14 @@ export interface StepInput {
   /** Toutes les évaluations de la mission sont validées. */
   allApproved: boolean
   isPrivileged: boolean
+  /** Contrôles du périmètre sans auditeur. */
+  unassigned?: number
   /** Observations du client ; null si elles ne sont pas chargées. */
   observations?: ObservationCounts | null
 }
 
 /** La clôture se prépare quand tout est validé, à la dernière étape avant elle. */
-export function canPrepareClosure({ mission, allApproved, isPrivileged }: Omit<StepInput, 'counts' | 'known' | 'observations'>): boolean {
+export function canPrepareClosure({ mission, allApproved, isPrivileged }: Omit<StepInput, 'counts' | 'known' | 'observations' | 'unassigned'>): boolean {
   const withClient = getMissionPhases(mission).some((p) => p.key === 'client_review')
   return isPrivileged && allApproved && mission.status === (withClient ? 'client_review' : 'internal_review')
 }
@@ -43,8 +45,10 @@ function observationsDetail(o: ObservationCounts | null | undefined): string {
   return o.total === 0 ? 'Aucune reçue' : plural(o.total, 'examinée', 'examinées')
 }
 
-function currentDetail(key: string, { counts, known, observations }: StepInput): string {
+function currentDetail(key: string, { counts, known, observations, isPrivileged, unassigned }: StepInput): string {
   if (key === 'client_review') return observationsDetail(observations)
+  // Un auditeur ne lit que ses propres affectations : le nombre serait faux pour lui.
+  if (key === 'planning' && isPrivileged && counts.total > 0 && unassigned !== undefined) return `${counts.total - unassigned} sur ${counts.total} affectés`
   if (!known || counts.total === 0) return 'En cours'
   if (key === 'fieldwork') return `${counts.evaluated} sur ${counts.total} évalués`
   if (key === 'internal_review') return `${counts.approved} sur ${counts.total} validés`

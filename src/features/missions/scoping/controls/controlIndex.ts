@@ -10,7 +10,7 @@ export const plain = (s: string): string => s.normalize('NFD').replace(/\p{Diacr
 
 export const matches = (c: Pick<ControlInfo, 'code' | 'name'>, query: string): boolean => plain(`${c.code} ${c.name}`).includes(plain(query.trim()))
 
-const EMPTY_WORDS = new Set(['aucun', 'aucune', 'dans', 'pour', 'avec', 'sans', 'entre', 'leurs', 'jamais', 'toujours', 'seul', 'seule', 'risque', 'absence', 'manque', 'securite', 'systeme', 'systemes', 'information'])
+const EMPTY_WORDS = new Set(['aucun', 'aucune', 'dans', 'pour', 'avec', 'sans', 'entre', 'leurs', 'jamais', 'toujours', 'seul', 'seule', 'risque', 'absence', 'manque', 'securite', 'systeme', 'systemes', 'information', 'gestion'])
 // Le début du mot suffit : « sauvegarde » retrouve « sauvegardes », « administrateur » retrouve « administration ».
 const stems = (text: string): string[] => plain(text).split(/[^a-z0-9]+/).filter((w) => w.length > 3 && !EMPTY_WORDS.has(w)).map((w) => w.slice(0, 7))
 

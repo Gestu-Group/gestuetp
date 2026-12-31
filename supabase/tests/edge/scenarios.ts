@@ -52,7 +52,6 @@ const pair = (fn: string, good: string, wrong: string, b: Record<string, unknown
 
 const aiCalls: [string, Call][] = [
   ['smart-analyse', body({ mission_id: 'm', control_code: 'k', control_name: 'n' })],
-  ['smart-plan', body({ mission_id: 'm' })],
   ['smart-risks', body({ mission_id: 'm' })],
   ['smart-questionnaire', body({ mission_id: 'm', questions: [{ code: 'q', label: 't' }] })],
   ['suggest-custom-questions', body({ mission_id: 'm', framework_id: 'f', prompt: 'p' })],

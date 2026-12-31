@@ -4,7 +4,7 @@ import { useMissionDetail } from '../features/missions/useMissionDetail'
 import { useAllAssessments } from '../features/missions/useAllAssessments'
 import { useMissionProgress } from '../features/missions/useMissionProgress'
 import { useMissionUserRole } from '../features/missions/useMissionUserRole'
-import { parseScopingTab, type MissionTab, type ScopingTab } from '../features/missions/missionTab'
+import { parsePlanningTab, parseScopingTab, type MissionTab, type ScopingTab } from '../features/missions/missionTab'
 import { useMissionFollowUp } from '../features/missions/client-review/useMissionFollowUp'
 import { useMissionTab } from '../features/missions/useMissionTab'
 import { useMissionExclusions } from '../features/missions/planning/useMissionExclusions'
@@ -82,7 +82,8 @@ export function MissionDetailPage(): JSX.Element {
           <MissionScopingTab key={params.get('sub') ?? 'cadrage'} mission={mission} members={members} domains={domains} onRefetch={refetch} initialSubTab={parseScopingTab(params.get('sub')) ?? scopingSubTab} onFinished={() => { refetch(); goTo('planning') }} onEditDate={editDate} />
         )}
         {activeTab === 'planning' && userRole.isPrivileged && (
-          <MissionPlanningTab key={params.get('sub') === 'entretiens' ? 'entretiens' : 'programme'} openInterviews={params.get('sub') === 'entretiens'} mission={mission} domains={domains} members={members} assignments={assignments} onRefetch={refetch} onGoToPhase={(t) => setActiveTab(t as MissionTab)} />
+          <MissionPlanningTab key={params.get('sub') ?? 'programme'} initialTab={parsePlanningTab(params.get('sub'))} mission={mission} domains={domains} excluded={excluded} members={members} assignments={assignments} submitted={new Set(allAssessments.filter((a) => a.status !== 'draft' && a.status !== 'rejected').map((a) => a.control_id))}
+            onRefetch={refetch} onStarted={() => { refetch(); goTo('fieldwork') }} onGo={goTo} />
         )}
         {activeTab === 'fieldwork' && (
           <MissionFieldworkTab key={visitKey} mission={mission} domains={domains} members={members} assignments={assignments} onRefetch={refetch} initialControlId={controlToOpen} />

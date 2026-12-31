@@ -5,6 +5,8 @@ import type { Scenario } from './scenarios.ts'
 type Columns = Record<string, unknown> | null
 const body = (b: Record<string, unknown>): Call => ({ body: b })
 const approve = body({ assessment_id: 'a', decision: 'approved' })
+/** Contrôle retenu au cadrage. */
+const inScope = (p: Partial<Persona>): Partial<Persona> => ({ ...p, tables: { ...p.tables, mission_exclusions: null } })
 const assign = body({ mission_id: 'm', assignments: [{ control_id: 'k', auditor_id: 'v' }] })
 const escalate = body({ evidence_request_id: 'e', action: 'escalate' })
 
@@ -36,12 +38,15 @@ export const STEPS: Scenario[] = [
   { fn: 'review-assessment', label: 'relire ne termine pas le cadrage', persona: at({ status: 'scoping' }, { status: 'submitted', auditor_id: 'x' }), call: approve, want: 'conflit' },
   { fn: 'launch-questionnaire', label: 'mission clôturée', persona: at({ status: 'closure' }, null), call: body({ mission_id: 'm', template_id: 't', due_date: '2099-01-01' }), want: 'conflit' },
   // Affectation
-  { fn: 'assign-controls', label: 'mission clôturée', persona: at({ status: 'closure', framework_id: 'f' }, { status: 'approved', control_id: 'k' }), call: assign, want: 'conflit' },
-  { fn: 'assign-controls', label: 'contrôle déjà approuvé', persona: at({ status: 'fieldwork' }, { status: 'approved', control_id: 'k', auditor_id: 'x' }), call: assign, want: 'conflit' },
-  { fn: 'assign-controls', label: 'nouveau contrôle une fois les résultats transmis', persona: at({ status: 'client_review' }, null), call: assign, want: 'conflit' },
-  { fn: 'assign-controls', label: 'brouillon confié à un collègue', persona: at({ status: 'fieldwork' }, { status: 'draft', control_id: 'k', auditor_id: 'x' }), call: assign, want: 'fait', stores: '{"auditor_id":"v"}' },
-  { fn: 'assign-controls', label: 'affecter ne termine pas le cadrage', persona: at({ status: 'scoping' }, null), call: assign, want: 'fait', hides: '"status":"planning"' },
-  { fn: 'assign-controls', label: 'évaluations illisibles', persona: at({ status: 'fieldwork' }, {}, { broken: ['control_assessments'] }), call: assign, want: 'panne' },
+  { fn: 'assign-controls', label: 'mission clôturée', persona: inScope(at({ status: 'closure', framework_id: 'f' }, { status: 'approved', control_id: 'k' })), call: assign, want: 'conflit' },
+  { fn: 'assign-controls', label: 'contrôle déjà approuvé', persona: inScope(at({ status: 'fieldwork' }, { status: 'approved', control_id: 'k', auditor_id: 'x' })), call: assign, want: 'conflit' },
+  { fn: 'assign-controls', label: 'nouveau contrôle une fois les résultats transmis', persona: inScope(at({ status: 'client_review' }, null)), call: assign, want: 'conflit' },
+  { fn: 'assign-controls', label: 'brouillon confié à un collègue', persona: inScope(at({ status: 'fieldwork' }, { status: 'draft', control_id: 'k', auditor_id: 'x' })), call: assign, want: 'fait', stores: '{"auditor_id":"v"}' },
+  { fn: 'assign-controls', label: 'affecter ne termine pas le cadrage', persona: inScope(at({ status: 'scoping' }, null)), call: assign, want: 'fait', hides: '"status":"planning"' },
+  { fn: 'assign-controls', label: 'évaluations illisibles', persona: inScope(at({ status: 'fieldwork' }, {}, { broken: ['control_assessments'] })), call: assign, want: 'panne' },
+  { fn: 'assign-controls', label: 'contrôle exclu au cadrage', persona: at({ status: 'planning' }, null), call: assign, want: 'conflit', text: 'exclu' },
+  { fn: 'assign-controls', label: 'auditeur hors de l\'équipe', persona: { ...inScope(at({ status: 'planning' }, null)), tables: { missions: { kind: 'audit', status: 'planning' }, mission_members: null } }, call: assign, want: 'conflit', text: 'équipe' },
+  { fn: 'assign-controls', label: 'membre sans responsabilité sur la mission', persona: inScope(at({ status: 'planning', lead_auditor_id: 'chef', associate_id: 'z' }, null)), call: assign, want: 'refusé' },
   // Envoi au client
   { fn: 'send-to-client-review', label: 'après la revue interne', persona: at({ status: 'internal_review' }, { status: 'approved' }), call: body({ mission_id: 'm' }), want: 'fait', stores: '"status":"client_review"' },
   { fn: 'send-to-client-review', label: 'pendant les travaux', persona: at({ status: 'fieldwork' }, { status: 'approved' }), call: body({ mission_id: 'm' }), want: 'conflit' },
