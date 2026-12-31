@@ -5,6 +5,7 @@ import { useAllAssessments } from '../features/missions/useAllAssessments'
 import { useMissionProgress } from '../features/missions/useMissionProgress'
 import { useMissionUserRole } from '../features/missions/useMissionUserRole'
 import { parseScopingTab, type MissionTab, type ScopingTab } from '../features/missions/missionTab'
+import { useMissionFollowUp } from '../features/missions/client-review/useMissionFollowUp'
 import { useMissionTab } from '../features/missions/useMissionTab'
 import { useCabinetClientOf } from '../features/missions/useCabinetClientOf'
 import { useMissionExclusions } from '../features/missions/planning/useMissionExclusions'
@@ -30,10 +31,12 @@ export function MissionDetailPage(): JSX.Element {
   const { id } = useParams<{ id: string }>()
   const { mission, members, assignments, domains, loading, error, refetch: refetchMission } = useMissionDetail(id)
   const userRole = useMissionUserRole(mission)
-  const { activeTab, setActiveTab, assessmentId, openAssessment, visitKey, choosing } = useMissionTab(userRole, Boolean(mission))
+  const { activeTab, setActiveTab, assessmentId, observedId, openAssessment, visitKey, choosing } = useMissionTab(userRole, Boolean(mission))
   // Relu à chaque changement d'écran : les nombres suivent le travail fait dans les autres onglets.
   const { assessments: allAssessments, loading: allLoading, failed, refetch: refetchAllAssessments } = useAllAssessments(id, activeTab)
-  const refetch = useCallback(() => { refetchMission(); refetchAllAssessments() }, [refetchMission, refetchAllAssessments])
+  const followUp = useMissionFollowUp(mission, userRole.isPrivileged, activeTab)
+  const { refetch: refetchFollowUp } = followUp
+  const refetch = useCallback(() => { refetchMission(); refetchAllAssessments(); refetchFollowUp() }, [refetchMission, refetchAllAssessments, refetchFollowUp])
   const controlToOpen = allAssessments.find((a) => a.id === assessmentId)?.control_id
   const targetLoading = choosing || (Boolean(assessmentId) && allLoading && allAssessments.length === 0)
   const [params] = useSearchParams()
@@ -44,7 +47,7 @@ export function MissionDetailPage(): JSX.Element {
   // Les exclusions se modifient dans le cadrage : on les relit en changeant d'écran.
   const excluded = useMissionExclusions(id, activeTab)
   const progress = useMissionProgress({
-    mission, assignments, domains, excluded, assessments: allAssessments, role: userRole,
+    mission, assignments, domains, excluded, assessments: allAssessments, role: userRole, followUp: followUp.data,
     known: !failed && !(allLoading && allAssessments.length === 0),
   })
 
@@ -93,10 +96,12 @@ export function MissionDetailPage(): JSX.Element {
           <MissionInternalReviewTab mission={mission} onStatusChange={refetch} onOpenValidations={() => goTo('review')} />
         )}
         {activeTab === 'client_review' && userRole.isPrivileged && (
-          <MissionClientReviewTab mission={mission} onOpenControl={openAssessment} />
+          <MissionClientReviewTab key={observedId ?? 'observations'} mission={mission} followUp={followUp} next={progress.nextAction(null)} initialAssessmentId={observedId ?? undefined}
+            onGo={(t) => goTo(t.tab, t.sub)} onRefetch={refetch} onOpenControl={openAssessment} />
         )}
         {activeTab === 'closure' && (
-          <MissionClosureTab mission={mission} onRefetch={refetch} />
+          <MissionClosureTab mission={mission} domains={domains} assessments={allAssessments} excluded={excluded} progress={progress} role={userRole}
+            followUp={followUp} onRefetch={refetch} onGo={goTo} />
         )}
         {activeTab === 'action_plan' && (
           <MissionActionPlanTab mission={mission} />

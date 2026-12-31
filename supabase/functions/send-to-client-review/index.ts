@@ -1,195 +1,86 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
+import { logActivity } from '../_shared/audit-log.ts'
+import { authenticateCaller } from '../_shared/auth.ts'
+import { personName } from '../_shared/client-actions.ts'
+import { ALL_ROLES, type ClientContact, findMissionContacts, informClientOfResults } from '../_shared/client-approvers.ts'
+import { dueIn } from '../_shared/client-exchanges.ts'
 import { corsHeaders } from '../_shared/cors.ts'
-import { CHECK_FAILED, refuse } from '../_shared/mission-steps.ts'
-import { mfaRefusal } from '../_shared/mfa.ts'
-import { findClientApprovers, informClientApprovers, type ClientApprover } from '../_shared/client-approvers.ts'
+import { CHECK_FAILED, hasClientStep, refuse } from '../_shared/mission-steps.ts'
 
-const NO_APPROVER = 'Aucun approbateur ne peut valider les résultats côté client. Dans l’étape Cadrage, cliquez sur « Inviter au portail » et donnez le rôle « Approbateur » à un contact, puis réessayez.'
+const NO_CONTACT = 'Aucun contact du client n’a accès à cette mission. Dans l’étape Cadrage, invitez une personne au portail, puis réessayez.'
+const DEFAULT_DAYS = 15
+const MAX_DAYS = 90
+const MAX_NOTE = 500
 
+/** Transmet les résultats au client : { mission_id, response_days?, comment? }. Les contrôles restent approuvés. */
 Deno.serve(async (req) => {
-  if (req.method === 'OPTIONS') {
-    return new Response('ok', { headers: corsHeaders })
-  }
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
 
   try {
-    const authHeader = req.headers.get('Authorization')
-    if (!authHeader) {
-      return new Response(
-        JSON.stringify({ error: 'Non autorisé' }),
-        { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      )
-    }
+    const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
+    const auth = await authenticateCaller(admin, req)
+    if (!auth.ok) return refuse(auth.message, auth.status)
+    const caller = auth.profile
 
-    const supabaseAdmin = createClient(
-      Deno.env.get('SUPABASE_URL')!,
-      Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
-    )
+    const { mission_id, response_days, comment } = await req.json() as Record<string, unknown>
+    if (typeof mission_id !== 'string' || !mission_id) return refuse('mission_id requis', 400)
+    const days = response_days === undefined || response_days === null ? DEFAULT_DAYS : response_days
+    if (typeof days !== 'number' || !Number.isInteger(days) || days < 1 || days > MAX_DAYS) return refuse(`Le délai doit être compris entre 1 et ${MAX_DAYS} jours.`, 400)
+    const note = typeof comment === 'string' ? comment.trim() : ''
+    if (note.length > MAX_NOTE) return refuse(`Votre message dépasse ${MAX_NOTE} caractères.`, 400)
 
-    const token = authHeader.replace('Bearer ', '')
-    const mfaDenied = mfaRefusal(token, corsHeaders)
-    if (mfaDenied) return mfaDenied
-    const { data: { user: caller }, error: authError } = await supabaseAdmin.auth.getUser(token)
-    if (authError || !caller) {
-      return new Response(
-        JSON.stringify({ error: 'Non autorisé' }),
-        { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      )
-    }
-
-    const { data: callerProfile } = await supabaseAdmin
-      .from('users')
-      .select('id, first_name, last_name, is_active')
-      .eq('auth_id', caller.id)
-      .single()
-
-    if (!callerProfile || !callerProfile.is_active) {
-      return new Response(
-        JSON.stringify({ error: 'Profil introuvable' }),
-        { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      )
-    }
-
-    // Parser le payload
-    const { mission_id, assessment_ids, comment } = await req.json() as {
-      mission_id: string
-      assessment_ids?: string[]
-      comment?: string | null
-    }
-
-    if (!mission_id) {
-      return new Response(
-        JSON.stringify({ error: 'mission_id requis' }),
-        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      )
-    }
-
-    // Verifier que l'appelant est chef de mission ou associé
-    const { data: mission } = await supabaseAdmin
-      .from('missions')
+    const { data: mission, error: missionError } = await admin.from('missions')
       .select('id, name, cabinet_id, client_id, lead_auditor_id, associate_id, status, is_demo, workflow_version, kind, workflow_disabled_steps')
-      .eq('id', mission_id)
-      .single()
+      .eq('id', mission_id).maybeSingle()
+    if (missionError) { console.error('send-to-client mission:', missionError.message); return refuse(CHECK_FAILED, 500) }
+    if (!mission) return refuse('Mission introuvable', 404)
+    if (caller.role === 'client') return refuse('Accès interdit', 403)
+    if (mission.lead_auditor_id !== caller.id && mission.associate_id !== caller.id) return refuse('Accès interdit', 403)
+    if (!hasClientStep(mission)) return refuse('Le parcours de cette mission ne prévoit pas de transmission au client : clôturez-la directement.', 409)
+    if (mission.status !== 'internal_review') return refuse('La mission doit être en revue interne pour transmettre les résultats au client.', 409)
 
-    if (!mission) {
-      return new Response(
-        JSON.stringify({ error: 'Mission introuvable' }),
-        { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      )
-    }
-
-    // Garde-fou (RFC 0009) : refuser si le parcours de la mission ne comporte pas
-    // l'étape « Validation client » (moteur contrôle, supervision continue, ou
-    // désélectionnée par le template). Empêche de pousser la mission dans un statut
-    // correspondant à une phase absente de son parcours (mission bloquée).
-    const m = mission as { workflow_version?: string | null; kind?: string | null; workflow_disabled_steps?: string[] | null }
-    const hasClientReview = m.workflow_version !== 'controle'
-      && m.kind !== 'continuous_supervision'
-      && !(m.workflow_disabled_steps ?? []).includes('client_review')
-    if (!hasClientReview) {
-      return new Response(
-        JSON.stringify({ error: 'Cette mission ne requiert pas de validation client ; clôturez-la directement.' }),
-        { status: 409, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      )
+    const { data: controls, error: controlsError } = await admin.from('control_assessments').select('id, status').eq('mission_id', mission_id)
+    if (controlsError) { console.error('send-to-client controls:', controlsError.message); return refuse(CHECK_FAILED, 500) }
+    if (controls.length === 0 || controls.some((c) => c.status !== 'approved')) {
+      return refuse('Tous les contrôles doivent être approuvés avant la transmission au client.', 409)
     }
 
-    if (mission.lead_auditor_id !== callerProfile.id && mission.associate_id !== callerProfile.id) {
-      return new Response(
-        JSON.stringify({ error: 'Accès interdit' }),
-        { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      )
-    }
-
-    if (mission.status !== 'internal_review') {
-      return refuse('La mission doit être en revue interne pour être envoyée au client.', 409)
-    }
-    const { data: pending, error: pendingError } = await supabaseAdmin
-      .from('control_assessments')
-      .select('id')
-      .eq('mission_id', mission_id)
-      .neq('status', 'approved')
-      .limit(1)
-    if (pendingError) {
-      console.error('send-to-client pending:', pendingError.message)
-      return refuse(CHECK_FAILED, 500)
-    }
-    if (pending.length > 0) {
-      return refuse('Tous les contrôles doivent être approuvés avant l\'envoi au client.', 409)
-    }
-
-    // Sans approbateur, personne ne pourrait répondre et la mission resterait bloquée.
-    let approvers: ClientApprover[]
+    let contacts: ClientContact[]
     try {
-      approvers = await findClientApprovers(supabaseAdmin, mission)
+      contacts = await findMissionContacts(admin, mission, ALL_ROLES)
     } catch (err) {
-      console.error('send-to-client approvers:', err instanceof Error ? err.message : err)
+      console.error('send-to-client contacts:', err instanceof Error ? err.message : err)
       return refuse(CHECK_FAILED, 500)
     }
     // Une mission de démonstration n'a pas de vrai client.
-    if (approvers.length === 0 && !mission.is_demo) return refuse(NO_APPROVER, 409)
+    if (contacts.length === 0 && !mission.is_demo) return refuse(NO_CONTACT, 409)
 
-    // La mission d'abord : dès cet instant, l'équipe ne peut plus se prononcer à la place du client.
-    const { data: moved, error: moveError } = await supabaseAdmin
-      .from('missions')
-      .update({ status: 'client_review' })
-      .eq('id', mission_id)
-      .eq('status', 'internal_review')
-      .select('id')
-    if (moveError) {
-      console.error('send-to-client mission:', moveError.message)
-      return refuse('Erreur lors de l\'envoi au client', 500)
-    }
+    const dueDate = dueIn(days)
+    const { data: moved, error: moveError } = await admin.from('missions')
+      .update({ status: 'client_review', results_sent_at: new Date().toISOString(), observations_due_date: dueDate })
+      .eq('id', mission_id).eq('status', 'internal_review').select('id')
+    if (moveError) { console.error('send-to-client update:', moveError.message); return refuse('Erreur lors de la transmission au client', 500) }
     if (!moved || moved.length === 0) return refuse('La mission vient de changer d\'étape. Rechargez la page.', 409)
 
-    // Mettre le statut en in_review (le client va le revoir)
-    let sending = supabaseAdmin
-      .from('control_assessments')
-      .update({ status: 'in_review' })
-      .eq('mission_id', mission_id)
-      .eq('status', 'approved')
-    if (assessment_ids && assessment_ids.length > 0) sending = sending.in('id', assessment_ids)
-    const { data: sent, error: updateError } = await sending.select('id')
-
-    if (updateError || !sent || sent.length === 0) {
-      if (updateError) console.error('send-to-client update:', updateError.message)
-      const { error: undoError } = await supabaseAdmin
-        .from('missions')
-        .update({ status: 'internal_review' })
-        .eq('id', mission_id)
-        .eq('status', 'client_review')
-      if (undoError) console.error('send-to-client undo:', undoError.message)
-      return updateError
-        ? refuse('Erreur lors de l\'envoi au client', 500)
-        : refuse('Aucun contrôle approuvé à envoyer au client', 400)
-    }
-    const ids = (sent as Array<{ id: string }>).map((a) => a.id)
-
-    // Événement de mission : envoi au client (persiste enfin le commentaire).
-    const { error: eventError } = await supabaseAdmin
-      .from('mission_status_events')
-      .insert({
-        mission_id,
-        organization_id: (mission as { cabinet_id: string }).cabinet_id,
-        event_type: 'sent_to_client',
-        actor_user_id: callerProfile.id,
-        actor_label: `${callerProfile.first_name} ${callerProfile.last_name}`,
-        reason: comment && comment.trim().length > 0 ? comment.trim() : null,
-        from_status: 'internal_review',
-        to_status: 'client_review',
-        metadata: { count: ids.length },
-      })
+    const { data: profile } = await admin.from('users').select('first_name, last_name').eq('id', caller.id).maybeSingle()
+    const { error: eventError } = await admin.from('mission_status_events').insert({
+      mission_id, organization_id: mission.cabinet_id, event_type: 'sent_to_client',
+      actor_user_id: caller.id, actor_label: personName(profile), reason: note || null,
+      from_status: 'internal_review', to_status: 'client_review', metadata: { count: controls.length, due_date: dueDate },
+    })
     if (eventError) console.error('send-to-client event:', eventError.message)
+    await logActivity(admin, {
+      organizationId: mission.cabinet_id, actorUserId: caller.id, action: 'mission.results_sent',
+      targetType: 'mission', targetId: mission_id, targetLabel: mission.name,
+      summary: 'Résultats transmis au client', metadata: { count: controls.length, due_date: dueDate },
+    })
+    await informClientOfResults(admin, mission, contacts, { kind: 'sent', count: controls.length, dueDate, note: note || null })
 
-    await informClientApprovers(supabaseAdmin, mission, approvers, { kind: 'sent', count: ids.length })
-
-    return new Response(
-      JSON.stringify({ success: true, count: ids.length }),
-      { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-    )
+    return new Response(JSON.stringify({ success: true, count: controls.length, due_date: dueDate }), {
+      status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    })
   } catch (err) {
-    console.error('send-to-client-review unexpected:', err)
-    return new Response(
-      JSON.stringify({ error: 'Erreur interne' }),
-      { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-    )
+    console.error('send-to-client-review unexpected:', err instanceof Error ? err.message : err)
+    return refuse('Erreur interne', 500)
   }
 })

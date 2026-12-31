@@ -1,7 +1,10 @@
 import { plural } from '../../../lib/plural'
+import { isPast } from '../evidenceStatus'
 import type { MissionTab } from '../missionTab'
 import type { MissionDetail } from '../useMissionDetail'
 import type { ControlCounts } from './missionCounts'
+import { longDate } from './missionDates'
+import type { ObservationCounts } from '../client-review/observationState'
 
 export interface ActionTarget { label: string; tab: MissionTab; sub?: string }
 
@@ -18,8 +21,11 @@ export interface MissionAction {
 export interface MyWork { assigned: number; toEvaluate: number; returned: number; toDecide: number }
 
 export interface NextActionInput {
-  mission: Pick<MissionDetail, 'status' | 'audit_conclusion'>
+  mission: Pick<MissionDetail, 'status' | 'audit_conclusion' | 'observations_due_date'>
+  /** « associate » si la personne tient les deux rôles. */
   role: 'lead' | 'associate' | 'auditor'
+  /** Chef de mission et associé à la fois. */
+  alsoAssociate?: boolean
   counts: ControlCounts
   mine: MyWork
   /** Contrôles du périmètre sans auditeur. */
@@ -27,6 +33,8 @@ export interface NextActionInput {
   returned: number
   canClose: boolean
   clientName: string
+  /** Suites de la transmission ; null si elles ne sont pas chargées. */
+  followUp?: { observations: ObservationCounts; requested: boolean; returned: boolean; report: 'none' | 'missing' | 'saved' | 'delivered' } | null
   /** Première partie du cadrage encore à faire. */
   scoping?: { title: string; target: ActionTarget } | null
 }
@@ -59,14 +67,42 @@ function fieldworkAction(input: NextActionInput): MissionAction {
   return act('Lancez la revue interne', 'Tous les contrôles sont évalués.', { label: 'Ouvrir les travaux', tab: 'fieldwork' })
 }
 
+/** Tout est validé : le chef prépare la clôture, l'associé la prononce. */
+function closureAction({ role, alsoAssociate, followUp, mission, clientName }: NextActionInput): MissionAction {
+  const target: ActionTarget = { label: 'Préparer la clôture', tab: 'closure' }
+  const open: ActionTarget = { label: 'Ouvrir la clôture', tab: 'closure' }
+  if (alsoAssociate) return act('Vous pouvez clôturer la mission', 'Rédigez la conclusion, relisez le rapport, puis clôturez.', open)
+  if (role === 'associate') {
+    if (followUp?.requested) return act('Relisez la conclusion, puis clôturez la mission', 'Le chef de mission a préparé la clôture.', open)
+    return idle('Le chef de mission prépare la clôture', 'Vous serez prévenu quand la conclusion sera prête.', open)
+  }
+  if (followUp?.requested) return idle('L’associé doit clôturer la mission', 'La conclusion lui a été transmise.', open)
+  if (followUp?.returned) return act('Reprenez la conclusion d’audit', 'L’associé demande une modification avant de clôturer.', target)
+  const { observations } = followUp ?? {}
+  if (mission.status !== 'client_review' || !observations || observations.total > 0) {
+    return act('Vous pouvez préparer la clôture', 'Rédigez la conclusion, puis demandez la clôture à l’associé.', target)
+  }
+  const due = mission.observations_due_date
+  const waiting = due && !isPast(due)
+  return act('Vous pouvez préparer la clôture', waiting
+    ? `${clientName} peut envoyer ses observations jusqu’au ${longDate(due)}. Sa réponse n’est pas obligatoire.`
+    : `${clientName} n’a envoyé aucune observation. Sa réponse n’est pas obligatoire.`, target)
+}
+
 /** Revue interne et étape client : ce qui reste à valider, puis la suite. */
 function reviewAction(input: NextActionInput): MissionAction {
-  const { mission, mine, counts, returned, canClose, clientName, role } = input
+  const { mission, mine, counts, returned, canClose, clientName, role, followUp } = input
   const [first] = personalActions(mine)
   if (first) return first
-  if (canClose) return act('Vous pouvez clôturer la mission', mission.audit_conclusion ? 'Tous les contrôles sont validés.' : 'Rédigez d’abord la conclusion d’audit : la clôture la fige.', { label: 'Préparer la clôture', tab: 'closure' })
+  const toExamine = followUp?.observations.toExamine ?? 0
+  if (mission.status === 'client_review' && toExamine > 0) {
+    return act(`Examinez ${plural(toExamine, 'observation', 'observations')} de ${clientName}`, toExamine > 1 ? 'Vous décidez de les retenir ou non.' : 'Vous décidez de la retenir ou non.', { label: 'Examiner', tab: 'client_review' })
+  }
+  if (canClose) return closureAction(input)
+  if (mission.status === 'client_review' && (followUp?.observations.correcting ?? 0) > 0) {
+    return idle(`${plural(followUp?.observations.correcting ?? 0, 'contrôle est', 'contrôles sont')} en correction`, 'La clôture sera possible une fois le nouveau résultat relu.', { label: 'Suivre', tab: 'client_review' })
+  }
   if (returned > 0) return idle(`${plural(returned, 'contrôle est', 'contrôles sont')} en correction`, 'Vous pourrez les valider ensuite.', { label: 'Suivre', tab: 'fieldwork' })
-  if (mission.status === 'client_review') return idle(`${clientName} examine les résultats`, `${plural(counts.toValidate, 'résultat attend', 'résultats attendent')} sa réponse.`, { label: 'Voir le suivi', tab: 'client_review' })
   if (counts.toValidate > 0) return idle(`${plural(counts.toValidate, 'contrôle attend', 'contrôles attendent')} une validation`, role === 'lead' ? 'La décision revient à l’associé.' : 'La décision revient au chef de mission.', { label: 'Suivre', tab: 'review' })
   if (counts.toEvaluate > 0) return idle(`${plural(counts.toEvaluate, 'contrôle reste', 'contrôles restent')} à évaluer`, 'La revue se termine quand tout est évalué.', { label: 'Voir les travaux', tab: 'fieldwork' })
   return act(`Transmettez les résultats à ${clientName}`, 'Tous les contrôles sont validés.', { label: 'Relire et transmettre', tab: 'internal_review' })
@@ -88,9 +124,10 @@ export function computeNextAction(input: NextActionInput): MissionAction {
     case 'fieldwork':
       return fieldworkAction(input)
     case 'closure':
-      return mission.audit_conclusion
-        ? act('Suivez le plan d’action', 'Les écarts relevés y sont suivis jusqu’à leur correction.', { label: 'Ouvrir le plan', tab: 'action_plan' })
-        : act('Rédigez la conclusion d’audit', 'Elle manque au rapport de cette mission.', { label: 'Rédiger', tab: 'closure' })
+      if (!mission.audit_conclusion) return act('Rédigez la conclusion d’audit', 'Elle manque au rapport de cette mission.', { label: 'Rédiger', tab: 'closure' })
+      if (role === 'associate' && input.followUp?.report === 'missing') return act('Enregistrez le rapport final', 'Il est conservé avec la mission et ne change plus ensuite.', { label: 'Ouvrir la clôture', tab: 'closure' })
+      if (role === 'associate' && input.followUp?.report === 'saved') return act(`Remettez le rapport à ${input.clientName}`, 'Le rapport final est enregistré.', { label: 'Ouvrir la clôture', tab: 'closure' })
+      return act('Suivez le plan d’action', 'Les écarts relevés y sont suivis jusqu’à leur correction.', { label: 'Ouvrir le plan', tab: 'action_plan' })
     default:
       return reviewAction(input)
   }

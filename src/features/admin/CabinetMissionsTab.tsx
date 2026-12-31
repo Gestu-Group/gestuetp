@@ -15,7 +15,7 @@ const STATUS_LABELS: Record<string, { label: string; variant: 'green' | 'gold' |
   planning: { label: 'Planification', variant: 'blue' },
   fieldwork: { label: 'Travaux', variant: 'gold' },
   internal_review: { label: 'Revue interne', variant: 'gold' },
-  client_review: { label: 'Revue client', variant: 'gold' },
+  client_review: { label: 'Observations client', variant: 'gold' },
   closure: { label: 'Clôturée', variant: 'green' },
 }
 

@@ -22,13 +22,12 @@ const declined = (mission: string): Partial<Persona> => ({
 export const STEPS: Scenario[] = [
   // Revue d'un contrôle
   { fn: 'review-assessment', label: "l'associé approuve pendant les travaux", persona: at({ ...asAssociate, status: 'fieldwork' }, { status: 'in_review', auditor_id: 'x' }), call: approve, want: 'fait', text: '"new_status":"approved"' },
-  { fn: 'review-assessment', label: "l'associé à la place du client", persona: at({ ...asAssociate, status: 'client_review' }, { status: 'in_review', auditor_id: 'x' }), call: approve, want: 'conflit' },
   { fn: 'review-assessment', label: 'mission clôturée', persona: at({ status: 'closure' }, { status: 'submitted', auditor_id: 'x' }), call: approve, want: 'conflit' },
-  { fn: 'review-assessment', label: 'contrôle corrigé, relu par le chef, repart chez le client', persona: at({ status: 'client_review', associate_id: null }, { status: 'submitted', auditor_id: 'x' }), call: approve, want: 'fait', text: '"new_status":"in_review"' },
-  { fn: 'review-assessment', label: "contrôle corrigé par le chef, relu par l'associé, repart chez le client", persona: at({ ...asAssociate, status: 'client_review' }, { status: 'submitted', auditor_id: 'chef' }), call: approve, want: 'fait', text: '"new_status":"in_review"' },
+  { fn: 'review-assessment', label: "contrôle rouvert, relu par le chef, passe à l'associé", persona: at({ status: 'client_review', associate_id: 'z' }, { status: 'submitted', auditor_id: 'x' }), call: approve, want: 'fait', text: '"new_status":"in_review"' },
+  { fn: 'review-assessment', label: "contrôle rouvert, relu par l'associé, de nouveau approuvé", persona: at({ ...asAssociate, status: 'client_review' }, { status: 'in_review', auditor_id: 'chef' }), call: approve, want: 'fait', text: '"new_status":"approved"' },
   // Soumission
   { fn: 'submit-assessment', label: "le chef pendant les travaux passe à l'associé", persona: at({ status: 'fieldwork' }, { status: 'draft', conformity_level: 'c' }), call: approve, want: 'fait', stores: '"status":"in_review"' },
-  { fn: 'submit-assessment', label: 'le chef pendant la validation client est relu avant le client', persona: at({ status: 'client_review' }, { status: 'draft', conformity_level: 'c' }), call: body({ assessment_id: 'a', contest_response: 'Corrigé' }), want: 'fait', stores: '"status":"submitted"' },
+  { fn: 'submit-assessment', label: "contrôle rouvert, corrigé par le chef, passe à l'associé", persona: at({ status: 'client_review' }, { status: 'draft', conformity_level: 'c' }), call: approve, want: 'fait', stores: '"status":"in_review"' },
   { fn: 'submit-assessment', label: 'mission clôturée', persona: at({ status: 'closure' }, { status: 'draft', conformity_level: 'c' }), call: approve, want: 'conflit' },
   { fn: 'submit-assessment', label: 'constats illisibles', persona: at({ status: 'fieldwork' }, { status: 'draft', conformity_level: 'na' }, { broken: ['assessment_findings'] }), call: approve, want: 'panne' },
   { fn: 'submit-assessments-bulk', label: 'constats illisibles', persona: at({ status: 'fieldwork' }, { status: 'draft' }, { broken: ['assessment_findings'] }), call: body({ assessment_ids: ['a'] }), want: 'panne' },
@@ -36,16 +35,14 @@ export const STEPS: Scenario[] = [
   // Affectation
   { fn: 'assign-controls', label: 'mission clôturée', persona: at({ status: 'closure', framework_id: 'f' }, { status: 'approved', control_id: 'k' }), call: assign, want: 'conflit' },
   { fn: 'assign-controls', label: 'contrôle déjà approuvé', persona: at({ status: 'fieldwork' }, { status: 'approved', control_id: 'k', auditor_id: 'x' }), call: assign, want: 'conflit' },
-  { fn: 'assign-controls', label: 'nouveau contrôle pendant la validation client', persona: at({ status: 'client_review' }, null), call: assign, want: 'conflit' },
+  { fn: 'assign-controls', label: 'nouveau contrôle une fois les résultats transmis', persona: at({ status: 'client_review' }, null), call: assign, want: 'conflit' },
   { fn: 'assign-controls', label: 'brouillon confié à un collègue', persona: at({ status: 'fieldwork' }, { status: 'draft', control_id: 'k', auditor_id: 'x' }), call: assign, want: 'fait', stores: '{"auditor_id":"v"}' },
   { fn: 'assign-controls', label: 'évaluations illisibles', persona: at({ status: 'fieldwork' }, {}, { broken: ['control_assessments'] }), call: assign, want: 'panne' },
   // Envoi au client
   { fn: 'send-to-client-review', label: 'après la revue interne', persona: at({ status: 'internal_review' }, { status: 'approved' }), call: body({ mission_id: 'm' }), want: 'fait', stores: '"status":"client_review"' },
   { fn: 'send-to-client-review', label: 'pendant les travaux', persona: at({ status: 'fieldwork' }, { status: 'approved' }), call: body({ mission_id: 'm' }), want: 'conflit' },
   { fn: 'send-to-client-review', label: 'contrôle non approuvé', persona: at({ status: 'internal_review' }, { status: 'submitted' }), call: body({ mission_id: 'm' }), want: 'conflit' },
-  // Décision du client, clôture
-  { fn: 'client-review-assessment', label: 'décision impossible à enregistrer', persona: { role: 'client', team: true, row: { status: 'client_review' }, tables: { control_assessments: { status: 'in_review' } }, broken: ['decide_client_result'] }, call: approve, want: 'panne' },
-  { fn: 'close-mission', label: 'évaluations illisibles', persona: at({ status: 'client_review' }, {}, { broken: ['control_assessments'] }), call: body({ mission_id: 'm' }), want: 'panne' },
+  // Clôture d'un cycle
   { fn: 'close-cycle', label: 'évaluations illisibles', persona: { team: true, perms: ['*'], broken: ['control_assessments'] }, call: body({ cycle_id: 'c' }), want: 'panne' },
   // Preuve refusée transformée en constat
   { fn: 'respond-evidence-decline', label: 'constat sur un contrôle en revue', persona: { ...at({}, { status: 'in_review' }), ...declined('fieldwork') }, call: escalate, want: 'conflit' },

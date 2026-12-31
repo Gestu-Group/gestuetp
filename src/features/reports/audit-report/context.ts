@@ -43,9 +43,13 @@ export interface ClientReserve {
   text: string
   expressedAt: string
   expressedBy: string | null
-  position: string | null
+  /** Null : la mission a été clôturée sans l'examiner. */
+  decision: 'kept' | 'changed' | null
   response: string | null
 }
+
+/** Observations reçues de l'entité auditée. Null si le parcours ne prévoit pas de lui transmettre les résultats. */
+export interface ObservationSummary { total: number; unexamined: number }
 
 export interface AuditReportData {
   mission: MissionDetail
@@ -67,6 +71,7 @@ export interface AuditReportData {
   cabinetAccentColor: string | null
   evidenceDocs: EvidenceDoc[]
   clientReserves?: ClientReserve[]
+  clientObservations?: ObservationSummary | null
   /** Sections resolues du template de rapport (ordre + visibilite + options + sections
    *  libres A2). null/absent = ordre integre par defaut. RFC 0021 Lot 3. */
   templateSections?: ReportTemplateSection[] | null

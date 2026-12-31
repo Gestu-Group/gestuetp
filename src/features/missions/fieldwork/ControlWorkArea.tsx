@@ -11,8 +11,7 @@ import { useAssessmentDeclineSource } from './useAssessmentDeclineSource'
 import { useAssessmentFindings } from './findings/useAssessmentFindings'
 import { ControlReviewView } from './ControlReviewView'
 import { ControlReviewActions } from './ControlReviewActions'
-import { ContestResponseCard } from './ContestResponseCard'
-import { useContestResponse } from './useContestResponse'
+import { ObservationNotice } from './ObservationNotice'
 import { ControlAuthoringFooter } from './ControlAuthoringFooter'
 import { InterControlProvider } from './interControl'
 import { CoherenceBannerConnected } from './CoherenceBanner'
@@ -35,11 +34,10 @@ interface ControlWorkAreaProps {
   isReviewer: boolean
   reviewerRole: 'lead' | 'associate' | 'none'
   leadApproved: boolean
-  withClient: boolean
   onToggleAutoAdvance: () => void
   actionsRef: RefObject<ControlFormActions | null>
   onSave: SaveControlForm
-  onSubmit: (id: string, conformity_override_reason?: string | null, contestResponse?: string) => Promise<boolean>
+  onSubmit: (id: string, conformity_override_reason?: string | null) => Promise<boolean>
   onApprove?: (id: string, comment: string, stage?: string) => Promise<boolean>
   onReject?: (id: string, comment: string, stage?: string) => Promise<boolean>
 }
@@ -56,7 +54,7 @@ export function ControlWorkArea(props: ControlWorkAreaProps) {
   return <ControlWorkForm key={props.assessment.id} {...props} />
 }
 
-function ControlWorkForm({ assessment, actionsRef, autoAdvance, saving, saveError, isReviewer, reviewerRole, leadApproved, withClient, onToggleAutoAdvance, onSave, onSubmit, onApprove, onReject }: ControlWorkAreaProps){
+function ControlWorkForm({ assessment, actionsRef, autoAdvance, saving, saveError, isReviewer, reviewerRole, leadApproved, onToggleAutoAdvance, onSave, onSubmit, onApprove, onReject }: ControlWorkAreaProps){
   const toast = useToast()
   const findingsHook = useAssessmentFindings(assessment.id)
 
@@ -70,8 +68,6 @@ function ControlWorkForm({ assessment, actionsRef, autoAdvance, saving, saveErro
   // désormais géré dans l'onglet Preuves du rail (ControlEvidenceTab).
   const { documents } = useMissionDocuments(assessment.mission_id, canReview ? undefined : assessment.control_id)
 
-  const contestResponse = useContestResponse(assessment.id)
-  const { contest, text: contestText, clearDraft } = contestResponse
   const declineSource = useAssessmentDeclineSource(assessment.id)
   const status = ASSESSMENT_STATUS_CONFIG[assessment.status]
   const findingsCount = findingsHook.findings.length
@@ -93,19 +89,14 @@ function ControlWorkForm({ assessment, actionsRef, autoAdvance, saving, saveErro
   const doSubmit = useCallback(async (reason: string | null) => {
     const saved = await onSave(assessment.id, formData)
     if (!saved) return
-    const submitted = await onSubmit(assessment.id, reason, contest ? contestText.trim() : undefined)
+    const submitted = await onSubmit(assessment.id, reason)
     if (submitted) {
-      clearDraft()
       toast.success('Travaux soumis pour revue', { description: `${assessment.control.code} · transmis au chef de mission` })
       setJustificationOpen(false)
     }
-  }, [assessment.id, assessment.control.code, formData, onSave, onSubmit, toast, contest, contestText, clearDraft])
+  }, [assessment.id, assessment.control.code, formData, onSave, onSubmit, toast])
 
   const handleSubmit = useCallback(async () => {
-    if (contest && !contestText.trim()) {
-      toast.warn('Répondez au client', { description: 'Il a contesté ce résultat : votre réponse est obligatoire pour soumettre.' })
-      return
-    }
     let currentFindings = findingsHook.findings
     if (currentFindings.length === 0) {
       if (conformityLevel === 'c') {
@@ -146,7 +137,7 @@ function ControlWorkForm({ assessment, actionsRef, autoAdvance, saving, saveErro
       return
     }
     await doSubmit(null)
-  }, [findingsHook, conformityLevel, doSubmit, toast, contest, contestText])
+  }, [findingsHook, conformityLevel, doSubmit, toast])
 
   useEffect(() => {
     if (readOnly || saving) return
@@ -185,7 +176,7 @@ function ControlWorkForm({ assessment, actionsRef, autoAdvance, saving, saveErro
         />
       )}
 
-      <ContestResponseCard api={contestResponse} readOnly={readOnly} />
+      <ObservationNotice assessmentId={assessment.id} status={assessment.status} />
 
       {assessment.status === 'rejected' && (
         <div className="mx-6 mt-4 p-3 bg-red-50 border border-red-200 rounded-lg flex items-start gap-2.5">
@@ -241,7 +232,6 @@ function ControlWorkForm({ assessment, actionsRef, autoAdvance, saving, saveErro
           controlCode={assessment.control.code}
           reviewerRole={reviewerRole}
           leadApproved={leadApproved}
-          withClient={withClient}
           onApprove={onApprove}
           onReject={onReject}
         />

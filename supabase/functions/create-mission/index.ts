@@ -168,7 +168,7 @@ Deno.serve(async (req) => {
     if (body.reflexive) {
       // Chemin Entreprise / auto-évaluation (RFC 0013 B5) : l'org s'audite elle-même.
       // client_id = cabinet_id = org de l'appelant → mission réflexive (pas de portail,
-      // pas de validation client). Aucun risque cross-tenant : la cible EST l'org de
+      // pas d'étape client). Aucun risque cross-tenant : la cible EST l'org de
       // l'appelant, déjà porteuse de can_create_mission. Le trigger de graphe (00213)
       // saute l'arête cabinet↔client quand les deux sont égaux.
       clientOrgId = callerProfile.organization_id

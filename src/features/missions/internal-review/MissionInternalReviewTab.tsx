@@ -5,14 +5,13 @@ import { InfoPopover } from '../../../components/ui/InfoPopover'
 import { LoadingSpinner } from '../../../components/ui/LoadingSpinner'
 import { ErrorAlert } from '../../../components/ui/ErrorAlert'
 import { ConfirmDialog } from '../../../components/ui/ConfirmDialog'
-import { supabase } from '../../../lib/supabase'
 import { invokeEdgeFunction } from '../../../lib/invokeEdgeFunction'
-import { readInvokeError } from '../../../lib/edgeError'
 import { useAuth } from '../../../hooks/useAuth'
 import { useToast } from '../../../hooks/useToast'
 import { useInternalReviewData } from './useInternalReviewData'
 import { hasClientReviewPhase, isStepEnabled } from '../mission-constants'
 import { ObservationsConsultationPanel } from '../observations/ObservationsConsultationPanel'
+import { SendToClientDialog } from './SendToClientDialog'
 import { ValidationTimeline } from './ValidationTimeline'
 import { ReviewQualityCallout } from './ReviewQualityCallout'
 import { ReviewDiscussionPanel } from './ReviewDiscussionPanel'
@@ -40,33 +39,10 @@ export function MissionInternalReviewTab({ mission, onStatusChange, onOpenValida
   const canDecide = isAssociate || isLead
   // Moteur Contrôle (RFC 0003) : panneau de consultation de l'assujetti.
   const isControle = mission.workflow_version === 'controle'
-  // Parcours sans « Validation client » (contrôle/supervision, ou étape désélectionnée
+  // Parcours sans étape client (contrôle/supervision, ou étape désélectionnée
   // par le template RFC 0009) → pas d'envoi au client, la Revue mène droit à la clôture.
   const skipClientReview = !hasClientReviewPhase(mission)
   const allApproved = review.approvedControls === review.totalControls && review.totalControls > 0
-
-  const handleSendToClient = useCallback(async () => {
-    setSending(true)
-    setSendError(null)
-
-    const { error } = await supabase.functions.invoke('send-to-client-review', {
-      body: { mission_id: mission.id, comment: comment || null },
-    })
-
-    if (error) {
-      const detail = await readInvokeError(error, null, "Erreur lors de l'envoi au client.")
-      console.error('send-to-client-review:', detail)
-      setSendError(detail)
-      setSending(false)
-      setConfirmAction(null)
-      return
-    }
-
-    setSending(false)
-    setConfirmAction(null)
-    toast.success('Rapport envoyé au client')
-    onStatusChange?.()
-  }, [mission.id, comment, onStatusChange, toast])
 
   const handleReject = useCallback(async () => {
     if (!comment.trim()) {
@@ -140,14 +116,14 @@ export function MissionInternalReviewTab({ mission, onStatusChange, onOpenValida
               </div>
               <p className="text-[12px] text-gray-500 mt-0.5">
                 {skipClientReview
-                  ? 'Validez la cohérence d’ensemble, puis clôturez la mission (pas de validation client sur ce parcours).'
-                  : 'Décidez sans faire défiler : validez l’ensemble avant envoi au client, ou renvoyez en correction.'}
+                  ? 'Validez la cohérence d’ensemble, puis clôturez la mission (ce parcours ne prévoit pas d’envoi au client).'
+                  : 'Décidez sans faire défiler : transmettez les résultats au client, ou renvoyez en correction.'}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {skipClientReview ? (
                 <span className="text-[12px] text-gray-500 max-w-[220px]">
-                  Pas de validation client sur ce parcours : clôturez à l&rsquo;étape Cl&ocirc;ture.
+                  Pas d’envoi au client sur ce parcours : clôturez à l&rsquo;étape Cl&ocirc;ture.
                 </span>
               ) : (
                 <button
@@ -156,7 +132,7 @@ export function MissionInternalReviewTab({ mission, onStatusChange, onOpenValida
                   className="flex items-center justify-center gap-2 rounded-lg bg-forest-700 px-4 py-2.5 text-[13px] font-semibold text-white hover:bg-forest-900 disabled:opacity-50 transition-colors"
                 >
                   <Send size={15} />
-                  {sending ? 'Envoi...' : 'Valider et envoyer au client'}
+                  Transmettre au client
                 </button>
               )}
               <button
@@ -177,7 +153,7 @@ export function MissionInternalReviewTab({ mission, onStatusChange, onOpenValida
             onChange={(e) => setComment(e.target.value)}
             rows={2}
             className="mt-3 w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-[13px] outline-none focus:border-forest-500 focus:ring-2 focus:ring-forest-100 resize-none"
-            placeholder="Commentaire : obligatoire pour renvoyer en correction, transmis au client en cas d'envoi..."
+            placeholder="Commentaire obligatoire pour renvoyer en correction"
             disabled={sending}
           />
         </div>
@@ -227,21 +203,9 @@ export function MissionInternalReviewTab({ mission, onStatusChange, onOpenValida
         </div>
       )}
 
-      <ConfirmDialog
-        open={confirmAction === 'send'}
-        title="Envoyer le rapport au client"
-        confirmLabel="Valider et envoyer"
-        busy={sending}
-        onConfirm={handleSendToClient}
-        onClose={() => setConfirmAction(null)}
-        message={
-          <>
-            Le rapport d'audit sera transmis au client pour validation
-            {comment.trim() ? ', accompagné de votre commentaire' : ''}. La mission passera en phase
-            «&nbsp;Validation client&nbsp;».
-          </>
-        }
-      />
+      {confirmAction === 'send' && (
+        <SendToClientDialog mission={mission} count={review.totalControls} onClose={() => setConfirmAction(null)} onSent={() => onStatusChange?.()} />
+      )}
 
       <ConfirmDialog
         open={confirmAction === 'reject'}

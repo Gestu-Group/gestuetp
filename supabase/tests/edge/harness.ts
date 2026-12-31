@@ -31,6 +31,8 @@ export interface Persona {
   duplicates?: string[]
   /** Le résultat n'attend plus le client : une autre personne vient de répondre. */
   changed?: boolean
+  /** Ce qui empêche la clôture, tel que la base le renvoie. */
+  blocker?: string
   /** Fichiers reçus dans un dossier de stockage, tels que Supabase les liste. */
   received?: { name: string; created_at?: string; metadata: { size: number } }[]
   /** Contenu du fichier stocké. */
@@ -110,8 +112,10 @@ function answer(p: Persona, url: URL, body: string): unknown[] | Record<string, 
   if (path.includes('/rpc/create_activity_seal')) {
     return { id: 1, sealed_at: '2026-01-01T02:00:00Z', intact: true, prev_hash: '', seal_hash: 'h', entries: {} }
   }
-  if (/\/rpc\/(decide_client_result|respond_to_action|decide_action|submit_action_proof)$/.test(path)) return p.changed !== true
-  if (path.includes('/rpc/approve_client_results')) return p.changed ? [] : (JSON.parse(body) as { p_ids: string[] }).p_ids.slice(0, 2)
+  if (/\/rpc\/(decide_observation|respond_to_action|decide_action|submit_action_proof)$/.test(path)) return p.changed !== true
+  if (path.includes('/rpc/add_client_observation')) return p.changed ? 'waiting' : 'ok'
+  if (path.includes('/rpc/close_mission')) return p.changed ? 'changed' : 'ok'
+  if (path.includes('/rpc/mission_closure_blocker')) return p.blocker ?? null
   if (path.includes('/rpc/entitlement_allows')) return true
   if (path.includes('/rpc/ai_usage_gate')) return p.aiGate ?? 'ok'
   if (path.includes('/rpc/')) return null
@@ -139,6 +143,8 @@ function isHidden(p: Persona, table: string, r: Record<string, unknown>, filters
   if (EMPTY_TABLES.includes(table) || (LINK_TABLES.includes(table) && !p.team)) return true
   const status = STEP_TABLES.includes(table) ? filters.get('status') : null
   if (status === `neq.${r.status}` || (status?.startsWith('eq.') && status !== `eq.${r.status}`)) return true
+  const permission = filters.get('permission')?.match(/^in\.\((.*)\)$/)?.[1].split(',')
+  if (permission && r.permission && !permission.includes(String(r.permission))) return true
   const contactOrg = filters.get('client_portal_contacts.client_org_id')
   if (contactOrg && contactOrg !== `eq.${r.client_org_id}`) return true
   return ['organization_id', 'cabinet_id'].some((c) => {
@@ -166,7 +172,7 @@ function fakeSupabase(p: Persona, writes: string[], stored: string[], sent: stri
     }
     if (path.startsWith('/storage/v1/object/list/')) return Response.json(p.received ?? [])
     if (path.startsWith('/storage/v1/object/upload/sign/')) return Response.json({ url: `${path.slice('/storage/v1'.length)}?token=droit` })
-    if (p.docs && path.startsWith('/storage/')) return new Response(p.stored ?? '')
+    if ((p.docs || p.stored !== undefined) && path.startsWith('/storage/')) return new Response(p.stored ?? '')
     if (p.scan && path === '/functions/v1/ai-documents') return Response.json(p.scan)
     if (path === '/auth/v1/token') {
       if (p.password === 'panne') return Response.json({ error_code: 'over_request_rate_limit' }, { status: 429 })
@@ -183,7 +189,7 @@ function fakeSupabase(p: Persona, writes: string[], stored: string[], sent: stri
       writes.push(`${req.method} ${path.split('/').pop()}`)
       stored.push(body)
     }
-    if (/\/rpc\/(decide_client_result|respond_to_action|decide_action|submit_action_proof)$/.test(path)) stored.push(body)
+    if (/\/rpc\/(decide_observation|respond_to_action|decide_action|submit_action_proof|add_client_observation|close_mission)$/.test(path)) stored.push(body)
     if (path.startsWith('/auth/v1/admin/')) writes.push(`${req.method} ${path}`)
     if (p.broken?.includes(path.split('/').pop() ?? '')) return Response.json({ message: 'panne' }, { status: 500 })
     if (req.method === 'POST' && p.duplicates?.includes(path.split('/').pop() ?? '')) return Response.json({ code: '23505', message: 'doublon' }, { status: 409 })

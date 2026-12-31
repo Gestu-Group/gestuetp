@@ -14,18 +14,18 @@ const STAGE_LABELS: Record<ValidationStage, string> = {
 
 /** Contenu lecture seule d'une évaluation en revue : frise de validation, écart de
  *  conformité justifié, constats. Partagé par la modale et le mode focus. */
-export function ValidationDetailBody({ assessment, withClient = false }: { assessment: ReviewAssessment; withClient?: boolean }): JSX.Element {
+export function ValidationDetailBody({ assessment }: { assessment: ReviewAssessment }): JSX.Element {
   return (
     <div className="space-y-4">
       {/* Frise de validation */}
       <div className="flex items-center gap-0 py-3 bg-[#FAFAF8] -mx-5 px-5 rounded-lg">
-        {(['auditor_submitted', 'lead_review', 'associate_review', 'client_review'] as ValidationStage[]).map((stage, i) => {
+        {(['auditor_submitted', 'lead_review', 'associate_review'] as ValidationStage[]).map((stage, i) => {
           const val = assessment.validations.find((v) => v.stage === stage)
           const isDone = !!val && val.decision === 'approved'
           const isRejected = !!val && val.decision === 'rejected'
           const isCurrent = !val && (
             (stage === 'lead_review' && assessment.status === 'submitted') ||
-            (stage === (withClient ? 'client_review' : 'associate_review') && assessment.status === 'in_review') ||
+            (stage === 'associate_review' && assessment.status === 'in_review') ||
             (stage === 'auditor_submitted' && assessment.status === 'submitted')
           )
           return (

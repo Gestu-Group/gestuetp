@@ -127,7 +127,6 @@ export function TeamManagementModal({ missionId, members, onClose, onRefetch }: 
                 className="flex-1 px-3 py-2.5 border border-gray-200 rounded-lg text-[13px] outline-none focus:border-forest-500">
                 <option value="auditor">Auditeur</option>
                 <option value="lead_auditor">{lead}</option>
-                <option value="associate">{associate}</option>
               </select>
               <button onClick={handleAdd} disabled={saving || !addUserId}
                 className="px-4 py-2.5 bg-forest-700 text-white rounded-lg text-[13px] font-semibold hover:bg-forest-900 disabled:opacity-50 transition-colors shrink-0">

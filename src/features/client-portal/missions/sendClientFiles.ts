@@ -1,10 +1,11 @@
 import { invokeEdgeFunction } from '../../../lib/invokeEdgeFunction'
 import { supabase } from '../../../lib/supabase'
-import { TRANSPORT_ERROR } from './results/useResultDecision'
 import { proofType } from './plan/actionProof'
 
 interface Upload { path: string; token: string }
 
+/** Messages techniques de la bibliothèque, en anglais, quand la fonction n'a pas pu répondre. */
+export const TRANSPORT_ERROR = /Edge Function|Failed to|fetch/i
 const UNREACHABLE = 'Le service ne répond pas. Réessayez dans un instant.'
 
 /** Appel d'une fonction du portail : message affichable en cas d'échec. */

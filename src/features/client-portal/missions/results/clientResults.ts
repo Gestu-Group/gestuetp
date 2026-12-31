@@ -1,35 +1,8 @@
 import { conformityScore } from '../../../../lib/conformity'
-import type { AssessmentFinding } from '../../../../types/database.types'
+import type { SentFinding, SentObservation } from '../../../../types/database.types'
 
-/** Où en est un résultat pour le client. « examining » et « reviewing » : contesté, l'équipe y travaille. */
-export type ClientResultState = 'to_validate' | 'validated' | 'examining' | 'reviewing'
-
-export type ClientFinding = Pick<
-  AssessmentFinding,
-  'id' | 'classification' | 'description' | 'risk' | 'recommendation' | 'priority' | 'proposed_deadline'
->
-
-export interface ClientContest {
-  id: string
-  reason: string
-  contested_at: string
-  /** Niveau affiché au client quand il a contesté. */
-  previous_level: string | null
-  /** Connue du client une fois le résultat renvoyé. */
-  response: string | null
-  response_at: string | null
-}
-
-/** Ligne de la fonction client_mission_results. */
-export interface ClientResultRow {
-  assessment_id: string
-  control_id: string
-  state: ClientResultState
-  conformity_level: string | null
-  findings: ClientFinding[]
-  contests: ClientContest[]
-  reserve: string | null
-}
+export type ClientFinding = SentFinding
+export type ClientObservation = SentObservation
 
 export interface ClientResult {
   id: string
@@ -39,56 +12,33 @@ export interface ClientResult {
   requirement: string | null
   domainId: string
   domainName: string
-  state: ClientResultState
+  /** L'équipe corrige ce résultat : le client lit encore le dernier résultat transmis. */
+  correcting: boolean
   level: string | null
   findings: ClientFinding[]
-  contests: ClientContest[]
-  reserve: string | null
+  observations: ClientObservation[]
 }
 
-export type ResultsView = 'a-valider' | 'contestes' | 'valides' | 'tous'
+export type ResultsView = 'tous' | 'ecarts' | 'observations'
 
-export const isResultsView = (v: string | null): v is ResultsView =>
-  v === 'a-valider' || v === 'contestes' || v === 'valides' || v === 'tous'
+export const isResultsView = (v: string | null): v is ResultsView => v === 'tous' || v === 'ecarts' || v === 'observations'
 
-export const isContested = (r: Pick<ClientResult, 'state'>): boolean => r.state === 'examining' || r.state === 'reviewing'
+type Observed = Pick<ClientResult, 'correcting' | 'observations'>
 
-/** Renvoyé après une contestation, avec la réponse de l'équipe. */
-export const isReturned = (r: Pick<ClientResult, 'state' | 'contests'>): boolean => r.state === 'to_validate' && r.contests.length > 0
+/** Nouvelle version lue par le client après une observation retenue. */
+export const isUpdated = (r: Observed): boolean => !r.correcting && r.observations.at(-1)?.decision === 'changed'
 
-/**
- * Un écart s'examine seul. Même règle que la validation groupée côté serveur (approve_client_results) :
- * conforme ou non applicable, sans non-conformité relevée, jamais contesté.
- */
-export function needsExam(r: Pick<ClientResult, 'level' | 'findings' | 'contests'>): boolean {
-  const compliant = r.level === 'c' || r.level === 'na'
-  return !compliant || r.contests.length > 0 || r.findings.some((f) => f.classification === 'major_nc' || f.classification === 'minor_nc')
+/** L'équipe n'a pas encore examiné la dernière observation. */
+export const isWaiting = (r: Observed): boolean => r.observations.length > 0 && r.observations.at(-1)?.decision === null
+
+export function hasGap(r: Pick<ClientResult, 'level' | 'findings'>): boolean {
+  return (r.level !== 'c' && r.level !== 'na') || r.findings.some((f) => f.classification === 'major_nc' || f.classification === 'minor_nc')
 }
 
 export function inView(r: ClientResult, view: ResultsView): boolean {
-  if (view === 'a-valider') return r.state === 'to_validate'
-  if (view === 'contestes') return isContested(r)
-  if (view === 'valides') return r.state === 'validated'
+  if (view === 'ecarts') return hasGap(r)
+  if (view === 'observations') return r.observations.length > 0
   return true
-}
-
-/** Dans la liste « À valider », les résultats auxquels l'équipe a répondu passent en premier. */
-export const returnedFirst = (a: ClientResult, b: ClientResult): number => Number(isReturned(b)) - Number(isReturned(a))
-
-export interface ResultCounts {
-  total: number
-  toValidate: number
-  contested: number
-  validated: number
-}
-
-export function countResults(results: ClientResult[]): ResultCounts {
-  return {
-    total: results.length,
-    toValidate: results.filter((r) => r.state === 'to_validate').length,
-    contested: results.filter(isContested).length,
-    validated: results.filter((r) => r.state === 'validated').length,
-  }
 }
 
 export interface DomainScore {

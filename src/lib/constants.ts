@@ -696,6 +696,12 @@ export const RISK_DIRECTIVE_SUGGESTIONS: Record<string, string[]> = {
     'Suivre et réévaluer périodiquement les tiers critiques',
   ],
 }
+/** Délai laissé au client pour envoyer ses observations sur les résultats. */
+export const OBSERVATION_DAYS_OPTIONS = [
+  { value: 10, label: '10 jours' },
+  { value: 15, label: '15 jours' },
+  { value: 30, label: '30 jours' },
+] as const
 // Cadences de revue proposees (en mois). Centralisees pour coherence (cf feedback_form_selects).
 export const REVIEW_CADENCE_OPTIONS = [
   { value: 1, label: 'Mensuelle (1 mois)' },
