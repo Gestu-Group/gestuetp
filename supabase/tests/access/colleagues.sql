@@ -627,6 +627,9 @@ insert into essais (qui, quoi, attendu, sql) values
   ('chef', 'écrire le cadrage sans passer par la fonction', 'refus', $q$update public.mission_scope set objectives = 'x'$q$),
   ('auditeur', 'terminer le cadrage', 'refus', $q$select 1 where public.finish_scoping(pg_temp.id('mission')) <> 'forbidden'$q$),
   ('approbateur', 'terminer le cadrage', 'refus', $q$select 1 where public.finish_scoping(pg_temp.id('mission_client')) <> 'forbidden'$q$),
+  -- Auteur hors de l'équipe (00422)
+  ('partant', 'lire son évaluation dans une mission quittée', 'refus', $q$select 1 from public.control_assessments where id = pg_temp.id('evaluation_partant')$q$),
+  ('auditeur', 'lire son évaluation dans sa mission', 'permis', $q$select 1 from public.control_assessments where id = pg_temp.id('soumis')$q$),
   -- Planification (00421)
   ('auditeur', 'déclarer son indépendance', 'permis', $q$select 1 where public.declare_independence(pg_temp.id('mission'), 'none', null, null) = 'ok'$q$),
   ('seul', 'déclarer son indépendance dans un autre cabinet', 'refus', $q$select 1 where public.declare_independence(pg_temp.id('mission'), 'none', null, null) = 'ok'$q$),

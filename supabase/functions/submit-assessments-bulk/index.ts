@@ -1,6 +1,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { corsHeaders } from '../_shared/cors.ts'
 import { CHECK_FAILED, isScoping, submittedStatus } from '../_shared/mission-steps.ts'
+import { isInMissionTeam } from '../_shared/mission-team.ts'
 import { mfaRefusal } from '../_shared/mfa.ts'
 import { notify } from '../_shared/notify.ts'
 
@@ -90,6 +91,12 @@ Deno.serve(async (req) => {
     }
     const missionById = new Map((missionRows ?? []).map((m) => [m.id as string, m]))
 
+    // Une personne retirée de l'équipe ne soumet plus ses anciens contrôles.
+    const teamMissions = new Set<string>()
+    for (const [missionId, m] of missionById) {
+      if (await isInMissionTeam(admin, callerProfile.id, { id: missionId, lead_auditor_id: m.lead_auditor_id, associate_id: m.associate_id })) teamMissions.add(missionId)
+    }
+
     const results: BulkResult[] = []
     const affectedMissions = new Set<string>()
     let submitted = 0
@@ -103,6 +110,7 @@ Deno.serve(async (req) => {
 
       const mission = missionById.get(a.mission_id)
       if (!mission) { results.push({ assessment_id: id, ok: false, reason: 'mission introuvable' }); continue }
+      if (!teamMissions.has(a.mission_id)) { results.push({ assessment_id: id, ok: false, reason: 'vous ne faites plus partie de l’équipe' }); continue }
       if (mission.status === 'client_review') { results.push({ assessment_id: id, ok: false, reason: 'rouvert après une observation du client : soumettez-le séparément' }); continue }
       if (mission.status === 'closure') { results.push({ assessment_id: id, ok: false, reason: 'mission clôturée' }); continue }
       if (isScoping(mission.status)) { results.push({ assessment_id: id, ok: false, reason: 'le cadrage de la mission n’est pas terminé' }); continue }
