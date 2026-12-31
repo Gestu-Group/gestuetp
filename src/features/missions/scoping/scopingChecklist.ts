@@ -37,7 +37,10 @@ export interface ScopingItem {
   done: boolean
   /** Fait par l'équipe, mais une réponse est encore attendue. */
   waiting: boolean
+  /** Rien ne la rappelle à la fin du cadrage. */
   optional: boolean
+  /** Bloque la fin du cadrage (même règle en base : finish_scoping). */
+  required: boolean
   action: string
   /** Formulation de la prochaine action. */
   todo: string
@@ -48,7 +51,7 @@ type ScopingMission = Pick<MissionDetail, 'workflow_disabled_steps' | 'workflow_
 export function scopingChecklist(mission: ScopingMission, facts: ScopingFacts, audience: NoteAudience): ScopingItem[] {
   const { controls, excluded, actors, questionnaire: q, documents: d, risks, notes } = facts
   const showPortal = audience !== 'internal'
-  const items: ScopingItem[] = [{
+  const items: Omit<ScopingItem, 'required'>[] = [{
     key: 'mission', label: 'Mission', done: facts.objectives, waiting: false, optional: false, action: 'Décrire', todo: 'Décrivez la mission et ses objectifs',
     detail: facts.objectives ? 'Objectifs décrits' : 'Objectifs à écrire',
   }, {
@@ -71,15 +74,18 @@ export function scopingChecklist(mission: ScopingMission, facts: ScopingFacts, a
   })
   if (isStepEnabled(mission, 'scoping.risks')) items.push({
     key: 'risks', label: 'Risques initiaux', done: risks > 0, waiting: false, optional: true, action: 'Ajouter', todo: 'Identifiez les risques initiaux',
-    detail: risks > 0 ? plural(risks, 'risque', 'risques') : 'Facultatif',
+    detail: risks > 0 ? plural(risks, 'risque', 'risques') : 'Aucun pour le moment',
   })
   const last = notes[0]
   items.push({
     key: 'note', label: 'Note de cadrage', done: notes.length > 0, waiting: Boolean(last?.approval_requested && last.response !== 'agreed'), optional: false,
     action: 'Relire', todo: showPortal ? 'Relisez la note de cadrage, puis partagez-la' : 'Relisez la note de cadrage, puis enregistrez-la', detail: noteDetail(notes, audience),
   })
-  return items.map((i) => (facts.unread?.includes(i.key) ? { ...i, done: false, waiting: false, detail: 'Non chargé, rechargez la page' } : i))
+  return items.map((i) => ({ ...i, required: i.key === 'scope' })).map((i) => (facts.unread?.includes(i.key) ? { ...i, done: false, waiting: false, detail: 'Non chargé, rechargez la page' } : i))
 }
 
-/** Première partie obligatoire encore à faire. */
+/** Ce que la fin du cadrage attend de chaque partie. */
+export const needLabel = (i: ScopingItem): string => (i.required ? 'Obligatoire' : i.optional ? 'Facultatif' : 'Conseillé')
+
+/** Première partie obligatoire ou conseillée encore à faire. */
 export const firstMissing = (items: ScopingItem[]): ScopingItem | undefined => items.find((i) => !i.done && !i.optional)

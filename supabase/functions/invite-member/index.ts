@@ -3,6 +3,8 @@ import { corsHeaders } from '../_shared/cors.ts'
 import { mfaRefusal } from '../_shared/mfa.ts'
 import { logActivity } from '../_shared/audit-log.ts'
 import { canGrantRole, hasCabinetPerm } from '../_shared/cabinet-permissions.ts'
+import { emailRefusal } from '../_shared/email-address.ts'
+import { ALREADY_ACTIVE, findAccount } from '../_shared/portal-account.ts'
 import { sendEmail } from '../_shared/resend.ts'
 import { type SetupLink, teamInviteEmail } from '../_shared/email-templates/auth.ts'
 import { inviterName } from '../_shared/inviter.ts'
@@ -104,6 +106,8 @@ Deno.serve(async (req) => {
     // Branche A : RENVOI d'invitation (user existant)
     // ===========================================================
     if (resend === true) {
+      const account = await findAccount(supabaseAdmin, cleanEmail)
+      if (account?.organization_id === organization_id && account.activated) return jsonResponse({ error: ALREADY_ACTIVE }, 409)
       const linkResult = await generateRecoveryLink(supabaseAdmin, cleanEmail, organization_id)
       if (!linkResult.link) {
         console.error('[invite-member] resend generateLink failed:', linkResult.error)
@@ -132,6 +136,9 @@ Deno.serve(async (req) => {
     // ===========================================================
     // Branche B : CRÉATION d'un nouveau membre
     // ===========================================================
+
+    const refusal = await emailRefusal(cleanEmail)
+    if (refusal) return jsonResponse({ error: refusal }, 400)
 
     // Vérifier que le rôle existe dans l'organisation
     const { data: role, error: roleError } = await supabaseAdmin

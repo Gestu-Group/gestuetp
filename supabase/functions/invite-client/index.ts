@@ -9,6 +9,8 @@ import { buildEmailFrom, loadCabinetEmailBranding } from '../_shared/email-brand
 import { resolveCabinetSiteUrl } from '../_shared/cabinet-site-url.ts'
 import { createSetupToken, buildSetupLink } from '../_shared/setup-token.ts'
 import { authenticateCaller } from '../_shared/auth.ts'
+import { emailRefusal, normalizeEmail, sameEmail } from '../_shared/email-address.ts'
+import { findAccount, resendPortalInvite, TEAM_ACCOUNT } from '../_shared/portal-account.ts'
 import { hasCabinetPerm } from '../_shared/cabinet-permissions.ts'
 
 interface InvitePayload {
@@ -18,7 +20,11 @@ interface InvitePayload {
   phone?: string
   job_title?: string
   mission_id: string
-  permission: 'contributor' | 'viewer'
+  permission: 'contributor' | 'viewer' | 'approver'
+  /** Renvoie le lien d'activation : seules la mission et l'adresse sont lues. */
+  resend?: boolean
+  /** Vérifie seulement l'adresse, sans rien créer. */
+  check_email?: boolean
 }
 
 Deno.serve(async (req) => {
@@ -42,6 +48,14 @@ Deno.serve(async (req) => {
     }
     const callerProfile = auth.profile
 
+    if (callerProfile.role === 'client') {
+      return new Response(JSON.stringify({ error: 'Accès refusé' }), { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
+    }
+    const reply = (data: Record<string, unknown>, status: number): Response =>
+      new Response(JSON.stringify(data), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
+    const body: InvitePayload = await req.json()
+    if (body.check_email === true) return reply({ refusal: await emailRefusal(normalizeEmail(body.email)) }, 200)
+
     if (!(await hasCabinetPerm(admin, callerProfile.id, 'can_manage_members'))) {
       return new Response(
         JSON.stringify({ error: 'Permission can_manage_members requise' }),
@@ -49,8 +63,12 @@ Deno.serve(async (req) => {
       )
     }
 
-    const body: InvitePayload = await req.json()
-    const { cabinet_client_id, contact_name, email, phone, job_title, mission_id, permission } = body
+    if (body.resend === true) {
+      const result = await resendPortalInvite(admin, callerProfile, 'client', body)
+      return reply(result.body, result.status)
+    }
+    const email = normalizeEmail(body.email)
+    const { cabinet_client_id, contact_name, phone, job_title, mission_id, permission } = body
 
     if (!cabinet_client_id || !contact_name || !email || !mission_id) {
       return new Response(
@@ -104,12 +122,18 @@ Deno.serve(async (req) => {
       )
     }
 
+    const refusal = await emailRefusal(email)
+    if (refusal) return reply({ error: refusal }, 400)
+    // Un compte d'équipe n'ouvre pas le portail : l'invitation ne mènerait nulle part.
+    const account = await findAccount(admin, email)
+    if (account && account.role !== 'client') return reply({ error: TEAM_ACCOUNT }, 409)
+
     // Chercher si le contact existe déjà dans client_portal_contacts
     const { data: existingContacts } = await admin
       .from('client_portal_contacts')
       .select('id, user_id, portal_status')
       .eq('client_org_id', cabinetClient.client_org_id) // RFC 0007 P2 : org auditée unifiée
-      .eq('email', email)
+      .ilike('email', sameEmail(email))
       .limit(1)
 
     let contactId: string
@@ -159,22 +183,8 @@ Deno.serve(async (req) => {
 
     // Créer le compte Auth si nécessaire
     if (isNewUser) {
-      // Vérifier si un user Auth existe déjà avec cet email (multi-cabinet)
-      const { data: existingAuthUsers } = await admin.auth.admin.listUsers()
-      const existingAuth = existingAuthUsers?.users?.find(u => u.email === email)
-
-      if (existingAuth) {
-        // User Auth existe (autre cabinet). Chercher le profil users
-        const { data: existingProfile } = await admin
-          .from('users')
-          .select('id')
-          .eq('auth_id', existingAuth.id)
-          .single()
-
-        if (existingProfile) {
-          userId = existingProfile.id
-        }
-      }
+      // Compte client déjà ouvert (autre cabinet) : il est réutilisé.
+      userId = account?.id ?? null
 
       if (!userId) {
         // Créer un nouveau user Auth avec un mot de passe temporaire
@@ -237,7 +247,7 @@ Deno.serve(async (req) => {
         .from('client_portal_contacts')
         .update({
           user_id: userId,
-          portal_status: 'invited',
+          portal_status: account?.activated ? 'active' : 'invited',
           invited_at: new Date().toISOString(),
         })
         .eq('id', contactId)

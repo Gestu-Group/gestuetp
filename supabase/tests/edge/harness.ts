@@ -97,6 +97,8 @@ function row(p: Persona, table: string, isCaller: boolean): Record<string, unkno
     ...(table === 'incidents' ? { status: 'declared' } : {}),
     ...p.row,
     ...p.tables?.[table],
+    // Le compte de l'appelant garde le rôle du profil essayé.
+    ...(isCaller ? { role: p.role } : {}),
   }
 }
 

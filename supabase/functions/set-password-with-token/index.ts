@@ -88,6 +88,10 @@ Deno.serve(async (req) => {
     const applied = await applyUserPassword(admin, user.auth_id, userId, password, v.policy)
     if (!applied.ok) return json({ error: applied.error ?? 'Mot de passe refusé' }, applied.status ?? 400)
 
+    // Le compte est activé : l'équipe ne voit plus d'invitation en attente.
+    const { error: contactErr } = await admin.from('client_portal_contacts').update({ portal_status: 'active' }).eq('user_id', userId)
+    if (contactErr) console.error('[set-password-with-token] contact:', contactErr.message)
+
     return json({ ok: true, email: user.email }, 200)
   } catch (err) {
     console.error('[set-password-with-token] error:', err instanceof Error ? err.message : err)

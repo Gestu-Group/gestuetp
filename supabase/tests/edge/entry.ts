@@ -12,6 +12,10 @@ globalThis.fetch = (input: string | URL | Request, init?: RequestInit): Promise<
   const route = REROUTES.find((r) => url.startsWith(r.from))
   return route ? realFetch(`${Deno.env.get('SUPABASE_URL')}/${route.to}/${url.slice(route.from.length)}`, init) : realFetch(input, init)
 }
+// Annuaire des domaines : aucun essai ne sort de la machine.
+Object.defineProperty(Deno, 'resolveDns', {
+  value: (name: string) => name.startsWith('inconnu.') ? Promise.reject(new Deno.errors.NotFound('aucun')) : Promise.resolve([{ preference: 1, exchange: 'mx.example.test.' }]),
+})
 const realServe = Deno.serve
 // Les fonctions n'utilisent que la forme Deno.serve(gestionnaire).
 Object.defineProperty(Deno, 'serve', {
