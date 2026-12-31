@@ -188,6 +188,10 @@ begin
   insert into public.missions (cabinet_id, client_id, framework_id, name, status, lead_auditor_id, associate_id)
     values (m.cabinet_id, m.client_id, m.framework_id, 'Test équipe', 'client_review', pg_temp.id('affectation'), pg_temp.id('redacteur')) returning id into v_id;
   insert into ids values ('mission_equipe', v_id);
+  -- Contrôle renvoyé à une personne qui a quitté l'équipe.
+  insert into public.control_assessments (mission_id, control_id, auditor_id, status)
+    select pg_temp.id('mission_equipe'), control_id, pg_temp.id('partant'), 'rejected' from public.control_assessments where id = a[1] returning id into v_id;
+  insert into ids values ('renvoye_partant', v_id);
   -- Mission qui démarre, et fiche client du cabinet pour les logos.
   insert into public.missions (cabinet_id, client_id, framework_id, name, status, lead_auditor_id)
     values (m.cabinet_id, m.client_id, m.framework_id, 'Test démarrage', 'initialization', pg_temp.id('chef')) returning id into v_id;
@@ -628,8 +632,8 @@ insert into essais (qui, quoi, attendu, sql) values
   ('auditeur', 'terminer le cadrage', 'refus', $q$select 1 where public.finish_scoping(pg_temp.id('mission')) <> 'forbidden'$q$),
   ('approbateur', 'terminer le cadrage', 'refus', $q$select 1 where public.finish_scoping(pg_temp.id('mission_client')) <> 'forbidden'$q$),
   -- Auteur hors de l'équipe (00422)
-  ('partant', 'lire son évaluation dans une mission quittée', 'refus', $q$select 1 from public.control_assessments where id = pg_temp.id('evaluation_partant')$q$),
-  ('auditeur', 'lire son évaluation dans sa mission', 'permis', $q$select 1 from public.control_assessments where id = pg_temp.id('soumis')$q$),
+  ('partant', 'corriger un contrôle renvoyé après son départ', 'refus', $q$update public.control_assessments set observations = 'x' where id = pg_temp.id('renvoye_partant')$q$),
+  ('auditeur', 'corriger son brouillon', 'permis', $q$update public.control_assessments set observations = 'x' where id = pg_temp.id('brouillon')$q$),
   -- Planification (00421)
   ('auditeur', 'déclarer son indépendance', 'permis', $q$select 1 where public.declare_independence(pg_temp.id('mission'), 'none', null, null) = 'ok'$q$),
   ('seul', 'déclarer son indépendance dans un autre cabinet', 'refus', $q$select 1 where public.declare_independence(pg_temp.id('mission'), 'none', null, null) = 'ok'$q$),
