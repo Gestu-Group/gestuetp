@@ -14,18 +14,18 @@
 /**
  * Un domaine enregistré peut être servi par un autre environnement (base de test et site de
  * production, par exemple) : le site le redirige alors vers son adresse principale, où le jeton
- * n'existe pas. Sans réponse, le domaine est gardé.
+ * n'existe pas. Sans réponse, on préfère l'adresse générale : elle mène toujours au bon endroit.
  */
 async function servedElsewhere(hostname: string): Promise<boolean> {
   try {
-    const res = await fetch(`https://${hostname}/set-password`, { method: 'HEAD', redirect: 'manual', signal: AbortSignal.timeout(3000) })
+    const res = await fetch(`https://${hostname}/set-password`, { method: 'HEAD', redirect: 'manual', signal: AbortSignal.timeout(6000) })
     const target = res.headers.get('location')
     if (res.status < 300 || res.status > 399 || !target) return false
     const host = new URL(target, `https://${hostname}`).hostname
     // vercel.com : connexion demandée pour ouvrir un site de test.
     return host !== hostname && host !== 'vercel.com'
   } catch {
-    return false
+    return true
   }
 }
 
@@ -61,7 +61,7 @@ export async function resolveCabinetSiteUrl(admin: any, organizationId: string):
       .maybeSingle()
     const hostname = (dom as { hostname: string } | null)?.hostname
     if (hostname && await servedElsewhere(hostname)) {
-      console.warn('[cabinet-site-url] domaine servi par un autre environnement:', hostname)
+      console.warn('[cabinet-site-url] domaine non confirmé pour cet environnement:', hostname)
       return fallback
     }
     if (hostname) return `https://${hostname}`
