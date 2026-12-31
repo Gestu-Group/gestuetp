@@ -3,6 +3,9 @@ import { corsHeaders } from './cors.ts'
 /** Règles d'étape communes aux fonctions qui font avancer une mission et ses contrôles. */
 
 export const MISSION_CLOSED = 'Cette mission est clôturée : son dossier se consulte seulement.'
+/** Terminer le cadrage est une décision du chef de mission ou de l'associé, pas l'effet d'une soumission. */
+export const SCOPING_OPEN = 'Le chef de mission doit d’abord terminer le cadrage.'
+export const isScoping = (status: string): boolean => status === 'initialization' || status === 'scoping'
 export const CHANGED_MEANWHILE = 'Ce contrôle vient d’être modifié. Rechargez la page.'
 export const CHECK_FAILED = 'Vérification impossible, réessayez.'
 

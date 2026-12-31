@@ -7,7 +7,6 @@ import { useMissionUserRole } from '../features/missions/useMissionUserRole'
 import { parseScopingTab, type MissionTab, type ScopingTab } from '../features/missions/missionTab'
 import { useMissionFollowUp } from '../features/missions/client-review/useMissionFollowUp'
 import { useMissionTab } from '../features/missions/useMissionTab'
-import { useCabinetClientOf } from '../features/missions/useCabinetClientOf'
 import { useMissionExclusions } from '../features/missions/planning/useMissionExclusions'
 import { MissionDateDialog } from '../features/missions/frame/MissionDateDialog'
 import { MissionHeader } from '../features/missions/frame/MissionHeader'
@@ -41,7 +40,6 @@ export function MissionDetailPage(): JSX.Element {
   const targetLoading = choosing || (Boolean(assessmentId) && allLoading && allAssessments.length === 0)
   const [params] = useSearchParams()
   const [scopingSubTab, setScopingSubTab] = useState<ScopingTab | undefined>(undefined)
-  const cabinetClient = useCabinetClientOf(mission?.cabinet_id, mission?.client_id)
   const [editingDate, setEditingDate] = useState(false)
   const frame = useFrameHeight()
   // Les exclusions se modifient dans le cadrage : on les relit en changeant d'écran.
@@ -81,7 +79,7 @@ export function MissionDetailPage(): JSX.Element {
           <MissionAuditedRisksTab missionId={mission.id} />
         )}
         {activeTab === 'scoping' && userRole.isPrivileged && (
-          <MissionScopingTab key={params.get('sub') ?? 'cadrage'} mission={mission} members={members} domains={domains} client={cabinetClient} onRefetch={refetch} initialSubTab={scopingSubTab ?? parseScopingTab(params.get('sub'))} />
+          <MissionScopingTab key={params.get('sub') ?? 'cadrage'} mission={mission} members={members} domains={domains} onRefetch={refetch} initialSubTab={parseScopingTab(params.get('sub')) ?? scopingSubTab} onFinished={() => { refetch(); goTo('planning') }} onEditDate={editDate} />
         )}
         {activeTab === 'planning' && userRole.isPrivileged && (
           <MissionPlanningTab key={params.get('sub') === 'entretiens' ? 'entretiens' : 'programme'} openInterviews={params.get('sub') === 'entretiens'} mission={mission} domains={domains} members={members} assignments={assignments} onRefetch={refetch} onGoToPhase={(t) => setActiveTab(t as MissionTab)} />

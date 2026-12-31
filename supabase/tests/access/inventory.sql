@@ -28,7 +28,7 @@ fonctions as (
   select p.oid, p.proname::text nom, p.proconfig,
     has_function_privilege('anon', p.oid, 'EXECUTE') anon,
     has_function_privilege('authenticated', p.oid, 'EXECUTE') connecte,
-    p.prosrc ~* 'auth\.uid|auth\.jwt|auth\.role|\mget_my_|is_platform_owner|is_client_role|has_cabinet_permission|_guard\(|can_supervise_org|can_access_' controle
+    p.prosrc ~* 'auth\.uid|auth\.jwt|auth\.role|\mget_my_|is_platform_owner|is_client_role|has_cabinet_permission|_guard\(|can_supervise_org|can_access_|is_mission_lead_or_associate' controle
   from pg_proc p
   where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.prosecdef
     and p.prorettype not in ('trigger'::regtype, 'event_trigger'::regtype)

@@ -1,6 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { corsHeaders } from '../_shared/cors.ts'
-import { CHANGED_MEANWHILE, MISSION_CLOSED, refuse } from '../_shared/mission-steps.ts'
+import { CHANGED_MEANWHILE, MISSION_CLOSED, SCOPING_OPEN, isScoping, refuse } from '../_shared/mission-steps.ts'
 import { mfaRefusal } from '../_shared/mfa.ts'
 import { logActivity } from '../_shared/audit-log.ts'
 import { notify } from '../_shared/notify.ts'
@@ -122,6 +122,7 @@ Deno.serve(async (req) => {
 
     // 5. Verifier l'étape de la mission et la coherence du statut
     if (mission.status === 'closure') return refuse(MISSION_CLOSED, 409)
+    if (isScoping(mission.status)) return refuse(SCOPING_OPEN, 409)
     let stage: 'lead_review' | 'associate_review'
     let newStatus: string
 
@@ -196,7 +197,7 @@ Deno.serve(async (req) => {
         .from('missions')
         .update({ status: 'fieldwork' })
         .eq('id', assessment.mission_id)
-        .in('status', ['initialization', 'scoping', 'planning'])
+        .in('status', ['planning'])
       if (phaseError) console.error('review-assessment phase:', phaseError.message)
 
       const { data: remaining, error: remainingError } = await supabaseAdmin

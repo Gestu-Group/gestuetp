@@ -1,71 +1,51 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { supabase } from '../../../lib/supabase'
 import { normalizeAnswer } from '../fieldwork/right-rail/cadrageHint'
 
 export interface ScopeSuggestion {
   control_id: string
-  question_code: string
   question_text: string
+  answer: string
+}
+
+interface RuledLink { control_id: string; question: { code: string; text: string; scope_exclude_value: string } }
+
+async function readSuggestions(missionId: string, signal: AbortSignal): Promise<ScopeSuggestion[]> {
+  const inst = await supabase.from('questionnaire_instances').select('id').eq('mission_id', missionId).limit(1).abortSignal(signal)
+  if (inst.error) throw new Error(inst.error.message)
+  // Cast : la table ne porte pas `id` dans son type généré à la main.
+  const instanceId = (inst.data?.[0] as { id: string } | undefined)?.id
+  if (!instanceId) return []
+  // Seules les questions qui portent une règle de périmètre, avec leurs contrôles liés.
+  const [links, answers] = await Promise.all([
+    supabase.from('question_controls').select('control_id, question:questions!inner(code, text, scope_exclude_value)').not('question.scope_exclude_value', 'is', null).abortSignal(signal),
+    supabase.from('questionnaire_responses').select('question_code, response').eq('instance_id', instanceId).abortSignal(signal),
+  ])
+  const failure = links.error ?? answers.error
+  if (failure) throw new Error(failure.message)
+  // Casts : relation imbriquée et réponse en JSON, dont la forme est fixée par les select ci-dessus.
+  const given = new Map(((answers.data ?? []) as unknown as { question_code: string; response: { value?: unknown } | null }[]).map((r) => [r.question_code, r.response?.value]))
+  const byControl = new Map<string, ScopeSuggestion>()
+  for (const { control_id, question: q } of (links.data ?? []) as unknown as RuledLink[]) {
+    const value = given.get(q.code)
+    if (value == null || byControl.has(control_id) || normalizeAnswer(value) !== normalizeAnswer(q.scope_exclude_value)) continue
+    byControl.set(control_id, { control_id, question_text: q.text, answer: typeof value === 'boolean' ? (value ? 'Oui' : 'Non') : String(value) })
+  }
+  return [...byControl.values()]
 }
 
 /**
- * Suggestions d'exclusion de périmètre issues du cadrage (levier L4). Pour les
- * questions dont la réponse du client vaut `scope_exclude_value`, on propose
- * d'exclure les contrôles liés (question_controls). L'auditeur valide dans l'onglet
- * Cadrage (périmètre). Vide si aucune règle n'est définie ou aucune réponse ne matche.
+ * Contrôles que les réponses du client suggèrent d'exclure : la réponse vaut `scope_exclude_value`.
+ * L'auditeur décide. Une lecture en échec ne propose rien : la partie reste utilisable.
  */
-export function useCadrageScopeSuggestions(missionId: string | undefined) {
+export function useCadrageScopeSuggestions(missionId: string): ScopeSuggestion[] {
   const [suggestions, setSuggestions] = useState<ScopeSuggestion[]>([])
-  const [loading, setLoading] = useState(true)
-  const [refreshKey, setRefreshKey] = useState(0)
-  const refetch = useCallback(() => setRefreshKey((k) => k + 1), [])
-
   useEffect(() => {
-    if (!missionId) { setSuggestions([]); setLoading(false); return }
     const ac = new AbortController()
-    setLoading(true)
-
-    void (async () => {
-      const { data: inst } = await supabase.from('questionnaire_instances')
-        .select('id').eq('mission_id', missionId).limit(1).abortSignal(ac.signal)
-      if (ac.signal.aborted) return
-      const instanceId = (inst ?? [])[0]?.id as string | undefined
-      if (!instanceId) { setSuggestions([]); setLoading(false); return }
-
-      // Questions porteuses d'une règle de périmètre + leurs contrôles liés.
-      const { data: linkRows } = await supabase.from('question_controls')
-        .select('control_id, question:questions(code, text, scope_exclude_value)')
-        .abortSignal(ac.signal)
-      if (ac.signal.aborted) return
-      const links = (linkRows ?? []) as unknown as Array<{ control_id: string; question: { code: string; text: string; scope_exclude_value: string | null } | null }>
-      const ruled = links.filter((l) => l.question?.scope_exclude_value)
-      if (ruled.length === 0) { setSuggestions([]); setLoading(false); return }
-
-      const codes = Array.from(new Set(ruled.map((l) => l.question?.code).filter((c): c is string => Boolean(c))))
-      const { data: respRows } = await supabase.from('questionnaire_responses')
-        .select('question_code, response').eq('instance_id', instanceId).in('question_code', codes)
-        .abortSignal(ac.signal)
-      if (ac.signal.aborted) return
-      const respByCode = new Map<string, unknown>()
-      for (const r of (respRows ?? []) as Array<{ question_code: string; response: { value?: unknown } | null }>) {
-        respByCode.set(r.question_code, r.response?.value ?? null)
-      }
-
-      const byControl = new Map<string, ScopeSuggestion>()
-      for (const l of ruled) {
-        const code = l.question?.code
-        const trigger = l.question?.scope_exclude_value
-        if (!code || !trigger || !respByCode.has(code)) continue
-        if (normalizeAnswer(respByCode.get(code)) === normalizeAnswer(trigger) && !byControl.has(l.control_id)) {
-          byControl.set(l.control_id, { control_id: l.control_id, question_code: code, question_text: l.question?.text ?? '' })
-        }
-      }
-      setSuggestions([...byControl.values()])
-      setLoading(false)
-    })()
-
+    readSuggestions(missionId, ac.signal).then((s) => { if (!ac.signal.aborted) setSuggestions(s) }).catch((err: unknown) => {
+      if (!ac.signal.aborted) console.error('useCadrageScopeSuggestions:', err instanceof Error ? err.message : err)
+    })
     return () => ac.abort()
-  }, [missionId, refreshKey])
-
-  return { suggestions, loading, refetch }
+  }, [missionId])
+  return suggestions
 }

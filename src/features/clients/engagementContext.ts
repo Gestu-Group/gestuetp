@@ -12,10 +12,14 @@ import type { CabinetClient } from '../../types/database.types'
 export type EngagementContext = Partial<Pick<CabinetClient,
   | 'effectifs' | 'chiffre_affaires' | 'nombre_sites' | 'activites_principales'
   | 'structure_hierarchique' | 'parties_interessees' | 'exigences_reglementaires'
-  | 'it_environment' | 'it_systems' | 'notes'>>
+  | 'it_environment' | 'it_systems' | 'notes'>> & {
+  /** Entités et sites connus du client, repris au cadrage (migration 00417). */
+  entities?: string[]
+  sites?: string[]
+}
 
 const CONTEXT_COLS =
-  'effectifs, chiffre_affaires, nombre_sites, activites_principales, structure_hierarchique, parties_interessees, exigences_reglementaires, it_environment, it_systems, notes'
+  'effectifs, chiffre_affaires, nombre_sites, activites_principales, structure_hierarchique, parties_interessees, exigences_reglementaires, it_environment, it_systems, entities, sites, notes'
 
 /**
  * Défauts sûrs du contexte - à fusionner EN BASE (avant la fiche et avant le profil)
@@ -35,6 +39,8 @@ export async function fetchEngagementContextMap(
   cabinetId: string | null | undefined,
   clientOrgIds: (string | null | undefined)[],
   signal?: AbortSignal,
+  /** Appelé si la lecture échoue : sans lui, une panne ressemble à une fiche vide. */
+  onFailure?: () => void,
 ): Promise<Map<string, EngagementContext>> {
   const map = new Map<string, EngagementContext>()
   const ids = [...new Set(clientOrgIds.filter((v): v is string => !!v))]
@@ -48,6 +54,7 @@ export async function fetchEngagementContextMap(
     .eq('status', 'active')
     .in('target_org_id', ids)
   const { data: edges, error: edgeErr } = await (signal ? edgeQuery.abortSignal(signal) : edgeQuery)
+  if (edgeErr) { console.error('engagementContext:', edgeErr.message); onFailure?.() }
   if (edgeErr || !edges || edges.length === 0) return map
 
   const edgeToClient = new Map((edges as { id: string; target_org_id: string }[]).map((e) => [e.id, e.target_org_id]))
@@ -56,6 +63,7 @@ export async function fetchEngagementContextMap(
     .select(`engagement_id, ${CONTEXT_COLS}`)
     .in('engagement_id', [...edgeToClient.keys()])
   const { data: profs, error: profErr } = await (signal ? profQuery.abortSignal(signal) : profQuery)
+  if (profErr) { console.error('engagementContext:', profErr.message); onFailure?.() }
   if (profErr || !profs) return map
 
   for (const row of profs as (EngagementContext & { engagement_id: string })[]) {
@@ -71,8 +79,9 @@ export async function fetchEngagementContext(
   cabinetId: string | null | undefined,
   clientOrgId: string | null | undefined,
   signal?: AbortSignal,
+  onFailure?: () => void,
 ): Promise<EngagementContext | null> {
   if (!cabinetId || !clientOrgId) return null
-  const map = await fetchEngagementContextMap(cabinetId, [clientOrgId], signal)
+  const map = await fetchEngagementContextMap(cabinetId, [clientOrgId], signal, onFailure)
   return map.get(clientOrgId) ?? null
 }

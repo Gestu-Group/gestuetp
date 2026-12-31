@@ -827,3 +827,27 @@ export const DOCUMENT_RESPONSE_DAYS_DEFAULT = 15
 /** Durées proposées pour un entretien, en minutes. */
 export const INTERVIEW_DURATIONS = [30, 45, 60, 90, 120, 180, 240] as const
 export const INTERVIEW_DURATION_DEFAULT = 60
+
+/** Raison d'un audit (missions, partie « Mission » du cadrage). */
+export const SCOPE_REASONS = [
+  { value: 'management_request', label: 'Demande de la direction' },
+  { value: 'regulatory', label: 'Exigence réglementaire' },
+  { value: 'certification', label: 'Préparation à une certification' },
+  { value: 'follow_up', label: "Suivi d'un audit précédent" },
+] as const
+
+/** Motifs proposés pour exclure un contrôle. « Autre motif » demande une précision. */
+export const EXCLUSION_REASONS = [
+  'Sans objet pour cette organisation',
+  'Couvert par un autre audit',
+  'Hors du périmètre convenu',
+  'Autre motif',
+] as const
+
+/** Niveaux d'un risque de mission, du plus grave au moins grave. */
+export const MISSION_RISK_LEVELS = [
+  { value: 'critical', label: 'Critique', tone: 'bg-red-100 text-red-800' },
+  { value: 'high', label: 'Élevé', tone: 'bg-red-50 text-red-700' },
+  { value: 'medium', label: 'Moyen', tone: 'bg-gold-200 text-gray-900' },
+  { value: 'low', label: 'Faible', tone: 'bg-gray-100 text-gray-700' },
+] as const

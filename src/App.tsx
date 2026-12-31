@@ -64,6 +64,7 @@ const CabinetSupportPage = lazyPage(() => import('./pages/CabinetSupportPage'), 
 const QuestionnaireClientPage = lazyPage(() => import('./pages/QuestionnaireClientPage'), 'QuestionnaireClientPage')
 const ClientHomePage = lazyPage(() => import('./features/client-portal/home/ClientHomePage'), 'ClientHomePage')
 const ClientMissionsPage = lazyPage(() => import('./features/client-portal/missions/ClientMissionsPage'), 'ClientMissionsPage')
+const ClientNotePage = lazyPage(() => import('./features/client-portal/missions/note/ClientNotePage'), 'ClientNotePage')
 const ClientMissionDetailPage = lazyPage(() => import('./features/client-portal/missions/ClientMissionDetailPage'), 'ClientMissionDetailPage')
 const ClientDocumentsPage = lazyPage(() => import('./features/client-portal/ClientDocumentsPage'), 'ClientDocumentsPage')
 const ClientDirectivesPage = lazyPage(() => import('./features/client-portal/directives/ClientDirectivesPage'), 'ClientDirectivesPage')
@@ -232,6 +233,7 @@ function AppRoutes(): JSX.Element {
         <Route index element={<ClientHomePage />} />
         <Route path="missions" element={<ClientMissionsPage />} />
         <Route path="missions/:id" element={<ClientMissionDetailPage />} />
+        <Route path="missions/:id/note" element={<ClientNotePage />} />
         <Route path="directives" element={<ClientDirectivesPage />} />
         <Route path="evaluations" element={<ClientVendorAssessmentsPage />} />
         {isSupervision && <Route path="incidents" element={<AssujettiIncidentsPage />} />}

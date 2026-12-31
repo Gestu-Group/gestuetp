@@ -104,8 +104,10 @@ Deno.serve(async (req) => {
       : null
 
     // 5. Périmètre : on recopie les exclusions de la source.
-    const { data: excl } = await admin.from('mission_exclusions').select('control_id').eq('mission_id', src.id)
-    const excludedControlIds = ((excl ?? []) as Array<{ control_id: string }>).map((e) => e.control_id)
+    const { data: excl, error: exclError } = await admin.from('mission_exclusions').select('control_id, reason').eq('mission_id', src.id)
+    if (exclError) throw new Error(`exclusions: ${exclError.message}`)
+    const exclusions = (excl ?? []) as Array<{ control_id: string; reason: string }>
+    const excludedControlIds = exclusions.map((e) => e.control_id)
 
     // 6. Dates par défaut : aujourd'hui -> +90 j (ajustables ensuite).
     const today = new Date()
@@ -128,6 +130,12 @@ Deno.serve(async (req) => {
     // 8. Lien de revue.
     const { error: linkErr } = await admin.from('missions').update({ review_of_mission_id: src.id }).eq('id', newMissionId)
     if (linkErr) console.error('[launch-review] link:', linkErr.message)
+    // Chaque contrôle exclu garde son motif.
+    for (const reason of new Set(exclusions.map((e) => e.reason))) {
+      const { error } = await admin.from('mission_exclusions').update({ reason }).eq('mission_id', newMissionId)
+        .in('control_id', exclusions.filter((e) => e.reason === reason).map((e) => e.control_id))
+      if (error) console.error('[launch-review] motifs:', error.message)
+    }
 
     // 8.bis Acteurs : les interlocuteurs SI sont stockés par mission (client_contacts).
     //       On les recopie depuis la source pour pré-remplir la revue (non bloquant).

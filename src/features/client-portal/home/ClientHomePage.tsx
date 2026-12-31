@@ -48,6 +48,7 @@ function HomeContent({ home, readOnly }: { home: ClientHomeApi; readOnly: boolea
   const byDate = [...missions].sort((a, b) => (b.end_date ?? '').localeCompare(a.end_date ?? ''))
   const lastClosed = byDate.find((m) => m.status === 'closure' && readingTask(m) !== null)
   const reading = byDate.filter((m) => m.status === 'client_review' || m === lastClosed).map(readingTask).filter((t): t is ClientTask => t !== null)
+  const optional = [...home.notes, ...reading]
 
   return (
     <>
@@ -55,9 +56,9 @@ function HomeContent({ home, readOnly }: { home: ClientHomeApi; readOnly: boolea
         <div className="min-w-0 space-y-6">
           <TodoSection tasks={tasks} failed={failed} readOnly={readOnly} onRetry={home.refetch} />
           <LaterSection tasks={later} />
-          {reading.length > 0 && (
+          {optional.length > 0 && (
             <HomeSection id="facultatif" title="Facultatif">
-              <ul className={`divide-y divide-gray-200 overflow-hidden ${CARD}`}>{reading.map((t) => <TaskRow key={t.id} task={t} icon="optional" />)}</ul>
+              <ul className={`divide-y divide-gray-200 overflow-hidden ${CARD}`}>{optional.map((t) => <TaskRow key={t.id} task={t} icon="optional" />)}</ul>
             </HomeSection>
           )}
           {starting && <FirstSteps asksDecision={hasClientReviewPhase(only)} />}

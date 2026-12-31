@@ -1,0 +1,7 @@
+export const LABEL = 'block text-sm font-semibold text-gray-900'
+export const HINT = 'text-[13px] text-gray-600'
+export const INPUT = 'mt-1.5 block w-full min-h-11 rounded-lg border border-gray-400 bg-white px-3 text-sm text-gray-900'
+export const AREA = 'mt-1.5 block w-full rounded-lg border border-gray-400 bg-white px-3 py-2 text-sm text-gray-900'
+export const CHECK = 'h-5 w-5 shrink-0 accent-forest-700'
+export const ROW_BUTTON = 'min-h-11 shrink-0'
+export const TAG = 'inline-flex shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold'

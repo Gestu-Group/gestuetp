@@ -97,7 +97,7 @@ export function MissionPlanningTab({ mission, domains, members, assignments, onR
       return
     }
 
-    const result = data as { ok: boolean; error?: string; missing?: { key: string; label: string; count: number; total: number }[] } | null
+    const result = data as { ok: boolean; error?: string; current_status?: string; missing?: { key: string; label: string; count: number; total: number }[] } | null
     if (result?.ok) {
       setNotice({ ok: true, text: 'Planification validée. La mission passe en phase Travaux.' })
       onRefetch()
@@ -112,7 +112,8 @@ export function MissionPlanningTab({ mission, domains, members, assignments, onR
       refetchPlanning()
     } else {
       console.error('transition_mission_to_fieldwork:', result?.error ?? 'réponse vide')
-      setNotice({ ok: false, text: result?.error === 'forbidden' ? 'Seuls le chef de mission et l’associé peuvent lancer les travaux.' : 'Planification non validée. Rechargez la page, puis réessayez.' })
+      setNotice({ ok: false, text: result?.error === 'forbidden' ? 'Seuls le chef de mission et l’associé peuvent lancer les travaux.'
+        : result?.current_status === 'initialization' || result?.current_status === 'scoping' ? 'Terminez d’abord le cadrage, puis lancez les travaux.' : 'Planification non validée. Rechargez la page, puis réessayez.' })
     }
   }, [mission.id, onRefetch, refetchPlanning])
 

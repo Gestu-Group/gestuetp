@@ -1,6 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { corsHeaders } from '../_shared/cors.ts'
-import { CHECK_FAILED, submittedStatus } from '../_shared/mission-steps.ts'
+import { CHECK_FAILED, isScoping, submittedStatus } from '../_shared/mission-steps.ts'
 import { mfaRefusal } from '../_shared/mfa.ts'
 import { notify } from '../_shared/notify.ts'
 
@@ -105,6 +105,7 @@ Deno.serve(async (req) => {
       if (!mission) { results.push({ assessment_id: id, ok: false, reason: 'mission introuvable' }); continue }
       if (mission.status === 'client_review') { results.push({ assessment_id: id, ok: false, reason: 'rouvert après une observation du client : soumettez-le séparément' }); continue }
       if (mission.status === 'closure') { results.push({ assessment_id: id, ok: false, reason: 'mission clôturée' }); continue }
+      if (isScoping(mission.status)) { results.push({ assessment_id: id, ok: false, reason: 'le cadrage de la mission n’est pas terminé' }); continue }
 
       // Constat auto « Conforme » (cohérent avec le niveau 'c' dans la matrice métier).
       const { data: finding, error: fErr } = await admin.from('assessment_findings').insert({
@@ -172,7 +173,7 @@ Deno.serve(async (req) => {
       await admin.from('missions')
         .update({ status: 'fieldwork' })
         .eq('id', mid)
-        .in('status', ['initialization', 'scoping', 'planning'])
+        .in('status', ['planning'])
 
       const { data: all } = await admin
         .from('control_assessments')

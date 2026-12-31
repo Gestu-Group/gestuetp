@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useMemo, useState, useCallback } from 'react'
 import { supabase } from '../../lib/supabase'
 import type { Question, QuestionnaireSkipReason } from '../../types/database.types'
 
@@ -40,6 +40,8 @@ interface UseMissionQuestionnaireResult {
   loading: boolean
   error: string | null
   refetch: () => void
+  /** Questions qui ont une réponse, ou une raison de ne pas répondre. */
+  answeredCodes: Set<string>
   answeredCount: number
   totalCount: number
 }
@@ -116,9 +118,13 @@ export function useMissionQuestionnaire(missionId: string | undefined): UseMissi
     return () => abortController.abort()
   }, [missionId, refreshKey])
 
-  const questions = instance?.snapshot?.questions ?? []
-  const answeredCount = responses.length
+  const questions = useMemo(() => instance?.snapshot?.questions ?? [], [instance])
+  const answeredCodes = useMemo(() => {
+    const given = new Set(responses.filter((r) => r.skip_reason || (r.response?.value != null && r.response.value !== '')).map((r) => r.question_code))
+    return new Set(questions.map((q) => q.code).filter((c) => given.has(c)))
+  }, [questions, responses])
+  const answeredCount = answeredCodes.size
   const totalCount = questions.length
 
-  return { instance, responses, questions, loading, error, refetch, answeredCount, totalCount }
+  return { instance, responses, questions, loading, error, refetch, answeredCodes, answeredCount, totalCount }
 }

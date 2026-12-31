@@ -1345,6 +1345,9 @@ export interface MissionExclusion {
   control_id: string
   reason: string
   created_at: string
+  excluded_by: string | null
+  /** Exclusion proposée d'après une réponse du client. */
+  from_client_answer: boolean
 }
 
 export interface MissionExclusionInsert {
@@ -1352,6 +1355,85 @@ export interface MissionExclusionInsert {
   mission_id: string
   control_id: string
   reason: string
+  from_client_answer?: boolean
+}
+
+export type ScopeReason = 'management_request' | 'regulatory' | 'certification' | 'follow_up'
+
+/** Ce qui est audité (migration 00417). Écrit par save_mission_scope. */
+export interface MissionScope {
+  mission_id: string
+  reason: ScopeReason | null
+  objectives: string | null
+  criteria: string | null
+  entities: string[]
+  sites: string[]
+  systems: string[]
+  period_start: string | null
+  period_end: string | null
+  out_of_scope: string | null
+  commitments: string | null
+  limits: string | null
+  updated_by: string | null
+  updated_at: string
+}
+
+export interface MissionRiskControl {
+  risk_id: string
+  control_id: string
+  created_by: string | null
+  created_at: string
+}
+
+/** Contenu figé d'une note de cadrage, construit par la base (scoping_note_content). */
+export interface ScopingNoteContent {
+  mission: string
+  reference: string
+  cabinet: string
+  client: string
+  framework: string
+  start_date: string | null
+  end_date: string | null
+  reason: ScopeReason | null
+  objectives: string | null
+  criteria: string | null
+  entities: string[]
+  sites: string[]
+  systems: string[]
+  period_start: string | null
+  period_end: string | null
+  out_of_scope: string | null
+  commitments: string | null
+  limits: string | null
+  lead_label: string
+  associate_label: string
+  domains: { code: string; name: string; total: number; included: number }[]
+  exclusions: { code: string; name: string; reason: string }[]
+  team: { name: string; job: string | null; role: string }[]
+  contacts: { name: string; job: string | null }[]
+  template: { sections: ReportTemplateSection[] | null; texts: Record<string, string> | null } | null
+}
+
+/** Aperçu : l'empreinte est renvoyée au partage, qui est refusé si le cadrage a changé entre-temps. */
+export type ScopingNotePreview = ScopingNoteContent & { fingerprint: string }
+
+/** Version partagée de la note de cadrage : elle ne change plus. */
+export interface MissionScopingNote {
+  id: string
+  mission_id: string
+  version: number
+  content: ScopingNoteContent
+  change_note: string | null
+  shared_by: string | null
+  shared_at: string
+  approval_requested: boolean
+  requested_from: string | null
+  read_by: string | null
+  read_at: string | null
+  response: 'agreed' | 'correction' | null
+  response_text: string | null
+  responded_by: string | null
+  responded_at: string | null
 }
 
 export interface MissionRisk {
@@ -1367,25 +1449,6 @@ export interface MissionRisk {
   updated_at: string
   /** Horodatage de promotion vers le registre Gëstu Risk de l'org auditée (null = non promu). */
   promoted_at: string | null
-}
-
-export interface MissionRiskInsert {
-  id?: string
-  mission_id: string
-  title: string
-  risk_level?: RiskLevel
-  description?: string | null
-  domain_ids?: string[]
-  source?: string | null
-  created_by: string
-}
-
-export interface MissionRiskUpdate {
-  title?: string
-  risk_level?: RiskLevel
-  description?: string | null
-  domain_ids?: string[]
-  source?: string | null
 }
 
 export interface AuditHistoryEntry {
@@ -2502,8 +2565,26 @@ export interface Database {
       }
       mission_risks: {
         Row: MissionRisk & Rec
-        Insert: MissionRiskInsert & Rec
-        Update: MissionRiskUpdate & Rec
+        Insert: never & Rec
+        Update: never & Rec
+        Relationships: []
+      }
+      mission_scope: {
+        Row: MissionScope & Rec
+        Insert: never & Rec
+        Update: never & Rec
+        Relationships: []
+      }
+      mission_risk_controls: {
+        Row: MissionRiskControl & Rec
+        Insert: never & Rec
+        Update: never & Rec
+        Relationships: []
+      }
+      mission_scoping_notes: {
+        Row: MissionScopingNote & Rec
+        Insert: never & Rec
+        Update: never & Rec
         Relationships: []
       }
       audit_history: {
@@ -2569,6 +2650,16 @@ export interface Database {
     }
     Views: Record<string, never>
     Functions: {
+      save_mission_scope: { Args: { p_mission_id: string; p_expected: string | null; p_scope: Record<string, unknown> }; Returns: { status: string; updated_at?: string } }
+      add_scope_to_client: { Args: { p_mission_id: string }; Returns: string }
+      save_mission_risk: {
+        Args: { p_mission_id: string; p_risk_id: string | null; p_title: string; p_level: string; p_description: string | null; p_source: string | null; p_control_ids: string[] }
+        Returns: string
+      }
+      preview_scoping_note: { Args: { p_mission_id: string; p_commitments: string | null; p_limits: string | null }; Returns: ScopingNotePreview | null }
+      mark_scoping_note_read: { Args: { p_note_id: string }; Returns: null }
+      respond_scoping_note: { Args: { p_note_id: string; p_agree: boolean; p_text: string | null }; Returns: string }
+      finish_scoping: { Args: { p_mission_id: string }; Returns: string }
       set_mission_end_date: { Args: { p_mission_id: string; p_end_date: string }; Returns: string }
       client_mission_interviews: {
         Args: { p_mission: string }

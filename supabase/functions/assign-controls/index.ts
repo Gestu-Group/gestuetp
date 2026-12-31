@@ -154,14 +154,6 @@ Deno.serve(async (req) => {
       }
     }
 
-    // 7. Mettre a jour le statut vers 'planning' si pas encore fait
-    const { error: phaseError } = await supabaseAdmin
-      .from('missions')
-      .update({ status: 'planning' })
-      .eq('id', mission_id)
-      .in('status', ['initialization', 'scoping'])
-    if (phaseError) console.error('assign-controls phase:', phaseError.message)
-
     return new Response(
       JSON.stringify({ success: true, count: entries.length, skipped }),
       { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
