@@ -74,7 +74,7 @@ export function useMissionProgress({ mission, assessments, assignments, domains,
     const unassigned = ids.filter((id) => !assigned.has(id)).length
 
     return {
-      steps: buildMissionSteps({ ...base, counts, known, observations }),
+      steps: buildMissionSteps({ ...base, counts, known, observations, unassigned }),
       counts, mine, unassigned, canClose,
       domains: countDomains(scoped, rows),
       conformity: conformityOf(rows),

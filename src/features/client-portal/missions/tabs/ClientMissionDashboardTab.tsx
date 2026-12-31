@@ -4,6 +4,7 @@ import { CARD, HomeSection } from '../../home/HomeSection'
 import { LaterSection } from '../../home/LaterSection'
 import { NoteLinkCard } from '../note/NoteLinkCard'
 import { MissionContactCard } from '../../home/MissionContactCard'
+import { MilestonesCard } from '../../home/MilestonesCard'
 import { missionSteps } from '../../home/missionSteps'
 import { MissionStepsCard } from '../../home/MissionStepsCard'
 import { NextInterviewCard } from '../../home/NextInterviewCard'
@@ -57,6 +58,7 @@ export function ClientMissionDashboardTab({ mission, permission, exchanges, plan
       </div>
       <div className="min-w-0 space-y-6">
         <NextInterviewCard interview={next} missionId={mission.id} failed={interviews.error} />
+        <MilestonesCard mission={mission} />
         <NoteLinkCard missionId={mission.id} permission={subject.permission} open={mission.status !== 'closure'} />
         <MissionContactCard contact={mission} />
       </div>

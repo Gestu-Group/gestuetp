@@ -137,7 +137,6 @@ export const RULES: Record<string, Rule> = {
   'extract-org-chart-actors': { access: 'user', insider: 'refused', client: 'refused', call: { form: orgChart } },
   'onboarding-assistant': { access: 'user', insider: 'allowed', client: 'refused', self: true, call: { body: { question: 'q' } }, why: "assistant d'aide, réservé au personnel" },
   'smart-analyse': right({ mission_id: 'm', control_code: 'k', control_name: 'n' }),
-  'smart-plan': right(),
   'smart-questionnaire': right({ mission_id: 'm', questions: [{ id: 'q', code: 'q', text: 't' }] }),
   'smart-risks': right(),
   'suggest-custom-questions': right({ mission_id: 'm', framework_id: 'f', prompt: 'p' }),

@@ -15,6 +15,7 @@ const MUTATIONS: Mutation[] = [
   { label: 'équipe de mission non vérifiée', file: '_shared/mission-team.ts', from: 'if (!(await isInMissionTeam(admin, caller.id, mission)))', to: 'if (false)', fns: 'smart-risks', expect: 'collègue sans droit' },
   { label: "budget d'IA ignoré", file: '_shared/ai-budget.ts', from: "if (usage === 'none') return null", to: 'if (usage) return null', fns: 'smart-risks', expect: 'budget atteint' },
   { label: 'cloisonnement retiré', file: '_shared/auth.ts', from: 'return !!cabinetId && profile.organization_id === cabinetId', to: 'return true', fns: 'assign-controls', expect: 'autre cabinet' },
+  { label: 'affectation par un simple membre', file: 'assign-controls/index.ts', from: '![mission.lead_auditor_id, mission.associate_id].includes(callerProfile.id)', to: 'false', fns: 'assign-controls', expect: 'membre sans responsabilité' },
   { label: 'équipe non vérifiée', file: '_shared/mission-team.ts', from: 'return (data ?? []).length > 0', to: 'return true', fns: 'request-evidence', expect: 'hors équipe' },
   { label: 'secret de tâche ignoré', file: '_shared/reminders.ts', from: 'timingSafeEqual(received, expected)', to: 'true', fns: 'review-reminders', expect: 'mauvais secret' },
   { label: 'rappel envoyé deux fois', file: '_shared/reminders.ts', from: "if (error.code === '23505') return false", to: "if (error.code === '23505') return true", fns: 'evidence-reminders', expect: 'déjà envoyé' },

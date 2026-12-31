@@ -51,10 +51,11 @@ function verdict(j: Job, o: Outcome): boolean {
   if (j.hides && o.stored.some((s) => s.includes(j.hides!))) return false
   if (j.deletes && !o.writes.includes(`DELETE ${j.deletes}`)) return false
   if (j.leaves?.some((t) => !sent.includes(t)) || j.stays?.some((t) => sent.includes(t))) return false
-  if (j.want === '401') return o.status === 401 && o.writes.length === 0 && (!j.text || o.text.includes(j.text))
-  if (j.want === 'retenu') return !!j.text && o.text.includes(j.text)
-  if (j.want === 'fait') return (o.status === 200 || o.status === 201) && (!j.text || o.text.includes(j.text))
-  if (j.want === 'essai') return o.status === 200 && o.writes.length === 0 && (!j.text || o.text.includes(j.text))
+  if (j.text && !o.text.includes(j.text)) return false
+  if (j.want === '401') return o.status === 401 && o.writes.length === 0
+  if (j.want === 'retenu') return !!j.text
+  if (j.want === 'fait') return (o.status === 200 || o.status === 201)
+  if (j.want === 'essai') return o.status === 200 && o.writes.length === 0
   if (j.want === 'conflit') return o.status === 409 && o.writes.length === 0
   if (j.want === 'panne') return o.status === 500 && o.writes.length === 0
   if (j.want === 'invalide') return o.status === 400 && o.writes.length === 0

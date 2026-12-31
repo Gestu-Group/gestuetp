@@ -11,7 +11,7 @@ type CRInput = CRData & {
 }
 
 // Apercu in-app du compte-rendu d'entretien v2 (vrai PDF en iframe blob). Charge en
-// React.lazy depuis InterviewEditModal pour que react-pdf reste hors bundle. E2.2.
+// React.lazy depuis InterviewNotes pour que react-pdf reste hors bundle. E2.2.
 export default function InterviewCRV2Modal({ data, onClose }: { data: CRInput; onClose: () => void }): JSX.Element {
   const [downloading, setDownloading] = useState(false)
   const download = async (): Promise<void> => {
@@ -24,11 +24,11 @@ export default function InterviewCRV2Modal({ data, onClose }: { data: CRInput; o
         <div className="flex items-center justify-between px-5 py-3 border-b border-gray-100">
           <h3 className="font-semibold text-gray-900">Aper{'ç'}u du compte-rendu</h3>
           <div className="flex items-center gap-2">
-            <button onClick={() => void download()} disabled={downloading}
+            <button type="button" onClick={() => void download()} disabled={downloading}
               className="inline-flex items-center gap-1.5 px-3 py-2 text-[13px] font-semibold text-white bg-forest-700 rounded-lg hover:bg-forest-900 disabled:opacity-50">
               <Download size={15} /> {downloading ? 'Téléchargement...' : 'Télécharger'}
             </button>
-            <button onClick={onClose} className="text-gray-400 hover:text-gray-600" aria-label="Fermer"><X size={18} /></button>
+            <button type="button" onClick={onClose} className="text-gray-400 hover:text-gray-600" aria-label="Fermer"><X size={18} /></button>
           </div>
         </div>
         <div className="flex-1 min-h-0 bg-gray-100">

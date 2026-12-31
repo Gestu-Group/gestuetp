@@ -29,11 +29,14 @@ export function Modal({ open, onClose, title, children }: ModalProps) {
     <dialog
       ref={dialogRef}
       onClose={onClose}
+      // Échap passe par onClose avant toute fermeture : la fenêtre peut demander une confirmation.
+      onKeyDown={(e) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); onClose() } }}
       className="fixed inset-0 z-50 m-auto w-full max-w-[min(28rem,calc(100vw-2rem))] rounded-lg bg-white p-0 shadow-xl backdrop:bg-black/50"
     >
       <div className="flex items-center justify-between border-b border-gray-200 px-4 py-4 sm:px-6">
         <h2 className="text-lg font-semibold text-gray-900">{title}</h2>
         <button
+          type="button"
           onClick={onClose}
           className="text-gray-400 hover:text-gray-600"
           aria-label="Fermer"

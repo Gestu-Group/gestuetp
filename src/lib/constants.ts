@@ -851,3 +851,11 @@ export const MISSION_RISK_LEVELS = [
   { value: 'medium', label: 'Moyen', tone: 'bg-gold-200 text-gray-900' },
   { value: 'low', label: 'Faible', tone: 'bg-gray-100 text-gray-700' },
 ] as const
+
+/** Nature d'un lien déclaré avec l'organisation auditée (migration 00421). */
+export const INDEPENDENCE_LINKS = [
+  { value: 'advice', label: 'Conseil ou mission passée' },
+  { value: 'employer', label: 'Ancien employeur' },
+  { value: 'personal', label: 'Lien familial ou personnel' },
+  { value: 'financial', label: 'Intérêt financier' },
+] as const

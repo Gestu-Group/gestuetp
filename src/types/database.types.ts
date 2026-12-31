@@ -1402,6 +1402,53 @@ export interface MissionRiskControl {
   created_at: string
 }
 
+export type CalendarSlot = 'priority' | 'domain' | 'fieldwork' | 'internal_review' | 'client_review'
+
+/** Dates prévues d'une mission (migration 00421), écrites par set_mission_dates. */
+export interface MissionCalendarEntry {
+  id: string
+  mission_id: string
+  slot: CalendarSlot
+  domain_id: string | null
+  start_date: string
+  end_date: string
+  updated_by: string | null
+  updated_at: string
+}
+
+export interface InterviewControl {
+  interview_id: string
+  control_id: string
+}
+
+export type IndependenceLink = 'advice' | 'employer' | 'personal' | 'financial'
+export type IndependenceDecisionKind = 'reassign' | 'keep' | 'remove'
+
+export interface MissionIndependence {
+  mission_id: string
+  user_id: string
+  requested_at: string | null
+  answer: 'none' | 'link' | null
+  link_kind: IndependenceLink | null
+  details: string | null
+  answered_at: string | null
+}
+
+export interface MissionIndependenceDecision {
+  id: string
+  mission_id: string
+  user_id: string
+  link_kind: IndependenceLink
+  details: string
+  answered_at: string
+  decision: IndependenceDecisionKind
+  reason: string | null
+  replacement_id: string | null
+  control_ids: string[]
+  decided_by: string | null
+  decided_at: string
+}
+
 /** Contenu figé d'une note de cadrage, construit par la base (scoping_note_content). */
 export interface ScopingNoteContent {
   mission: string
@@ -2598,6 +2645,30 @@ export interface Database {
         Update: never & Rec
         Relationships: []
       }
+      mission_calendar: {
+        Row: MissionCalendarEntry & Rec
+        Insert: never & Rec
+        Update: never & Rec
+        Relationships: []
+      }
+      interview_controls: {
+        Row: InterviewControl & Rec
+        Insert: never & Rec
+        Update: never & Rec
+        Relationships: []
+      }
+      mission_independence: {
+        Row: MissionIndependence & Rec
+        Insert: never & Rec
+        Update: never & Rec
+        Relationships: []
+      }
+      mission_independence_decisions: {
+        Row: MissionIndependenceDecision & Rec
+        Insert: never & Rec
+        Update: never & Rec
+        Relationships: []
+      }
       mission_scoping_notes: {
         Row: MissionScopingNote & Rec
         Insert: never & Rec
@@ -2678,6 +2749,16 @@ export interface Database {
       mark_scoping_note_read: { Args: { p_note_id: string }; Returns: null }
       respond_scoping_note: { Args: { p_note_id: string; p_agree: boolean; p_text: string | null }; Returns: string }
       finish_scoping: { Args: { p_mission_id: string }; Returns: string }
+      transition_mission_to_fieldwork: { Args: { p_mission_id: string }; Returns: { ok: boolean; error?: string; current_status?: string } }
+      set_mission_dates: { Args: { p_mission_id: string; p_slot: string; p_domain_id: string | null; p_start: string | null; p_end: string | null }; Returns: string }
+      client_mission_milestones: { Args: { p_mission: string }; Returns: Pick<MissionCalendarEntry, 'slot' | 'start_date' | 'end_date'>[] }
+      set_interview_controls: { Args: { p_interview_id: string; p_control_ids: string[] }; Returns: string }
+      declare_independence: { Args: { p_mission_id: string; p_answer: string; p_kind: string | null; p_details: string | null }; Returns: string }
+      request_independence: { Args: { p_mission_id: string; p_user_id: string | null }; Returns: string }
+      decide_independence: {
+        Args: { p_mission_id: string; p_user_id: string; p_answered_at: string; p_decision: string; p_reason: string | null; p_control_ids: string[]; p_replacement_id: string | null }
+        Returns: string
+      }
       set_mission_end_date: { Args: { p_mission_id: string; p_end_date: string }; Returns: string }
       client_mission_interviews: {
         Args: { p_mission: string }
