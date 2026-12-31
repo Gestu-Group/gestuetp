@@ -6,6 +6,7 @@ const act = (action: string, more: Record<string, unknown> = {}): Call => ({ bod
 const member: Partial<Persona> = { perms: ['can_manage_members'], team: true, tables: { users: { role: 'auditor', first_name: 'Awa', last_name: 'Ba', deleted_at: null, is_platform_owner: false } } }
 const portal: Partial<Persona> = { ...member, tables: { users: { ...member.tables?.users, role: 'client' } } }
 const revoke: Call = { body: { action: 'revoke_access', contact_id: 'x', mission_id: 'm' } }
+const contact: Call = { body: { action: 'delete', contact_id: 'x' } }
 const client = (action: string): Call => ({ body: { id: 'x', action } })
 const manager: Partial<Persona> = { perms: ['can_manage_clients'], tables: { cabinet_clients: { id: 'x', cabinet_id: 'org', client_org_id: null } } }
 
@@ -24,6 +25,10 @@ export const ACCOUNTS: Scenario[] = [
   { fn: 'manage-member', label: 'retirer un accès sans la permission', persona: { ...member, perms: [] }, call: revoke, want: 'refusé' },
   { fn: 'manage-member', label: 'supprimer un administrateur sans l’être', persona: { ...member, perms: ['can_manage_members'], adminTarget: true }, call: act('delete'), want: 'refusé' },
   { fn: 'manage-member', label: 'rouvrir un compte fermé avec son client', persona: { ...portal, tables: { users: { ...portal.tables?.users, closed_with_client: 'x' } } }, call: act('reactivate'), want: 'conflit' },
+  { fn: 'manage-member', label: 'supprimer un contact sans compte', persona: { ...member, tables: { client_portal_contacts: { user_id: null } } }, call: contact, want: 'fait', stores: '"action":"portal_contact.deleted"' },
+  { fn: 'manage-member', label: 'supprimer un contact qui a un compte', persona: { ...member, tables: { client_portal_contacts: { user_id: 'v' } } }, call: contact, want: 'conflit' },
+  { fn: 'manage-member', label: 'contact d’un client suivi ailleurs', persona: { ...member, changed: true, tables: { client_portal_contacts: { user_id: null } } }, call: contact, want: 'conflit' },
+  { fn: 'manage-member', label: 'supprimer un contact sans la permission', persona: { ...member, perms: [], tables: { client_portal_contacts: { user_id: null } } }, call: contact, want: 'refusé' },
   { fn: 'manage-member', label: 'action inconnue', persona: member, call: act('x'), want: 'invalide' },
   { fn: 'update-client', label: 'archiver', persona: manager, call: client('archive'), want: 'fait', stores: '"action":"client.archived"' },
   { fn: 'update-client', label: 'supprimer', persona: manager, call: client('delete'), want: 'fait', stores: '"action":"client.deleted"' },

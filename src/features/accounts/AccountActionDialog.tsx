@@ -24,7 +24,7 @@ const LABELS: Record<AccountRequest['action'], string> = {
   suspend: 'Archiver', reactivate: 'Réactiver', delete: 'Supprimer définitivement', revoke_access: 'Retirer l’accès',
 }
 
-function explain({ action, kind, mission_id }: PendingAction): ReactNode {
+function explain({ action, kind, mission_id, target_user_id }: PendingAction): ReactNode {
   if (action === 'reactivate') return 'Cette personne pourra de nouveau se connecter, avec les mêmes droits.'
   if (action === 'revoke_access') return mission_id
     ? 'Cette personne ne verra plus cette mission. Ses réponses et ses documents sont conservés, et son compte reste ouvert.'
@@ -32,6 +32,7 @@ function explain({ action, kind, mission_id }: PendingAction): ReactNode {
   if (action === 'suspend') return kind === 'member'
     ? 'Cette personne ne pourra plus se connecter. Son travail est conservé et vous pourrez la réactiver. Pensez à réaffecter ses contrôles en cours.'
     : 'Cette personne ne pourra plus se connecter. Ses réponses sont conservées et vous pourrez la réactiver.'
+  if (!target_user_id) return 'Cette action est définitive. Cette personne n’a pas de compte : ses coordonnées sont effacées des contacts du client. Elle reste dans la liste des interlocuteurs des missions où vous l’avez ajoutée.'
   return 'Cette action est définitive. Son compte et ses coordonnées de connexion sont effacés, et son adresse pourra resservir. Son nom reste sur le travail déjà fait dans les missions.'
 }
 

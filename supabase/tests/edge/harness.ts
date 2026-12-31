@@ -122,7 +122,7 @@ function answer(p: Persona, url: URL, body: string): unknown[] | Record<string, 
   if (path.includes('/rpc/close_mission')) return p.changed ? 'changed' : 'ok'
   if (path.includes('/rpc/share_scoping_note')) return p.changed ? { status: 'incomplete' } : { status: 'ok', id: 'n', version: 2, approval: true }
   if (path.includes('/rpc/mission_closure_blocker')) return p.blocker ?? null
-  if (path.includes('/rpc/portal_account_shared')) return p.changed === true
+  if (path.includes('/rpc/portal_account_shared') || path.includes('/rpc/org_followed_elsewhere')) return p.changed === true
   if (path.includes('/rpc/open_mission_leads')) return p.blocker ? [{ id: 'm', name: p.blocker }] : []
   if (path.includes('/rpc/close_account')) return 'closed'
   if (path.includes('/rpc/set_account_active')) return true
