@@ -32,7 +32,7 @@ begin
   if m.id is null then raise exception 'Aucune mission avec trois évaluations'; end if;
   insert into ids values ('mission', m.id), ('cabinet', m.cabinet_id);
 
-  foreach v_who in array array['auditeur', 'chef', 'affectation', 'risques', 'redacteur', 'approbation', 'organisation', 'partant', 'approbateur'] loop
+  foreach v_who in array array['auditeur', 'chef', 'affectation', 'risques', 'redacteur', 'approbation', 'organisation', 'partant', 'archive', 'approbateur'] loop
     v_auth := gen_random_uuid(); v_user := gen_random_uuid();
     insert into auth.users (id, email, aud, role) values (v_auth, v_auth || '@collegue.test', 'authenticated', 'authenticated');
     insert into public.users (id, auth_id, organization_id, email, first_name, last_name, role)
@@ -44,6 +44,7 @@ begin
     end if;
   end loop;
   update public.missions set lead_auditor_id = pg_temp.id('chef') where id = m.id;
+  update public.users set is_active = false where id = pg_temp.id('archive');
   insert into public.platform_roles (organization_id, name, permissions)
     values (m.cabinet_id, 'Test ' || gen_random_uuid(), '{"can_assign_team": true}') returning id into v_role;
   insert into public.user_platform_roles (user_id, platform_role_id) values (pg_temp.id('affectation'), v_role);
@@ -633,6 +634,15 @@ insert into essais (qui, quoi, attendu, sql) values
   ('approbateur', 'lister les utilisateurs du portail', 'refus', $q$select 1 from public.portal_users(null, pg_temp.id('mission'))$q$),
   ('seul', 'lister les utilisateurs du portail d''un autre cabinet', 'refus', $q$select 1 from public.portal_users(null, pg_temp.id('mission'))$q$),
   ('serveur', 'supprimer un compte', 'permis', $q$select 1 where public.close_account(pg_temp.id('partant')) in ('closed', 'erased')$q$),
+  -- Compte archivé : il ne lit plus que son propre profil
+  ('archive', 'lire son propre profil', 'permis', $q$select 1 from public.users where id = pg_temp.id('archive')$q$),
+  ('archive', 'modifier son profil', 'refus', $q$update public.users set job_title = 'x' where id = pg_temp.id('archive')$q$),
+  ('archive', 'lire sa mission', 'refus', $q$select 1 from public.missions where id = pg_temp.id('mission')$q$),
+  ('archive', 'lire les constats', 'refus', $q$select 1 from public.assessment_findings$q$),
+  ('archive', 'lire les contacts du portail', 'refus', $q$select 1 from public.client_portal_contacts$q$),
+  ('archive', 'lire les questionnaires', 'refus', $q$select 1 from public.questions$q$),
+  ('chef', 'lire les questionnaires', 'permis', $q$select 1 from public.questions$q$),
+  ('chef', 'modifier son profil', 'permis', $q$update public.users set job_title = 'x' where id = pg_temp.id('chef')$q$),
   -- Serveur (Edge Functions)
   ('serveur', 'supprimer un risque revu', 'permis', $q$delete from public.risk_scenarios where id = pg_temp.id('risque_revu')$q$),
   ('serveur', 'changer le statut', 'permis', $q$update public.control_assessments set status = 'approved' where id = pg_temp.id('soumis')$q$),
