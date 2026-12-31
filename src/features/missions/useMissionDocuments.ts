@@ -59,6 +59,7 @@ export function useMissionDocuments(missionId: string | undefined, controlId?: s
           setError('Impossible de charger les documents.')
         } else {
           setDocuments(data ?? [])
+          setError(null)
         }
         setLoading(false)
       }, () => {

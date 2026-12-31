@@ -1,5 +1,6 @@
 import { Check, X, Pencil, AlertTriangle } from 'lucide-react'
 import { FindingsList } from '../fieldwork/findings/FindingsList'
+import { SubmissionNotes } from '../fieldwork/SubmissionNotes'
 import { getConformityLabel, deriveSuggestedConformity } from '../fieldwork/findings/conformityRules'
 import type { ConformityLevel } from '../mission-constants'
 import type { ReviewAssessment } from '../useReviewAssessments'
@@ -41,6 +42,8 @@ export function ValidationDetailBody({ assessment }: { assessment: ReviewAssessm
           )
         })}
       </div>
+
+      <SubmissionNotes assessment={assessment} />
 
       {/* Écart de conformité justifié par l'auditeur */}
       {assessment.conformity_override_reason && (() => {

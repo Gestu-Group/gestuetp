@@ -1,5 +1,5 @@
 import { conformityScore } from '../../../../lib/conformity'
-import type { SentFinding, SentObservation } from '../../../../types/database.types'
+import type { NaReason, SentFinding, SentObservation } from '../../../../types/database.types'
 
 export type ClientFinding = SentFinding
 export type ClientObservation = SentObservation
@@ -17,6 +17,9 @@ export interface ClientResult {
   level: string | null
   findings: ClientFinding[]
   observations: ClientObservation[]
+  /** Pourquoi le contrôle ne s'applique pas. */
+  naReason?: NaReason | null
+  naDetails?: string | null
 }
 
 export type ResultsView = 'tous' | 'ecarts' | 'observations'

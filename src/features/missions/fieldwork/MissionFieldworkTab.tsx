@@ -1,372 +1,74 @@
-import { useMemo, useRef, useState, useCallback } from 'react'
-import { ArrowLeft, Keyboard, RotateCcw } from 'lucide-react'
+import { useCallback, useMemo, useState } from 'react'
 import { useAuth } from '../../../hooks/useAuth'
-import { useAuditorAssessments } from '../useAuditorAssessments'
-import { useReviewAssessments } from '../useReviewAssessments'
-import { useFieldworkState } from './useFieldworkState'
-import { useFieldworkShortcuts } from './useFieldworkShortcuts'
-import { FieldworkSidebar } from './FieldworkSidebar'
-import { ControlWorkArea, type ControlFormActions } from './ControlWorkArea'
-import { ShortcutsHelpModal } from './ShortcutsHelpModal'
-import { RightRail } from './right-rail/RightRail'
-import { LoadingSpinner } from '../../../components/ui/LoadingSpinner'
-import { ErrorAlert } from '../../../components/ui/ErrorAlert'
 import { EmptyState } from '../../../components/ui/EmptyState'
-import { ConfirmDialog } from '../../../components/ui/ConfirmDialog'
-import { useToast } from '../../../hooks/useToast'
-import {
-  FieldworkProgressBanner,
-  FieldworkLaunchReviewBanner,
-} from './FieldworkProgressBanner'
-import { FieldworkBulkToolbar } from './FieldworkBulkToolbar'
-import { useMissionStatusEvents } from '../useMissionStatusEvents'
-import { invokeEdgeFunction } from '../../../lib/invokeEdgeFunction'
+import { ErrorAlert } from '../../../components/ui/ErrorAlert'
+import { SECONDARY_BUTTON } from '../../../components/ui/buttonStyles'
+import { LoadingSpinner } from '../../../components/ui/LoadingSpinner'
 import type { DomainWithControls } from '../../frameworks/useFrameworkDetail'
-import { advanceMissionStatus } from '../advanceMissionStatus'
-import type { MissionMemberRow, ControlAssignmentRow, MissionDetail } from '../useMissionDetail'
-
-const RAIL_KEY = 'gestu:fieldwork-right-rail-open'
-
-function readRailDefault(): boolean {
-  try {
-    const stored = localStorage.getItem(RAIL_KEY)
-    if (stored !== null) return stored === 'true'
-  } catch { /* ignore */ }
-  return typeof window !== 'undefined' ? window.innerWidth >= 1280 : true
-}
+import { useAuditorAssessments } from '../useAuditorAssessments'
+import type { ControlAssignmentRow, MissionDetail } from '../useMissionDetail'
+import { useReviewAssessments } from '../useReviewAssessments'
+import { buildWorkItems } from './fieldworkModel'
+import { FieldworkStatus } from './FieldworkStatus'
+import { FieldworkWorkspace } from './FieldworkWorkspace'
+import { InterControlProvider } from './interControl'
+import { useAssessmentActions } from './useAssessmentActions'
+import { useFieldworkSupport } from './useFieldworkSupport'
 
 interface MissionFieldworkTabProps {
   mission: MissionDetail
   domains: DomainWithControls[]
-  members: MissionMemberRow[]
   assignments: ControlAssignmentRow[]
+  excluded: Set<string>
   onRefetch: () => void
+  onOpenPlanning: () => void
   /** Contrôle affiché à l'ouverture. */
   initialControlId?: string | null
 }
 
-export function MissionFieldworkTab({ mission, domains, members, assignments, onRefetch, initialControlId }: MissionFieldworkTabProps) {
+export function MissionFieldworkTab({ mission, domains, assignments, excluded, onRefetch, onOpenPlanning, initialControlId }: MissionFieldworkTabProps): JSX.Element {
   const { profile } = useAuth()
-  const { assessments: myAssessments, loading, error, refetch, patchLocal } = useAuditorAssessments(mission.id)
-  const { assessments: allSubmitted, refetch: refetchReview } = useReviewAssessments(mission.id)
-  // La vue fusionne les contrôles de l'auditeur (useAuditorAssessments) et ceux soumis par
-  // d'autres (useReviewAssessments). Une validation porte souvent sur ces derniers : il faut
-  // rafraîchir LES DEUX sources, sinon la pastille de statut reste figée jusqu'au rechargement.
-  const refetchAll = useCallback(() => { refetch(); refetchReview() }, [refetch, refetchReview])
-
+  const own = useAuditorAssessments(mission.id)
+  const others = useReviewAssessments(mission.id)
+  const support = useFieldworkSupport(mission.id, domains)
   const isLead = profile?.id === mission.lead_auditor_user?.id
   const isAssociate = profile?.id === mission.associate_user?.id
-  const isLeadOrAssociate = isLead || isAssociate
+  const seesAll = isLead || isAssociate
 
-  // For lead/associate: merge own + submitted by others. For auditor: own only.
-  const assessments = useMemo(() => {
-    if (!isLeadOrAssociate) return myAssessments
-    const ids = new Set(myAssessments.map((a) => a.id))
-    const merged = [...myAssessments]
-    for (const a of allSubmitted) {
-      if (!ids.has(a.id)) {
-        merged.push(a as unknown as typeof myAssessments[0])
-        ids.add(a.id)
-      }
-    }
-    return merged
-  }, [myAssessments, allSubmitted, isLeadOrAssociate])
+  const items = useMemo(() => {
+    const mine = new Set(own.assessments.map((a) => a.id))
+    // Le chef de mission et l'associé voient aussi ce que les autres ont soumis.
+    const assessments = seesAll ? [...own.assessments, ...others.assessments.filter((a) => !mine.has(a.id))] : own.assessments
+    const holders = new Map(assignments.map((a) => [a.control_id, { id: a.auditor_id, name: `${a.auditor.first_name} ${a.auditor.last_name}` }]))
+    return buildWorkItems({ domains, assessments, holders, risks: support.risks, waiting: support.waiting, excluded, userId: profile?.id, seesAll })
+  }, [own.assessments, others.assessments, support.risks, support.waiting, assignments, domains, excluded, profile?.id, seesAll])
 
-  const toast = useToast()
-  const { events: statusEvents } = useMissionStatusEvents(mission.id)
-  const latestReturn = useMemo(() => {
-    const returns = statusEvents.filter((e) => e.event_type === 'returned_to_fieldwork')
-    return returns.length > 0 ? returns[returns.length - 1] : null
-  }, [statusEvents])
-  const state = useFieldworkState(assessments, refetchAll, patchLocal, initialControlId)
-  const [confirmLaunch, setConfirmLaunch] = useState(false)
-  const [launching, setLaunching] = useState(false)
-  // Sélection de masse (RFC UX Lot 3) - par control_id.
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
-  const [confirmBulk, setConfirmBulk] = useState(false)
-  const [bulkSaving, setBulkSaving] = useState(false)
-  const [railOpen, setRailOpen] = useState<boolean>(readRailDefault)
-  const toggleRail = useCallback(() => {
-    setRailOpen((prev) => {
-      const next = !prev
-      try { localStorage.setItem(RAIL_KEY, String(next)) } catch { /* ignore */ }
-      return next
-    })
-  }, [])
+  const { refetch: refetchOwn, patchLocal } = own
+  const { refetch: refetchOthers } = others
+  const { refetch: refetchSupport } = support
+  const refetchAll = useCallback(() => { refetchOwn(); refetchOthers(); refetchSupport(); onRefetch() }, [refetchOwn, refetchOthers, refetchSupport, onRefetch])
+  const actions = useAssessmentActions(refetchAll, patchLocal)
 
-  const totalControls = domains.reduce((sum, d) => sum + d.controls.length, 0)
-  const totalAssigned = assignments.length
-  const totalReference = totalAssigned > 0 ? totalAssigned : totalControls
-
-  const submittedCount = assessments.filter((a) => a.status === 'submitted' || a.status === 'in_review' || a.status === 'approved').length
-  const draftCount = assessments.filter((a) => a.status === 'draft').length
-  const notStartedCount = totalReference - assessments.length
-  const completionPct = totalReference > 0 ? (submittedCount / totalReference) * 100 : 0
-  // Propose review when ≥50% submitted or all assigned done
-  const canLaunchReview = isLeadOrAssociate && submittedCount > 0 && mission.status === 'fieldwork' && (completionPct >= 50 || notStartedCount === 0)
-
-  const handleLaunchReview = useCallback(async () => {
-    setLaunching(true)
-    if (!(await advanceMissionStatus(mission.id, 'fieldwork', 'internal_review'))) {
-      toast.error('La revue interne n’a pas été lancée. Réessayez dans un instant.')
-      setLaunching(false)
-      return
-    }
-    setLaunching(false)
-    setConfirmLaunch(false)
-    toast.success('Mission passée en revue interne')
-    onRefetch()
-  }, [mission.id, onRefetch, toast])
-
-  // Contrôles éligibles au bulk « conforme » : mes brouillons/rejetés (control_id → assessment_id).
-  const eligibleControlIds = useMemo(() => {
-    const set = new Set<string>()
-    for (const a of assessments) {
-      if (a.auditor_id === profile?.id && (a.status === 'draft' || a.status === 'rejected')) set.add(a.control_id)
-    }
-    return set
-  }, [assessments, profile?.id])
-
-  const toggleSelect = useCallback((controlId: string) => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev)
-      if (next.has(controlId)) next.delete(controlId); else next.add(controlId)
-      return next
-    })
-  }, [])
-
-  const toggleDomain = useCallback((controlIds: string[]) => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev)
-      const allSelected = controlIds.length > 0 && controlIds.every((id) => next.has(id))
-      for (const id of controlIds) { if (allSelected) next.delete(id); else next.add(id) }
-      return next
-    })
-  }, [])
-
-  const clearSelection = useCallback(() => setSelectedIds(new Set()), [])
-
-  const handleBulkSubmit = useCallback(async () => {
-    const assessmentIds = assessments.filter((a) => selectedIds.has(a.control_id)).map((a) => a.id)
-    if (assessmentIds.length === 0) return
-    setBulkSaving(true)
-    const res = await invokeEdgeFunction<{ submitted_count: number; results: { ok: boolean }[] }>(
-      'submit-assessments-bulk', { assessment_ids: assessmentIds },
-    )
-    setBulkSaving(false)
-    setConfirmBulk(false)
-    if (!res.ok) { toast.error(res.error ?? 'Soumission impossible'); return }
-    const submitted = res.data?.submitted_count ?? 0
-    const skipped = (res.data?.results ?? []).filter((r) => !r.ok).length
-    toast.success(
-      `${submitted} contrôle${submitted > 1 ? 's' : ''} soumis${skipped > 0 ? `, ${skipped} ignoré${skipped > 1 ? 's' : ''}` : ''}`,
-    )
-    setSelectedIds(new Set())
-    refetchAll()
-    onRefetch()
-  }, [assessments, selectedIds, toast, refetchAll, onRefetch])
-
-  // Filter assignments: auditors see only their own, lead/associate see all
-  const filteredAssignments = useMemo(() => {
-    if (isLeadOrAssociate) return assignments
-    if (!profile) return []
-    return assignments.filter((a) => a.auditor_id === profile.id)
-  }, [assignments, profile, isLeadOrAssociate])
-
-  // Filter domains: only show domains with at least one assigned control for this user
-  const filteredDomains = useMemo(() => {
-    if (isLeadOrAssociate) return domains
-    const assignedControlIds = new Set(filteredAssignments.map((a) => a.control_id))
-    return domains
-      .map((d) => ({ ...d, controls: d.controls.filter((c) => assignedControlIds.has(c.id)) }))
-      .filter((d) => d.controls.length > 0)
-  }, [domains, filteredAssignments, isLeadOrAssociate])
-
-  // Compute selected assessment + reviewer role BEFORE any early return so hooks below stay above the rule-of-hooks line
-  const selectedAssessment = assessments.find((a) => a.control_id === state.selectedId)
-  // Une même personne peut tenir les deux rôles sur une ancienne mission : elle décide alors à chaque étape.
-  const reviewerRole: 'lead' | 'associate' | 'none' = isLead && !(isAssociate && selectedAssessment?.status === 'in_review') ? 'lead' : isAssociate ? 'associate' : 'none'
-  const isReviewerForSelected = isLeadOrAssociate && !!selectedAssessment && selectedAssessment.auditor_id !== profile?.id
-
-  const [showShortcutsHelp, setShowShortcutsHelp] = useState(false)
-
-  // Raccourcis : agir sur la saisie affichée, jamais sur la liste chargée (elle peut être en retard).
-  const formActionsRef = useRef<ControlFormActions | null>(null)
-  const triggerSave = useCallback(() => formActionsRef.current?.save(), [])
-  const triggerSubmit = useCallback(() => formActionsRef.current?.submit(), [])
-
-  useFieldworkShortcuts({
-    assessments,
-    selectedId: state.selectedId,
-    enabled: !isReviewerForSelected,
-    onSelectControl: state.selectControl,
-    onSave: triggerSave,
-    onSubmit: triggerSubmit,
-    onShowHelp: () => setShowShortcutsHelp(true),
-  })
-
-  if (loading) return <LoadingSpinner />
-  if (error) return <ErrorAlert message={error} />
-  if (!isLeadOrAssociate && filteredAssignments.length === 0 && assessments.length === 0) {
-    return (
-      <EmptyState
-        title="Aucun contrôle affecté"
-        description="Les contrôles vous seront affectés par le chef de mission dans l’onglet Planification."
-      />
-    )
+  // Après l'ouverture, une actualisation ou son échec garde l'écran : le contrôle ouvert et la saisie restent en place.
+  const [opened, setOpened] = useState(false)
+  const loading = own.loading || (seesAll && others.loading) || support.loading
+  const error = own.error ?? (seesAll ? others.error : null)
+  if (!opened && !loading && !error) setOpened(true)
+  const retry = <button type="button" className={SECONDARY_BUTTON} onClick={refetchAll}>Réessayer</button>
+  if (!opened && loading) return <LoadingSpinner />
+  if (!opened && error) return <div className="space-y-3"><ErrorAlert message={error} />{retry}</div>
+  if (items.length === 0) {
+    return <EmptyState title="Aucun contrôle à évaluer" description={seesAll ? 'Cette mission n’a aucun contrôle dans son périmètre.' : 'Le chef de mission ne vous a pas encore confié de contrôle.'} />
   }
 
   return (
-    <div className="flex min-h-0 flex-col lg:h-[calc(100dvh-104px-var(--mission-frame,140px))] lg:min-h-[480px]">
-      {mission.status === 'fieldwork' && latestReturn && (
-        <div className="flex items-start gap-3 p-4 mb-4 bg-amber-50 border border-amber-200 rounded-xl">
-          <RotateCcw size={18} className="text-amber-600 shrink-0 mt-0.5" />
-          <div className="min-w-0">
-            <p className="text-sm font-semibold text-amber-800">
-              Mission renvoy&eacute;e pour correction
-              {latestReturn.actor_label ? ` par ${latestReturn.actor_label}` : ''}
-            </p>
-            {latestReturn.reason && (
-              <p className="text-[13px] text-amber-900/80 mt-0.5 whitespace-pre-wrap leading-relaxed">
-                {latestReturn.reason}
-              </p>
-            )}
-          </div>
-        </div>
-      )}
-      <FieldworkProgressBanner
-        visible={!canLaunchReview && mission.status === 'fieldwork' && isLeadOrAssociate && totalReference > 0}
-        submittedCount={submittedCount}
-        totalReference={totalReference}
-        draftCount={draftCount}
-        notStartedCount={notStartedCount}
-        completionPct={completionPct}
-      />
-      <FieldworkLaunchReviewBanner
-        visible={canLaunchReview}
-        submittedCount={submittedCount}
-        totalReference={totalReference}
-        draftCount={draftCount}
-        notStartedCount={notStartedCount}
-        onLaunch={() => setConfirmLaunch(true)}
-      />
-
-      <ConfirmDialog
-        open={confirmLaunch}
-        title="Lancer la revue interne"
-        confirmLabel="Lancer la revue"
-        busy={launching}
-        onConfirm={handleLaunchReview}
-        onClose={() => setConfirmLaunch(false)}
-        message={
-          <>
-            {submittedCount}/{totalReference} contrôles soumis
-            {draftCount > 0 ? ` · ${draftCount} en brouillon` : ''}
-            {notStartedCount > 0 ? ` · ${notStartedCount} non commencé${notStartedCount > 1 ? 's' : ''}` : ''}.
-            <br />
-            {submittedCount < totalReference
-              ? 'Les contrôles restants devront être évalués puis validés : la revue interne ne se termine pas sans eux.'
-              : 'Chaque contrôle sera relu et validé avant la suite de la mission.'}
-          </>
-        }
-      />
-
-      <ConfirmDialog
-        open={confirmBulk}
-        title="Marquer conforme & soumettre"
-        confirmLabel="Marquer conforme & soumettre"
-        busy={bulkSaving}
-        onConfirm={handleBulkSubmit}
-        onClose={() => setConfirmBulk(false)}
-        message={
-          <>
-            {selectedIds.size} contrôle{selectedIds.size > 1 ? 's' : ''} sélectionné{selectedIds.size > 1 ? 's' : ''}.
-            <br />
-            Ceux qui n'ont <strong>aucun constat</strong> seront marqués <strong>Conformes</strong> (une note
-            «&nbsp;Conforme, aucun écart identifié&nbsp;» est jointe) puis soumis. Ceux qui ont déjà des constats
-            ou sont déjà soumis seront <strong>ignorés</strong>.
-          </>
-        }
-      />
-
-      {selectedIds.size > 0 && (
-        <FieldworkBulkToolbar
-          selectedCount={selectedIds.size}
-          saving={bulkSaving}
-          onClear={clearSelection}
-          onSubmitConforme={() => setConfirmBulk(true)}
-        />
-      )}
-
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-gray-200 bg-white lg:flex-row">
-        <div className="max-h-80 shrink-0 overflow-y-auto border-b border-gray-200 lg:max-h-none lg:w-80 lg:border-b-0">
-          <FieldworkSidebar
-            domains={filteredDomains}
-            assessments={assessments}
-            members={members}
-            missionId={mission.id}
-            selectedControlId={state.selectedId}
-            onSelectControl={state.selectControl}
-            selectedIds={selectedIds}
-            selectableControlIds={eligibleControlIds}
-            onToggleSelect={toggleSelect}
-            onToggleDomain={toggleDomain}
-          />
-        </div>
-
-        {selectedAssessment ? (
-          <ControlWorkArea
-            assessment={selectedAssessment}
-            actionsRef={formActionsRef}
-            autoAdvance={state.autoAdvance}
-            saving={state.saving}
-            saveError={state.saveError}
-            isReviewer={isReviewerForSelected}
-            reviewerRole={reviewerRole}
-            leadApproved={selectedAssessment.status === 'in_review'}
-            onToggleAutoAdvance={state.toggleAutoAdvance}
-            onSave={state.saveAssessment}
-            onSubmit={state.submitAssessment}
-            onApprove={state.approveAssessment}
-            onReject={state.rejectAssessment}
-          />
-        ) : (
-          <div className="flex-1 flex items-center justify-center bg-[#FAFAF8]">
-            <div className="text-center max-w-sm px-6">
-              <div className="w-12 h-12 rounded-full bg-forest-50 border border-forest-200 mx-auto mb-3 flex items-center justify-center">
-                <ArrowLeft size={20} className="text-forest-700" />
-              </div>
-              <p className="text-sm font-semibold text-gray-700 mb-1">S&eacute;lectionnez un contr&ocirc;le</p>
-              <p className="text-xs text-gray-400 leading-relaxed">
-                {assessments.length} contr&ocirc;le{assessments.length > 1 ? 's' : ''} disponible{assessments.length > 1 ? 's' : ''} dans la liste.
-                {draftCount > 0 && (
-                  <> {draftCount} en brouillon : commencez ou reprenez votre travail.</>
-                )}
-              </p>
-            </div>
-          </div>
-        )}
-
-        <RightRail
-          mission={mission}
-          assessment={selectedAssessment ?? null}
-          collapsed={!railOpen}
-          onToggle={toggleRail}
-        />
-
-        {/* Floating shortcuts help button */}
-        <button
-          type="button"
-          onClick={() => setShowShortcutsHelp(true)}
-          className="fixed bottom-4 right-4 z-30 w-9 h-9 rounded-full bg-forest-700 text-white shadow-lg hover:bg-forest-900 flex items-center justify-center transition-colors"
-          title="Raccourcis clavier (?)"
-          aria-label="Raccourcis clavier"
-        >
-          <Keyboard size={15} />
-        </button>
+    <InterControlProvider missionId={mission.id}>
+      <div className="space-y-4">
+        {error && <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 p-3 text-[13px] text-red-700"><p role="alert">La liste n’est pas à jour : l’actualisation a échoué.</p>{retry}</div>}
+        {support.failed && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-[13px] text-red-700">Les contrôles à examiner en premier ne se chargent pas. Rechargez la page.</p>}
+        <FieldworkStatus mission={mission} items={items} canLaunch={seesAll} onLaunched={onRefetch} />
+        <FieldworkWorkspace mission={mission} items={items} seesAll={seesAll} isLead={isLead} isAssociate={isAssociate} actions={actions} initialControlId={initialControlId} onChanged={refetchAll} onOpenPlanning={onOpenPlanning} />
       </div>
-
-      {showShortcutsHelp && <ShortcutsHelpModal onClose={() => setShowShortcutsHelp(false)} />}
-    </div>
+    </InterControlProvider>
   )
 }

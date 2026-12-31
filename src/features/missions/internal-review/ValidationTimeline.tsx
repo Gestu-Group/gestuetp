@@ -67,7 +67,7 @@ function ControlValidationRow({ assessment }: { assessment: AssessmentDetail }) 
           <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded shrink-0 ${
             lastEvent.decision === 'approved' ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-700'
           }`}>
-            {lastEvent.decision === 'approved' ? '✓ Approuvé' : '✗ Rejeté'}
+            {lastEvent.decision === 'approved' ? 'Approuvé' : 'Renvoyé'}
           </span>
         )}
       </button>
@@ -103,7 +103,7 @@ function TimelineEntry({ event }: { event: ValidationEvent }) {
       </div>
       <div className="text-[11px] text-gray-700 mt-0.5">
         <span className={isApproved ? 'text-green-700 font-medium' : isSubmit ? 'text-blue-700 font-medium' : 'text-red-700 font-medium'}>
-          {isSubmit ? 'soumis par' : isApproved ? 'approuvé par' : 'rejeté par'}
+          {isSubmit ? 'soumis par' : isApproved ? 'approuvé par' : 'renvoyé par'}
         </span>{' '}
         <span className="font-medium">{event.authorName}</span>
       </div>

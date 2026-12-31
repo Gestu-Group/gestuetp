@@ -32,16 +32,16 @@ export function ReviewQualityCallout({ assessments }: ReviewQualityCalloutProps)
   const issues = useMemo<QualityIssue[]>(() => {
     const out: QualityIssue[] = []
 
-    // 1. Approuvés sans constat (les « Non applicable » sont légitimement sans constat)
+    // 1. Écarts approuvés sans constat (rien à signaler et non applicable n'en demandent pas)
     const noFinding = assessments
-      .filter((a) => a.status === 'approved' && a.findingsCount === 0 && a.conformityLevel !== 'na')
+      .filter((a) => a.status === 'approved' && a.findingsCount === 0 && a.conformityLevel !== 'na' && a.conformityLevel !== 'c')
       .map((a) => ({ code: a.controlCode, name: a.controlName }))
     if (noFinding.length > 0) {
       out.push({
         key: 'no-finding',
         severity: 'high',
         label: `${noFinding.length} contrôle${noFinding.length > 1 ? 's' : ''} approuvé${noFinding.length > 1 ? 's' : ''} sans constat`,
-        detail: 'Un contrôle approuvé doit avoir au moins un constat (positif ou négatif) pour justifier la décision.',
+        detail: 'Un écart doit être expliqué par au moins un constat.',
         controls: noFinding,
       })
     }

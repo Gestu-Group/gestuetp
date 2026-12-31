@@ -40,7 +40,7 @@ export function AppLayout() {
           </div>
         )}
 
-        <main className="flex-1 overflow-y-auto p-4 lg:p-6">
+        <main className="relative flex-1 overflow-y-auto p-4 lg:p-6">
           <DemoModeBanner />
           <Outlet />
         </main>

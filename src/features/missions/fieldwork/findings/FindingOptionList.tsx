@@ -1,43 +1,25 @@
 interface FindingOptionListProps {
-  /** Valeurs prédéfinies proposées (constats-types, risques ou recos liés). */
   options: string[]
-  /** Valeur courante (pour l'état sélectionné visuel). */
   value?: string
   onPick: (value: string) => void
 }
 
-/**
- * Liste d'options prédéfinies du catalogue lié, en lignes lisibles (adaptées aux
- * phrases longues). Un clic reporte la valeur ; la ligne correspondant à la
- * valeur courante est mise en évidence.
- */
+/** Textes proposés, en lignes lisibles. Un clic reprend le texte. */
 export function FindingOptionList({ options, value, onPick }: FindingOptionListProps): JSX.Element | null {
   if (options.length === 0) return null
   return (
-    <div className="flex flex-col gap-1.5 mb-2">
+    <ul className="mb-2 mt-1.5 divide-y divide-gray-200 overflow-hidden rounded-lg border border-gray-400">
       {options.map((opt) => {
-        const active = value != null && value.trim() === opt.trim()
+        const active = value?.trim() === opt.trim()
         return (
-          <button
-            key={opt}
-            type="button"
-            onClick={() => onPick(opt)}
-            title={opt}
-            className={`relative text-left text-[12px] leading-snug rounded-lg border pl-7 pr-3 py-2 transition-colors ${
-              active
-                ? 'border-forest-700 bg-forest-50 font-medium text-gray-900'
-                : 'border-gray-200 bg-white text-gray-700 hover:border-forest-300 hover:bg-forest-50'
-            }`}
-          >
-            <span
-              className={`absolute left-2.5 top-[11px] w-3 h-3 rounded-full border ${
-                active ? 'border-forest-700 bg-forest-700 shadow-[inset_0_0_0_2px_var(--color-forest-50)]' : 'border-gray-300'
-              }`}
-            />
-            {opt}
-          </button>
+          <li key={opt}>
+            <button type="button" aria-pressed={active} onClick={() => onPick(opt)} className={`flex min-h-11 w-full items-center gap-2.5 px-3 py-2 text-left text-[13px] text-gray-900 ${active ? 'bg-forest-50 font-semibold' : 'bg-white hover:bg-gray-50'}`}>
+              <span aria-hidden="true" className={`h-4 w-4 shrink-0 rounded-full border ${active ? 'border-[5px] border-forest-700' : 'border-gray-500'}`} />
+              <span className="min-w-0 [overflow-wrap:anywhere]">{opt}</span>
+            </button>
+          </li>
         )
       })}
-    </div>
+    </ul>
   )
 }

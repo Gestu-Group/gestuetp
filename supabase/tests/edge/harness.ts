@@ -33,6 +33,8 @@ export interface Persona {
   duplicates?: string[]
   /** Le résultat n'attend plus le client : une autre personne vient de répondre. */
   changed?: boolean
+  /** Preuves attendues d'un contrôle, telles que la base les renvoie. */
+  evidence?: { name: string; document_ids: string[] }[]
   /** Ce qui empêche la clôture, tel que la base le renvoie. */
   blocker?: string
   /** Fichiers reçus dans un dossier de stockage, tels que Supabase les liste. */
@@ -78,7 +80,8 @@ export const CRON_SECRET = 'secret-de-test'
 const LINK_TABLES = ['mission_members', 'client_portal_contacts', 'client_mission_access']
 /** Tables dont le filtre sur le statut est respecté, pour essayer les étapes d'une mission. */
 const STEP_TABLES = ['missions', 'control_assessments']
-const EMPTY_TABLES = ['questionnaire_instances']
+/** Tables vides, sauf si l'essai leur donne une ligne. */
+const EMPTY_TABLES = ['questionnaire_instances', 'mission_risk_controls']
 
 const b64 = (v: unknown): string => btoa(JSON.stringify(v)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 const token = (p: Persona): string => `${b64({ alg: 'none' })}.${b64({ sub: AUTH_ID, aal: p.aal, amr: [{ method: p.emailLink ? 'otp' : 'password' }] })}.sig`
@@ -128,6 +131,10 @@ function answer(p: Persona, url: URL, body: string): unknown[] | Record<string, 
   if (path.includes('/rpc/set_account_active')) return true
   if (path.includes('/rpc/revoke_portal_access')) return 1
   if (/\/rpc\/(archive|delete)_client$/.test(path)) return p.blocker ?? 'ok'
+  if (path.includes('/rpc/assessment_evidence')) {
+    const { p_assessments } = JSON.parse(body) as { p_assessments: string[] }
+    return p_assessments.flatMap((assessment_id) => (p.evidence ?? []).map((e) => ({ assessment_id, expected: true, ...e })))
+  }
   if (path.includes('/rpc/entitlement_allows')) return true
   if (path.includes('/rpc/ai_usage_gate')) return p.aiGate ?? 'ok'
   if (path.includes('/rpc/')) return null
@@ -152,7 +159,7 @@ function matching(docs: Record<string, unknown>[], filters: URLSearchParams): Re
 
 /** La ligne n'est pas servie si la personne n'est pas rattachée, ou si un filtre d'organisation l'exclut. */
 function isHidden(p: Persona, table: string, r: Record<string, unknown>, filters: URLSearchParams): boolean {
-  if (EMPTY_TABLES.includes(table) || (LINK_TABLES.includes(table) && !p.team)) return true
+  if ((EMPTY_TABLES.includes(table) && !p.tables?.[table]) || (LINK_TABLES.includes(table) && !p.team)) return true
   const status = STEP_TABLES.includes(table) ? filters.get('status') : null
   if (status === `neq.${r.status}` || (status?.startsWith('eq.') && status !== `eq.${r.status}`)) return true
   const permission = filters.get('permission')?.match(/^in\.\((.*)\)$/)?.[1].split(',')

@@ -3,6 +3,7 @@ import { EXPOSURE } from './exposure.ts'
 import { type Call, CRON_SECRET, type Persona } from './harness.ts'
 import { ACCOUNTS } from './accounts.ts'
 import { ACTION_PLAN } from './action-plan.ts'
+import { FIELDWORK } from './fieldwork.ts'
 import { EXCHANGES } from './exchanges.ts'
 import { CLIENT_REVIEW } from './client-review.ts'
 import { PASSWORDS } from './passwords.ts'
@@ -133,4 +134,5 @@ export const SCENARIOS: Scenario[] = [
   ...ACCOUNTS,
   ...ACTION_PLAN,
   ...EXCHANGES,
+  ...FIELDWORK,
 ]

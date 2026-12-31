@@ -695,6 +695,41 @@ export interface MissionControlAssignmentInsert {
   created_at?: string
 }
 
+export type NaReason = 'no_activity' | 'outsourced' | 'covered_elsewhere'
+export type EvidenceGapReason = 'seen_on_site' | 'replaced' | 'unavailable'
+
+/** Explication d'une soumission sans une preuve attendue (migration 00424). Interne à l'équipe. */
+export interface AssessmentEvidenceGap {
+  assessment_id: string
+  reason: EvidenceGapReason
+  details: string | null
+  evidence_names: string[]
+  created_by: string | null
+  created_at: string
+}
+
+/** Contrôle mis de côté en attendant un document demandé au client (migration 00424). */
+export interface AssessmentWait {
+  assessment_id: string
+  request_id: string
+}
+
+/** Une ligne de `assessment_evidence` : preuve d'un contrôle, attendue ou non. */
+export interface AssessmentEvidenceRow {
+  assessment_id: string
+  evidence_catalog_id: string
+  evidence_item_id: string | null
+  name: string
+  description: string | null
+  expected: boolean
+  document_ids: string[]
+  request_id: string | null
+  request_status: EvidenceRequestStatus | null
+  requested_at: string | null
+  due_date: string | null
+  shared_controls: number
+}
+
 export interface ControlAssessment {
   id: string
   mission_id: string
@@ -705,6 +740,9 @@ export interface ControlAssessment {
   observations: string | null
   conformity_level: string | null
   conformity_override_reason: string | null
+  /** Motif d'un contrôle non applicable (migration 00424), lu par le client. */
+  na_reason: NaReason | null
+  na_details: string | null
   cycle_id: string | null
   /** Revue périodique (n°18 Lot 3b) : 'unchanged' / 'modified' vs la revue précédente. */
   review_delta?: 'unchanged' | 'modified' | null
@@ -736,6 +774,8 @@ export interface ControlAssessmentUpdate {
   observations?: string | null
   conformity_level?: string | null
   conformity_override_reason?: string | null
+  na_reason?: NaReason | null
+  na_details?: string | null
 }
 
 export interface CorrectiveActionRequest {
@@ -1738,6 +1778,9 @@ export interface AssessmentFinding {
   is_systemic_origin: boolean
   /** Preuve canonique rattachée au constat (migration 00275) ; support de propagation. */
   evidence_item_id: string | null
+  /** Preuve du constat : un document ou un entretien (migration 00424). */
+  document_id: string | null
+  interview_id: string | null
 }
 
 export interface AssessmentFindingInsert {
@@ -1754,6 +1797,8 @@ export interface AssessmentFindingInsert {
   systemic_group_id?: string | null
   is_systemic_origin?: boolean
   evidence_item_id?: string | null
+  document_id?: string | null
+  interview_id?: string | null
 }
 
 export interface AssessmentFindingUpdate {
@@ -1767,6 +1812,8 @@ export interface AssessmentFindingUpdate {
   systemic_group_id?: string | null
   is_systemic_origin?: boolean
   evidence_item_id?: string | null
+  document_id?: string | null
+  interview_id?: string | null
 }
 
 // Bibliothèque de constats-types réutilisables (Lot 3, catalogue lié / mémoire du cabinet).
@@ -2639,6 +2686,18 @@ export interface Database {
         Update: never & Rec
         Relationships: []
       }
+      assessment_waits: {
+        Row: AssessmentWait & Rec
+        Insert: never & Rec
+        Update: never & Rec
+        Relationships: []
+      }
+      assessment_evidence_gaps: {
+        Row: AssessmentEvidenceGap & Rec
+        Insert: never & Rec
+        Update: never & Rec
+        Relationships: []
+      }
       mission_risk_controls: {
         Row: MissionRiskControl & Rec
         Insert: never & Rec
@@ -2738,6 +2797,9 @@ export interface Database {
     }
     Views: Record<string, never>
     Functions: {
+      assessment_evidence: { Args: { p_assessments: string[] }; Returns: AssessmentEvidenceRow[] }
+      wait_for_client: { Args: { p_assessment: string }; Returns: string }
+      resume_assessment: { Args: { p_assessment: string }; Returns: string }
       portal_users: { Args: { p_org?: string; p_mission?: string }; Returns: PortalUser[] }
       save_mission_scope: { Args: { p_mission_id: string; p_expected: string | null; p_scope: Record<string, unknown> }; Returns: { status: string; updated_at?: string } }
       add_scope_to_client: { Args: { p_mission_id: string }; Returns: string }
@@ -2784,6 +2846,8 @@ export interface Database {
           conformity_level: string | null
           findings: SentFinding[]
           observations: SentObservation[]
+          na_reason: NaReason | null
+          na_details: string | null
         }[]
       }
       save_audit_conclusion: { Args: { p_mission_id: string; p_conclusion: string; p_comment: string | null }; Returns: string }

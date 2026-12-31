@@ -30,11 +30,15 @@ export function ReviewPreviousPanel({ previous, assessmentId, initialDelta, hasC
 
   const onUnchanged = async (): Promise<void> => {
     setBusy(true)
-    if (previous.conformityLevel) onConformityChange(previous.conformityLevel)
-    if (!hasCurrentFindings && previous.findings.length > 0) await copyFindings(previous.findings)
+    // Les constats d'abord : leur ajout déduit une conclusion, que celle de la revue précédente remplace ensuite.
+    const copied = !hasCurrentFindings && previous.findings.length > 0 ? await copyFindings(previous.findings) : 0
+    if (!hasCurrentFindings && previous.findings.length > 0 && copied === 0) { setBusy(false); toast.error('Les constats n’ont pas été repris. Réessayez dans un instant.'); return }
+    const level = previous.conformityLevel
+    const describable = hasCurrentFindings || copied > 0 || level === 'c' || level === 'na'
+    if (level && describable) onConformityChange(level)
     const ok = await setDelta(assessmentId, 'unchanged')
     setBusy(false)
-    if (ok) { setLocalDelta('unchanged'); toast.success('Repris de la revue précédente, à confirmer') }
+    if (ok) { setLocalDelta('unchanged'); toast.success(describable ? 'Repris de la revue précédente, à confirmer' : 'Marqué sans changement. La revue précédente n’a aucun constat à reprendre : décrivez ce que vous avez constaté.') }
     else toast.error('Enregistrement impossible')
   }
   const onModified = async (): Promise<void> => {

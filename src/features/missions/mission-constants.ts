@@ -195,7 +195,7 @@ export const ASSESSMENT_STATUS_CONFIG: Record<AssessmentStatus, { label: string;
   submitted: { label: 'Soumis', variant: 'blue' },
   in_review: { label: 'En revue', variant: 'blue' },
   approved: { label: 'Approuv\u00e9', variant: 'green' },
-  rejected: { label: 'Rejet\u00e9', variant: 'red' },
+  rejected: { label: 'Renvoyé', variant: 'red' },
 }
 
 export const GUIDED_STEPS = [

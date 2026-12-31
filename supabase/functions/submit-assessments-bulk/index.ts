@@ -1,22 +1,17 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { corsHeaders } from '../_shared/cors.ts'
+import { clearWaits, GAP_REASON_REQUIRED, missingEvidence, readGapReason, readNaReason, saveGap, type GapReason, type NaReason } from '../_shared/assessment-submission.ts'
 import { CHECK_FAILED, isScoping, submittedStatus } from '../_shared/mission-steps.ts'
 import { isInMissionTeam } from '../_shared/mission-team.ts'
 import { mfaRefusal } from '../_shared/mfa.ts'
 import { notify } from '../_shared/notify.ts'
 
-// Soumission de masse « Marquer conforme & soumettre » (voie express Conforme, RFC UX Lot 3).
-//
-// Pour chaque assessment fourni, la fonction n'agit QUE si :
-//   - l'appelant est l'auditeur affecté
-//   - le statut est 'draft' ou 'rejected'
-//   - il n'a AUCUN constat (assessment_findings)
-// Alors : niveau de conformité = 'c', on joint une observation standard
-// « Conforme, aucun écart identifié. », puis on soumet (mêmes règles que
-// submit-assessment, y compris le saut de revue lead). Tout le reste est
-// ignoré avec un motif - jamais de contrôle porteur de constats touché, donc
-// aucune incohérence NC/matrice possible. La transition de mission est calculée
-// une seule fois par mission concernée, à la fin.
+// Soumission en lot : contrôles vérifiés un par un, sans rien à signaler, ou non applicables pour le même motif.
+// Mêmes règles que submit-assessment. Un contrôle déjà porteur de constats, ou à examiner en premier, est écarté
+// avec un motif : il se soumet séparément. La mission avance une seule fois, à la fin.
+
+/** Limite d'une réponse de la base. */
+const MAX_ROWS = 1000
 
 interface BulkResult { assessment_id: string; ok: boolean; reason?: string }
 
@@ -52,26 +47,35 @@ Deno.serve(async (req) => {
     if (!callerProfile || !callerProfile.is_active) return json({ error: 'Profil introuvable' }, 403)
 
     // 2. Payload
-    const { assessment_ids } = await req.json()
+    const { assessment_ids, conformity_level = 'c', na_reason, na_details, missing_evidence } = await req.json()
     if (!Array.isArray(assessment_ids) || assessment_ids.length === 0) {
       return json({ error: 'assessment_ids requis' }, 400)
     }
     if (assessment_ids.length > 200) {
       return json({ error: 'Trop de contrôles sélectionnés (max 200)' }, 400)
     }
+    if (conformity_level !== 'c' && conformity_level !== 'na') return json({ error: 'Conclusion invalide' }, 400)
+    const isNa = conformity_level === 'na'
+    const read = isNa ? readNaReason(na_reason, na_details) : null
+    if (typeof read === 'string') return json({ error: read }, 400)
+    const na: NaReason | { na_reason: null; na_details: null } = read ?? { na_reason: null, na_details: null }
+    // Une explication par contrôle, sous son identifiant. Corps de requête non typé : relu par readGapReason.
+    const gapInputs = (typeof missing_evidence === 'object' && missing_evidence !== null ? missing_evidence : {}) as Record<string, unknown>
     const ids: string[] = [...new Set(assessment_ids.map((x: unknown) => String(x)))]
 
     // 3. Charger les assessments + comptes de constats + missions (pour le saut lead)
     const { data: assessments, error: assessmentsError } = await admin
       .from('control_assessments')
-      .select('id, auditor_id, mission_id, status, conformity_level, conformity_override_reason')
+      .select('id, auditor_id, mission_id, status, control_id, conformity_level, conformity_override_reason, na_reason, na_details')
       .in('id', ids)
     const byId = new Map((assessments ?? []).map((a) => [a.id as string, a]))
 
+    // Une réponse pleine peut être incomplète : le lot est alors refusé plus bas.
     const { data: findingRows, error: findingsError } = await admin
       .from('assessment_findings')
       .select('assessment_id')
       .in('assessment_id', ids)
+      .limit(MAX_ROWS)
     const findingCount = new Map<string, number>()
     for (const f of findingRows ?? []) {
       const k = (f as { assessment_id: string }).assessment_id
@@ -83,12 +87,20 @@ Deno.serve(async (req) => {
       .from('missions')
       .select('id, lead_auditor_id, associate_id, status')
       .in('id', missionIds)
+    const { data: priorityRows, error: priorityError } = await admin
+      .from('mission_risk_controls').select('control_id, risk:mission_risks!inner(mission_id)').in('risk.mission_id', missionIds)
+      .in('control_id', [...new Set((assessments ?? []).map((a) => a.control_id as string))]).limit(MAX_ROWS)
     // Sans ces lectures, un contrôle porteur d'écarts pourrait partir « conforme ».
-    const readError = assessmentsError ?? findingsError ?? missionsError
+    const readError = assessmentsError ?? findingsError ?? missionsError ?? priorityError
     if (readError) {
       console.error('submit-assessments-bulk read:', readError.message)
       return json({ error: CHECK_FAILED }, 500)
     }
+    if ((findingRows ?? []).length >= MAX_ROWS || (priorityRows ?? []).length >= MAX_ROWS) return json({ error: 'Trop de contrôles à vérifier en une fois. Sélectionnez-en moins.' }, 400)
+    // Relation imbriquée non typée : forme fixée par le select ci-dessus.
+    const priority = new Set(((priorityRows ?? []) as unknown as { control_id: string; risk: { mission_id: string } }[]).map((r) => `${r.risk.mission_id}/${r.control_id}`))
+    const missing = isNa ? new Map<string, string[]>() : await missingEvidence(admin, ids)
+    if (!missing) return json({ error: CHECK_FAILED }, 500)
     const missionById = new Map((missionRows ?? []).map((m) => [m.id as string, m]))
 
     // Une personne retirée de l'équipe ne soumet plus ses anciens contrôles.
@@ -115,34 +127,27 @@ Deno.serve(async (req) => {
       if (mission.status === 'closure') { results.push({ assessment_id: id, ok: false, reason: 'mission clôturée' }); continue }
       if (isScoping(mission.status)) { results.push({ assessment_id: id, ok: false, reason: 'le cadrage de la mission n’est pas terminé' }); continue }
 
-      // Constat auto « Conforme » (cohérent avec le niveau 'c' dans la matrice métier).
-      const { data: finding, error: fErr } = await admin.from('assessment_findings').insert({
-        assessment_id: id,
-        ord: 0,
-        classification: 'observation',
-        description: 'Conforme, aucun écart identifié.',
-        ai_generated: false,
-      }).select('id').single()
-      if (fErr || !finding) { results.push({ assessment_id: id, ok: false, reason: 'erreur constat' }); continue }
+      if (priority.has(`${a.mission_id}/${a.control_id}`)) { results.push({ assessment_id: id, ok: false, reason: 'à examiner en premier : soumettez-le séparément' }); continue }
+      const names = missing.get(id) ?? []
+      let gap: GapReason | null = null
+      if (names.length > 0) {
+        const given = readGapReason(gapInputs[id])
+        if (typeof given === 'string') { results.push({ assessment_id: id, ok: false, reason: given === GAP_REASON_REQUIRED ? 'une preuve attendue manque : dites pourquoi vous soumettez sans elle' : 'explication trop longue' }); continue }
+        gap = given
+      }
 
       // Saut de revue lead (identique à submit-assessment).
       const isLead = mission.lead_auditor_id === callerProfile.id
       const hasAssociate = !!mission.associate_id
       const newStatus = submittedStatus(isLead, hasAssociate)
 
-      const removeFinding = async (): Promise<void> => {
-        const { error } = await admin.from('assessment_findings').delete().eq('id', finding.id)
-        if (error) console.error('submit-assessments-bulk undo finding:', error.message)
-      }
-
       const { data: updated, error: uErr } = await admin
         .from('control_assessments')
-        .update({ status: newStatus, conformity_level: 'c', conformity_override_reason: null })
+        .update({ status: newStatus, conformity_level, conformity_override_reason: null, ...na })
         .eq('id', id)
         .eq('status', a.status)
         .select('id')
       if (uErr || !updated || updated.length === 0) {
-        await removeFinding()
         results.push({ assessment_id: id, ok: false, reason: 'erreur soumission' }); continue
       }
 
@@ -158,16 +163,16 @@ Deno.serve(async (req) => {
           validated_by: callerProfile.id,
         })
       }
-      const { error: vErr } = await admin.from('assessment_validations').insert(trace)
+      const gapSaved = await saveGap(admin, id, callerProfile.id, names, gap)
+      const { error: vErr } = gapSaved ? await admin.from('assessment_validations').insert(trace) : { error: { message: 'explication non enregistrée' } }
       if (vErr) {
         console.error('submit-assessments-bulk validation:', vErr.message)
         const { error: undoError } = await admin
           .from('control_assessments')
-          .update({ status: a.status, conformity_level: a.conformity_level, conformity_override_reason: a.conformity_override_reason })
+          .update({ status: a.status, conformity_level: a.conformity_level, conformity_override_reason: a.conformity_override_reason, na_reason: a.na_reason, na_details: a.na_details })
           .eq('id', id)
           .eq('status', newStatus)
         if (undoError) console.error('submit-assessments-bulk undo:', undoError.message)
-        await removeFinding()
         results.push({ assessment_id: id, ok: false, reason: 'erreur soumission' }); continue
       }
 
@@ -175,6 +180,8 @@ Deno.serve(async (req) => {
       affectedMissions.add(a.mission_id as string)
       results.push({ assessment_id: id, ok: true })
     }
+
+    await clearWaits(admin, results.filter((r) => r.ok).map((r) => r.assessment_id))
 
     // 4. Transition de mission, une fois par mission concernée.
     for (const mid of affectedMissions) {

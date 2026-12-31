@@ -37,6 +37,10 @@ export function DocumentsPart({ missionId, evidence, domains, excluded, received
     [evidenceByControl, excluded, requestedIds],
   )
 
+  const toggleEssential = async (name: string, required: boolean): Promise<void> => {
+    if (!(await toggleOverride(name, required))) toast.error('Le choix n’a pas été enregistré', { description: 'Seuls le chef de mission et l’associé décident des documents essentiels.' })
+  }
+
   const request = async (ids: string[], days: number): Promise<boolean> => {
     const { ok, count } = await requestEvidence(missionId, ids, days)
     if (!ok) return false
@@ -63,7 +67,7 @@ export function DocumentsPart({ missionId, evidence, domains, excluded, received
       <DeclinedEvidenceSection requests={requests} respondToDecline={respondToDecline} responding={responding} refetch={refetch} />
       <RequestedDocuments documents={requested} received={received} total={requests.length} awaited={requests.some((r) => isAwaited(r.status))} showPortal={showPortal} onReissue={setReissuing} onRemind={onRemind} />
       {evidenceByControl.length === 0 ? <p className="rounded-xl border border-gray-300 bg-white p-5 text-[13px] text-gray-800">Ce référentiel ne propose aucun document à demander.</p> : (
-        <DocumentPicker documents={available} isEssential={(d) => isEssential(d.name, d.isRequired)} onToggleEssential={(d) => void toggleOverride(d.name, d.isRequired)} savingEssential={saving} requesting={requesting} showPortal={showPortal} onRequest={request} />
+        <DocumentPicker documents={available} isEssential={(d) => isEssential(d.name, d.isRequired)} onToggleEssential={(d) => void toggleEssential(d.name, d.isRequired)} savingEssential={saving} requesting={requesting} showPortal={showPortal} onRequest={request} />
       )}
       {reissuing && <ReissueDocumentModal documentName={reissuing.name} busy={responding} onClose={() => setReissuing(null)} onConfirm={reissue} />}
     </div>
