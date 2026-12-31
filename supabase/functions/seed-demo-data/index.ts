@@ -204,8 +204,7 @@ async function seedMission(admin: any, missionId: string, frameworkId: string, o
 
     // Chaîne de validations pour chaque évaluation approuvée (onglet Validation).
     if (approvedIds.length > 0) {
-      const stages: string[] = ['auditor_submitted', 'lead_review', 'associate_review']
-      if (spec.status === 'closure') stages.push('client_review')
+      const stages = ['auditor_submitted', 'lead_review', 'associate_review']
       const valRows = approvedIds.flatMap((aid) =>
         stages.map((stage) => ({ assessment_id: aid, stage, decision: 'approved', validated_by: ownerId })),
       )

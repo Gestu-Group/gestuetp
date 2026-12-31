@@ -73,7 +73,7 @@ export function MissionOverviewTab({ mission, members, assignments, assessments,
       </div>
       <div className="space-y-5">
         {conformity && started && <ConformityCard {...conformity} closed={mission.status === 'closure'} />}
-        <TeamCard missionId={mission.id} members={members} isPrivileged={isPrivileged} work={started ? work : new Map()} onRefetch={onRefetch} />
+        <TeamCard mission={mission} members={members} role={role} work={started ? work : new Map()} onRefetch={onRefetch} />
         {mission.cabinet_id !== mission.client_id && <AuditedRisksCard missionId={mission.id} onOpen={() => onGo('audited_risks')} />}
         <ActivityCard missionId={mission.id} refreshToken={mission} />
       </div>

@@ -1,231 +1,53 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
+import { authenticateCaller } from '../_shared/auth.ts'
 import { corsHeaders } from '../_shared/cors.ts'
 import { CHECK_FAILED, refuse } from '../_shared/mission-steps.ts'
-import { mfaRefusal } from '../_shared/mfa.ts'
-import { logActivity } from '../_shared/audit-log.ts'
+import { closeMission, requestClosure, returnClosure } from './closure.ts'
+import { deliverReport, prepareReport, saveReport } from './report.ts'
+import type { ClosureContext } from './context.ts'
 
-// Scoring de conformité (lecture seule) : score pondéré (c=100, lc=75, pc=50,
-// nc=0 ; na/null exclus) + ventilation par domaine. Extrait pour être réutilisé
-// à la clôture ET lors d'un rechargement idempotent d'une mission déjà clôturée.
-// deno-lint-ignore no-explicit-any
-function computeScoring(assessments: any[], domains: any[], controls: any[], closedById: string) {
-  const total = assessments.length
-  const approved = assessments.filter((a) => a.status === 'approved').length
-  const rejected = assessments.filter((a) => a.status === 'rejected').length
-  const pending = total - approved - rejected
-  const conformes = assessments.filter((a) => a.conformity_level === 'c').length
-  const partiels = assessments.filter((a) => a.conformity_level === 'lc' || a.conformity_level === 'pc').length
-  const nonConformes = assessments.filter((a) => a.conformity_level === 'nc').length
-  const nonApplicables = assessments.filter((a) => a.conformity_level === 'na').length
-  const weightOf = (level: string | null | undefined): number | null => {
-    switch (level) { case 'c': return 100; case 'lc': return 75; case 'pc': return 50; case 'nc': return 0; default: return null }
-  }
-  let scoreSum = 0, scoreCount = 0
-  for (const a of assessments) { const w = weightOf(a.conformity_level); if (w !== null) { scoreSum += w; scoreCount += 1 } }
-  const conformityScore = scoreCount > 0 ? Math.round(scoreSum / scoreCount) : 0
-  const byControl = new Map(assessments.map((a) => [a.control_id, a.conformity_level as string | null]))
-  const domainScores = domains.map((domain) => {
-    const dControls = controls.filter((c) => c.domain_id === domain.id)
-    let dSum = 0, dCount = 0, dConformes = 0
-    for (const c of dControls) {
-      const w = weightOf(byControl.get(c.id))
-      if (w !== null) { dSum += w; dCount += 1 }
-      if (byControl.get(c.id) === 'c') dConformes += 1
-    }
-    return { domain_code: domain.code, domain_name: domain.name, total: dControls.length, approved: dConformes, score: dCount > 0 ? Math.round(dSum / dCount) : 0 }
-  })
-  return {
-    conformity_score: conformityScore, total_controls: total, approved_controls: approved,
-    rejected_controls: rejected, pending_controls: pending, conformes, partiels,
-    non_conformes: nonConformes, non_applicables: nonApplicables, domain_scores: domainScores,
-    closed_at: new Date().toISOString(), closed_by: closedById,
-  }
-}
+const NOT_ASSOCIATE = 'L’associé de la mission est seul à pouvoir faire cette action.'
 
+/**
+ * Fin de mission. Le chef de mission demande la clôture, l'associé clôture puis remet le rapport.
+ * { mission_id, action: 'request' }
+ * { mission_id, action: 'return', note }
+ * { mission_id, action: 'close', conclusion, comment, unexamined }  ce que l'associé a lu avant de confirmer ; unexamined : ids
+ * { mission_id, action: 'prepare_report' } puis { action: 'save_report', path, deliver }
+ * { mission_id, action: 'deliver_report' }
+ */
 Deno.serve(async (req) => {
-  if (req.method === 'OPTIONS') {
-    return new Response('ok', { headers: corsHeaders })
-  }
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
 
   try {
-    const authHeader = req.headers.get('Authorization')
-    if (!authHeader) {
-      return new Response(
-        JSON.stringify({ error: 'Non autorisé' }),
-        { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      )
+    const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
+    const auth = await authenticateCaller(admin, req)
+    if (!auth.ok) return refuse(auth.message, auth.status)
+
+    const payload = await req.json() as Record<string, unknown>
+    if (typeof payload.mission_id !== 'string' || !payload.mission_id) return refuse('mission_id requis', 400)
+    const { data: mission, error } = await admin.from('missions')
+      .select('id, name, cabinet_id, client_id, framework_id, lead_auditor_id, associate_id, status, is_demo, audit_conclusion')
+      .eq('id', payload.mission_id).maybeSingle()
+    if (error) { console.error('close-mission mission:', error.message); return refuse(CHECK_FAILED, 500) }
+    if (!mission) return refuse('Mission introuvable', 404)
+    if (auth.profile.role === 'client') return refuse('Accès interdit', 403)
+    const isAssociate = mission.associate_id === auth.profile.id
+    if (!isAssociate && mission.lead_auditor_id !== auth.profile.id) return refuse('Seuls le chef de mission et l’associé peuvent terminer une mission.', 403)
+
+    const ctx: ClosureContext = { admin, mission, callerId: auth.profile.id }
+    if (payload.action === 'request') return await requestClosure(ctx)
+    if (!isAssociate) return refuse(NOT_ASSOCIATE, 403)
+    switch (payload.action) {
+      case 'return': return await returnClosure(ctx, payload.note)
+      case 'close': return await closeMission(ctx, payload)
+      case 'prepare_report': return await prepareReport(ctx)
+      case 'save_report': return await saveReport(ctx, payload)
+      case 'deliver_report': return await deliverReport(ctx)
+      default: return refuse('action requise', 400)
     }
-
-    const supabaseAdmin = createClient(
-      Deno.env.get('SUPABASE_URL')!,
-      Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
-    )
-
-    const token = authHeader.replace('Bearer ', '')
-    const mfaDenied = mfaRefusal(token, corsHeaders)
-    if (mfaDenied) return mfaDenied
-    const { data: { user: caller }, error: authError } = await supabaseAdmin.auth.getUser(token)
-    if (authError || !caller) {
-      return new Response(
-        JSON.stringify({ error: 'Non autorisé' }),
-        { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      )
-    }
-
-    const { data: callerProfile } = await supabaseAdmin
-      .from('users')
-      .select('id, is_active, organization_id')
-      .eq('auth_id', caller.id)
-      .single()
-
-    if (!callerProfile || !callerProfile.is_active) {
-      return new Response(
-        JSON.stringify({ error: 'Profil introuvable' }),
-        { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      )
-    }
-
-    const { mission_id } = await req.json()
-    if (!mission_id) {
-      return new Response(
-        JSON.stringify({ error: 'mission_id requis' }),
-        { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      )
-    }
-
-    // Charger la mission
-    const { data: mission } = await supabaseAdmin
-      .from('missions')
-      .select('id, lead_auditor_id, associate_id, framework_id, status')
-      .eq('id', mission_id)
-      .single()
-
-    if (!mission) {
-      return new Response(
-        JSON.stringify({ error: 'Mission introuvable' }),
-        { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      )
-    }
-
-    // Seul l'associé ou le chef de mission peut clôturer
-    if (mission.lead_auditor_id !== callerProfile.id && mission.associate_id !== callerProfile.id) {
-      return new Response(
-        JSON.stringify({ error: 'Seuls le chef de mission et l\'associé peuvent clôturer' }),
-        { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      )
-    }
-
-    // Charger tous les assessments pour le scoring (status pour suivi
-    // workflow + conformity_level pour le vrai score de conformité audit).
-    const { data: assessments, error: assessmentsError } = await supabaseAdmin
-      .from('control_assessments')
-      .select('id, status, control_id, conformity_level')
-      .eq('mission_id', mission_id)
-
-    const total = assessments?.length ?? 0
-    // Compteurs de workflow (status)
-    const approved = assessments?.filter((a) => a.status === 'approved').length ?? 0
-    const rejected = assessments?.filter((a) => a.status === 'rejected').length ?? 0
-    const pending = total - approved - rejected
-
-    // Domaines + contrôles (lecture seule) pour le scoring par domaine.
-    const { data: domains, error: domainsError } = await supabaseAdmin
-      .from('domains').select('id, code, name').eq('framework_id', mission.framework_id).order('sort_order')
-    const { data: controls, error: controlsError } = await supabaseAdmin
-      .from('controls').select('id, domain_id').in('domain_id', (domains ?? []).map((d) => d.id))
-    // Un score calculé sur des lectures incomplètes serait faux : on ne clôture pas.
-    const readError = assessmentsError ?? domainsError ?? controlsError
-    if (readError) {
-      console.error('close-mission read:', readError.message)
-      return refuse(CHECK_FAILED, 500)
-    }
-
-    // Mission déjà clôturée : IDEMPOTENT — on recalcule et renvoie le scoring sans
-    // rien modifier (permet à l'onglet Clôture de recharger la carte de score, et
-    // aux missions de démo en état « closure » de s'afficher pleinement).
-    if (mission.status === 'closure') {
-      const scoring = computeScoring(assessments ?? [], domains ?? [], controls ?? [], callerProfile.id)
-      const { data: existing } = await supabaseAdmin
-        .from('reports').select('id').eq('mission_id', mission_id)
-        .order('created_at', { ascending: false }).limit(1).maybeSingle()
-      return new Response(
-        JSON.stringify({ success: true, already_closed: true, report_id: (existing as { id: string } | null)?.id ?? null, scoring }),
-        { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      )
-    }
-
-    // Préconditions de clôture (constat E4) : empêcher de fabriquer un rapport de
-    // conformité en sautant la revue. 100 % des évaluations doivent être approuvées.
-    if (total === 0) {
-      return new Response(
-        JSON.stringify({ error: 'Aucune évaluation à clôturer' }),
-        { status: 409, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      )
-    }
-    if (pending > 0 || rejected > 0) {
-      return new Response(
-        JSON.stringify({ error: `Clôture impossible : ${pending} évaluation(s) en attente et ${rejected} rejetée(s). Toutes les évaluations doivent être approuvées.` }),
-        { status: 409, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      )
-    }
-
-    // Scoring (score pondéré + ventilation par domaine), consommé par MissionClosureTab.
-    const reportData = computeScoring(assessments ?? [], domains ?? [], controls ?? [], callerProfile.id)
-
-    const { data: report, error: reportError } = await supabaseAdmin
-      .from('reports')
-      .insert({
-        mission_id,
-        format: 'pdf',
-        status: 'ready',
-        version: 1,
-        file_path: null,
-        generated_by: callerProfile.id,
-      })
-      .select('id')
-      .single()
-
-    if (reportError) {
-      console.error('close-mission report:', reportError.message)
-    }
-
-    // Clôturer la mission
-    const { error: closeError } = await supabaseAdmin
-      .from('missions')
-      .update({ status: 'closure' })
-      .eq('id', mission_id)
-
-    if (closeError) {
-      console.error('close-mission update:', closeError.message)
-      if (report) {
-        const { error: undoError } = await supabaseAdmin.from('reports').delete().eq('id', report.id)
-        if (undoError) console.error('close-mission undo report:', undoError.message)
-      }
-      return new Response(
-        JSON.stringify({ error: 'Erreur lors de la clôture' }),
-        { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      )
-    }
-
-    await logActivity(supabaseAdmin, {
-      organizationId: callerProfile.organization_id, actorUserId: callerProfile.id,
-      action: 'mission.closed', targetType: 'mission', targetId: mission_id,
-      summary: 'Mission clôturée',
-    })
-
-    return new Response(
-      JSON.stringify({
-        success: true,
-        report_id: report?.id ?? null,
-        scoring: reportData,
-      }),
-      { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-    )
   } catch (err) {
-    console.error('close-mission unexpected:', err)
-    return new Response(
-      JSON.stringify({ error: 'Erreur interne' }),
-      { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-    )
+    console.error('close-mission unexpected:', err instanceof Error ? err.message : err)
+    return refuse('Erreur interne', 500)
   }
 })

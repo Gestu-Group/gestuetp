@@ -9,7 +9,7 @@ import { FindingsList } from '../fieldwork/findings/FindingsList'
 import { getConformityLabel, deriveSuggestedConformity } from '../fieldwork/findings/conformityRules'
 import { ASSESSMENT_STATUS_CONFIG } from '../mission-constants'
 import type { ConformityLevel } from '../mission-constants'
-import { isActionable, isWithClient } from './reviewQueue'
+import { isActionable } from './reviewQueue'
 import type { MissionDetail } from '../useMissionDetail'
 import type { ReviewAssessment } from '../useReviewAssessments'
 import type { ValidationStage } from '../../../types/database.types'
@@ -24,8 +24,8 @@ interface ValidationDetailPanelProps {
 
 const STAGE_LABELS: Record<ValidationStage, string> = {
   auditor_submitted: 'Soumis',
-  lead_review: 'Revue Lead',
-  associate_review: 'Revue Associ\u00e9',
+  lead_review: 'Revue chef de mission',
+  associate_review: 'Revue associé',
   client_review: 'Client',
 }
 
@@ -36,7 +36,6 @@ export function ValidationDetailPanel({ assessment, mission, reviewStage, onClos
   const status = ASSESSMENT_STATUS_CONFIG[assessment.status]
 
   const canReview = isActionable(assessment, reviewStage, mission)
-  const withClient = isWithClient(assessment.status, mission.status)
 
   const handleDecision = useCallback(async (decision: 'approved' | 'rejected') => {
     if (decision === 'rejected' && !comment.trim()) {
@@ -64,13 +63,13 @@ export function ValidationDetailPanel({ assessment, mission, reviewStage, onClos
       <div className="space-y-4">
         {/* Validation timeline */}
         <div className="flex items-center gap-0 py-3 bg-[#FAFAF8] -mx-5 px-5 rounded-lg">
-          {(['auditor_submitted', 'lead_review', 'associate_review', 'client_review'] as ValidationStage[]).map((stage, i) => {
+          {(['auditor_submitted', 'lead_review', 'associate_review'] as ValidationStage[]).map((stage, i) => {
             const val = assessment.validations.find((v) => v.stage === stage)
             const isDone = !!val && val.decision === 'approved'
             const isRejected = !!val && val.decision === 'rejected'
             const isCurrent = !val && (
               (stage === 'lead_review' && assessment.status === 'submitted') ||
-              (stage === (withClient ? 'client_review' : 'associate_review') && assessment.status === 'in_review') ||
+              (stage === 'associate_review' && assessment.status === 'in_review') ||
               (stage === 'auditor_submitted' && assessment.status === 'submitted')
             )
             return (

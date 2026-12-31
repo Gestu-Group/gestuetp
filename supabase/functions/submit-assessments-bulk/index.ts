@@ -102,7 +102,7 @@ Deno.serve(async (req) => {
 
       const mission = missionById.get(a.mission_id)
       if (!mission) { results.push({ assessment_id: id, ok: false, reason: 'mission introuvable' }); continue }
-      if (mission.status === 'client_review') { results.push({ assessment_id: id, ok: false, reason: 'contesté par le client : répondez-lui depuis le contrôle' }); continue }
+      if (mission.status === 'client_review') { results.push({ assessment_id: id, ok: false, reason: 'rouvert après une observation du client : soumettez-le séparément' }); continue }
       if (mission.status === 'closure') { results.push({ assessment_id: id, ok: false, reason: 'mission clôturée' }); continue }
 
       // Constat auto « Conforme » (cohérent avec le niveau 'c' dans la matrice métier).
@@ -118,7 +118,7 @@ Deno.serve(async (req) => {
       // Saut de revue lead (identique à submit-assessment).
       const isLead = mission.lead_auditor_id === callerProfile.id
       const hasAssociate = !!mission.associate_id
-      const newStatus = submittedStatus(isLead, hasAssociate, mission.status)
+      const newStatus = submittedStatus(isLead, hasAssociate)
 
       const removeFinding = async (): Promise<void> => {
         const { error } = await admin.from('assessment_findings').delete().eq('id', finding.id)

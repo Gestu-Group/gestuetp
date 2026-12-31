@@ -3,13 +3,15 @@ import { ROLE_LABELS } from '../mission-constants'
 import { useReviewLabels } from '../../organization-settings/useReviewLabels'
 import { useCabinetPermissions } from '../../../hooks/useCabinetPermissions'
 import { CARD, CARD_TITLE, TEXT_LINK } from '../frame/frameStyles'
-import type { MissionMemberRow } from '../useMissionDetail'
+import type { MissionDetail, MissionMemberRow } from '../useMissionDetail'
+import type { MissionUserRole } from '../useMissionUserRole'
+import { AssociateDialog } from './AssociateDialog'
 import { TeamManagementModal } from './TeamManagementModal'
 
 interface TeamCardProps {
-  missionId: string
+  mission: MissionDetail
   members: MissionMemberRow[]
-  isPrivileged: boolean
+  role: MissionUserRole
   /** Contrôles évalués par personne ; vide quand la personne ne peut pas les voir. */
   work: Map<string, { evaluated: number; assigned: number }>
   onRefetch: () => void
@@ -17,10 +19,15 @@ interface TeamCardProps {
 
 const initials = (first: string, last: string): string => `${first.charAt(0)}${last.charAt(0)}`.toUpperCase()
 
-export function TeamCard({ missionId, members, isPrivileged, work, onRefetch }: TeamCardProps): JSX.Element {
+export function TeamCard({ mission, members, role, work, onRefetch }: TeamCardProps): JSX.Element {
   const [managing, setManaging] = useState(false)
+  const [replacing, setReplacing] = useState(false)
   const { lead, associate } = useReviewLabels()
   const { canAssignTeam } = useCabinetPermissions()
+  const { isPrivileged } = role
+  const associateGone = !mission.associate_user?.is_active
+  // Même règle que set_mission_associate : le chef ne le remplace que s'il n'est plus disponible.
+  const canReplace = (role.isAssociate || (role.isLead ? associateGone : canAssignTeam)) && (mission.status !== 'closure' || associateGone)
   const roleLabel = (role: string): string => role === 'lead_auditor' ? lead : role === 'associate' ? associate : (ROLE_LABELS[role] ?? role)
 
   return (
@@ -44,7 +51,14 @@ export function TeamCard({ missionId, members, isPrivileged, work, onRefetch }: 
           )
         })}
       </ul>
-      {managing && <TeamManagementModal missionId={missionId} members={members} onClose={() => setManaging(false)} onRefetch={onRefetch} />}
+      {canReplace && (
+        <div className="mt-4 border-t border-gray-200 pt-3">
+          {associateGone && <p className="mb-1 text-[13px] text-gray-800">{mission.associate_id ? 'L’associé n’est plus disponible.' : 'Aucun associé n’est désigné.'} Sans lui, la mission ne peut pas être clôturée.</p>}
+          <button type="button" className={TEXT_LINK} onClick={() => setReplacing(true)}>{mission.associate_id ? 'Remplacer l’associé' : 'Désigner un associé'}</button>
+        </div>
+      )}
+      {replacing && <AssociateDialog mission={mission} label={associate} onClose={() => setReplacing(false)} onSaved={onRefetch} />}
+      {managing && <TeamManagementModal missionId={mission.id} members={members} onClose={() => setManaging(false)} onRefetch={onRefetch} />}
     </section>
   )
 }

@@ -3,13 +3,13 @@ import { useAuth } from '../../../hooks/useAuth'
 import { useClientMissions, type ClientMission } from '../useClientMissions'
 import { laterTask, missionTasks, sortTasks, type ClientTask, type MissionFacts } from './clientTasks'
 import {
-  readActions, readDocuments, readNextInterview, readPendingResults, readQuestionnaires,
+  readActions, readDocuments, readNextInterview, readQuestionnaires,
   type FactsByMission, type HomeInterview,
 } from './readClientHome'
 
 /** Ce qui n'a pas pu être lu, en mots pour le client. */
 const SOURCES = {
-  actions: "votre plan d'action", questionnaires: 'votre questionnaire', results: 'vos résultats à valider', documents: 'vos documents',
+  actions: "votre plan d'action", questionnaires: 'votre questionnaire', documents: 'vos documents',
 } as const
 
 interface Loaded {
@@ -41,14 +41,14 @@ function valueOf<T>(name: string, result: PromiseSettledResult<T>): T | null {
 }
 
 async function load(missions: ClientMission[], userId: string, signal: AbortSignal): Promise<Loaded> {
-  const [actions, questionnaires, results, documents, interview] = await Promise.allSettled([
-    readActions(missions, signal), readQuestionnaires(missions, userId, signal), readPendingResults(missions, signal), readDocuments(missions, signal),
+  const [actions, questionnaires, documents, interview] = await Promise.allSettled([
+    readActions(missions, signal), readQuestionnaires(missions, userId, signal), readDocuments(missions, signal),
     readNextInterview(missions, signal),
   ])
   if (signal.aborted) throw new Error('abandon')
   const perMission: [keyof typeof SOURCES, FactsByMission | null][] = [
     ['actions', valueOf('actions', actions)], ['questionnaires', valueOf('questionnaires', questionnaires)],
-    ['results', valueOf('results', results)], ['documents', valueOf('documents', documents)],
+    ['documents', valueOf('documents', documents)],
   ]
   const failed = perMission.filter(([, value]) => value === null).map(([key]) => SOURCES[key])
   return {

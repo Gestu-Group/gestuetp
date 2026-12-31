@@ -6,6 +6,7 @@ import {
 import type { AssessmentWithControl, DocContext, DomainStat } from './context'
 import { drawPriorityMatrix, drawRadarChart } from './charts'
 import type { LogoData } from './logo-loader'
+import { drawField } from './client-reserves'
 import { checkPage, setPageContext } from './page-chrome'
 import {
   drawH3, drawKpi, drawSectionBanner, drawTable, fillRect, fillRounded,
@@ -13,9 +14,9 @@ import {
 } from './primitives'
 import { memberName, statusLabel, truncate } from './utils'
 import {
-  clientLabel, describeVerdict, generateActionPlanNarrative, generateConclusionNarrative,
+  clientLabel, verdictOf, generateActionPlanNarrative, generateConclusionNarrative,
   generateContextNarrative, generateDomainNarrative, generateExecutiveNarrative,
-  generateMethodologyNarrative, generateNCFactSheet, generateRecommendationNarrative, reservesConclusion,
+  generateMethodologyNarrative, generateNCFactSheet, generateRecommendationNarrative, observationsConclusion,
 } from '../auditReportNarratives'
 
 // ── Section 01 — Contexte ─────────────────────────────────────────────────
@@ -39,7 +40,7 @@ export function drawSection03ExecutiveSummary(ctx: DocContext): void {
 
   const { doc, marginL, contentW, data } = ctx
   const t = data.totals
-  const v = describeVerdict(t.conformityScore, t.ncMajor)
+  const v = verdictOf(data)
 
   // Bloc score / verdict (grand chiffre + bandeau)
   const blockH = 46
@@ -56,7 +57,7 @@ export function drawSection03ExecutiveSummary(ctx: DocContext): void {
   fillRounded(doc, vx, ctx.y + 7, 72, blockH - 14, 2, WHITE)
   setText(doc, TEXT_500, 7.5, 'bold')
   doc.text('OPINION D’AUDIT', vx + 4, ctx.y + 14)
-  const vColor = v.label === 'Favorable' ? GREEN : v.label === 'Favorable avec réserves' ? GOLD_500 : v.label === 'Réservée' ? ORANGE : RED
+  const vColor = { good: GREEN, mixed: GOLD_500, poor: ORANGE, bad: RED }[v.tone]
   setText(doc, vColor, 13, 'bold')
   doc.text(v.label, vx + 4, ctx.y + 22)
   setText(doc, TEXT_700, 7.8, 'normal')
@@ -175,7 +176,7 @@ function drawNCFactSheet(ctx: DocContext, a: AssessmentWithControl, idx: number,
   drawNCBlock(ctx, 'Recommandation', sheet.recommendation, GREEN)
   drawNCBlock(ctx, 'Justification de la classification', sheet.severityRationale, TEXT_700)
   if (ctx.data.clientReserves?.some((r) => r.assessmentId === a.id)) {
-    drawNCBlock(ctx, 'Position de l’entité auditée', 'Résultat validé avec réserve. Le détail figure en section 08, consacrée aux réserves de l’entité auditée.', ORANGE)
+    drawNCBlock(ctx, 'Position de l’entité auditée', 'Une réserve a été émise. Le détail figure en section 08, consacrée aux réserves de l’entité auditée.', ORANGE)
   }
 
   // Méta-données pied de fiche
@@ -313,10 +314,13 @@ export function drawConclusion(ctx: DocContext, _clientLogo: LogoData | null): v
   const reserves = ctx.data.clientReserves?.length ?? 0
   drawSectionBanner(ctx, reserves > 0 ? '09' : '08', 'Conclusion et opinion d’audit', 'Verdict argumenté, conditions de délivrance et signatures')
 
-  writeParagraphs(ctx, [...generateConclusionNarrative(ctx.data), ...(reserves > 0 ? [reservesConclusion(reserves)] : [])], { gap: 4 })
+  writeParagraphs(ctx, generateConclusionNarrative(ctx.data), { gap: 4 })
+  const comment = ctx.data.mission.audit_conclusion_comment?.trim()
+  if (comment) drawField(ctx, 'Commentaire de l’équipe d’audit', comment, FOREST_700)
+  writeParagraphs(ctx, observationsConclusion(ctx.data), { gap: 4 })
 
   // Encadré verdict
-  const v = describeVerdict(ctx.data.totals.conformityScore, ctx.data.totals.ncMajor)
+  const v = verdictOf(ctx.data)
   checkPage(ctx, 28)
   const { doc, marginL, contentW } = ctx
   fillRounded(doc, marginL, ctx.y, contentW, 22, 2.4, ctx.palette.primary)

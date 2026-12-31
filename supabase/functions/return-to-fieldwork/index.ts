@@ -55,6 +55,10 @@ Deno.serve(async (req) => {
       return json({ error: 'Erreur lors du renvoi' }, 500)
     }
 
+    // La conclusion sera à relire : une clôture déjà demandée ne vaut plus.
+    const { error: requestError } = await admin.from('mission_closure_requests').update({ requested_at: null }).eq('mission_id', mission_id)
+    if (requestError) console.error('return-to-fieldwork closure request:', requestError.message)
+
     await admin.from('mission_status_events').insert({
       mission_id,
       organization_id: mission.cabinet_id,

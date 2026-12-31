@@ -8,10 +8,16 @@ import type { AuditReportWorkerResponse } from './auditReportPdf.worker'
  * de declencher le download du blob recu.
  */
 export async function runAuditReportPdfInWorker(data: AuditReportData): Promise<void> {
+  const { blob, filename } = await buildAuditReportInWorker(data)
+  triggerDownload(blob, filename)
+}
+
+/** Fabrique le PDF sans le télécharger : sert aussi à conserver le rapport final. */
+export async function buildAuditReportInWorker(data: AuditReportData): Promise<{ blob: Blob; filename: string }> {
   const worker = new Worker(new URL('./auditReportPdf.worker.ts', import.meta.url), { type: 'module' })
 
   try {
-    const result = await new Promise<{ blob: Blob; filename: string }>((resolve, reject) => {
+    return await new Promise<{ blob: Blob; filename: string }>((resolve, reject) => {
       worker.onmessage = (event: MessageEvent<AuditReportWorkerResponse>) => {
         if (event.data.ok) resolve({ blob: event.data.blob, filename: event.data.filename })
         else reject(new Error(event.data.error))
@@ -21,8 +27,6 @@ export async function runAuditReportPdfInWorker(data: AuditReportData): Promise<
       }
       worker.postMessage(data)
     })
-
-    triggerDownload(result.blob, result.filename)
   } finally {
     worker.terminate()
   }

@@ -1,4 +1,4 @@
-import { FOREST_700, ORANGE, RED, TEXT_500, TEXT_700, WHITE, type RGB } from './colors'
+import { FOREST_700, ORANGE, RED, TEXT_500, WHITE, type RGB } from './colors'
 import type { ClientReserve, DocContext } from './context'
 import { checkPage } from './page-chrome'
 import { drawSectionBanner, fillRect, setText, writeParagraphs, writeWrapped } from './primitives'
@@ -12,7 +12,7 @@ const LEVELS: Record<string, string> = CONFORMITY_LABELS
 export function drawSection08ClientReserves(ctx: DocContext): void {
   const reserves = ctx.data.clientReserves ?? []
   if (reserves.length === 0) return
-  drawSectionBanner(ctx, '08', 'Réserves exprimées par l’entité auditée', 'Désaccords maintenus lors de la validation des résultats')
+  drawSectionBanner(ctx, '08', 'Réserves exprimées par l’entité auditée', 'Désaccords exprimés sur les résultats transmis')
   writeParagraphs(ctx, [reservesIntro(reserves.length)], { gap: 4 })
   for (const r of reserves) drawReserve(ctx, r)
 }
@@ -38,15 +38,14 @@ function drawReserve(ctx: DocContext, r: ClientReserve): void {
   ctx.y += h + 6
 
   if (a.findings) drawField(ctx, 'Constat d’audit', a.findings, RED)
-  if (r.position) drawField(ctx, 'Position de l’entité auditée', r.position, TEXT_700)
+  drawField(ctx, 'Réserve de l’entité auditée', r.text, ORANGE)
   if (r.response) drawField(ctx, 'Réponse de l’équipe d’audit', r.response, FOREST_700)
-  drawField(ctx, 'Réserve maintenue', r.text, ORANGE)
-  writeWrapped(ctx, `Validé avec réserve${r.expressedBy ? ` par ${r.expressedBy}` : ''}, le ${formatDate(r.expressedAt)}`,
+  writeWrapped(ctx, `${r.decision === null ? 'Réserve non examinée avant la clôture, émise' : 'Réserve émise'}${r.expressedBy ? ` par ${r.expressedBy}` : ''}, le ${formatDate(r.expressedAt)}`,
     { size: 8, color: TEXT_500, indent: 6, bottomGap: 8 })
 }
 
 /** Texte découpé ligne à ligne : une position longue se poursuit sur la page suivante. */
-function drawField(ctx: DocContext, title: string, body: string, color: RGB): void {
+export function drawField(ctx: DocContext, title: string, body: string, color: RGB): void {
   checkPage(ctx, 14)
   writeWrapped(ctx, title.toUpperCase(), { size: 8, color, weight: 'bold', indent: 6 })
   writeWrapped(ctx, printable(body), { size: 9.5, lineHeight: 4.6, indent: 6, bottomGap: 3 })

@@ -16,6 +16,8 @@ export interface ClientMission extends MissionContact {
   kind: 'audit' | 'continuous_supervision' | null
   workflow_version: 'audit' | 'controle' | null
   workflow_disabled_steps: string[] | null
+  /** Fin du délai de réponse sur les résultats transmis. */
+  observations_due_date: string | null
 }
 
 interface UseClientMissionsReturn {
@@ -70,7 +72,7 @@ export function useClientMissions(cabinetFilter?: string): UseClientMissionsRetu
     const missionIds = accessList.map((a) => a.mission_id)
     const idsFilter = `in.(${missionIds.join(',')})`
     const missionsRes = await fetch(
-      `${baseUrl}/rest/v1/missions?id=${idsFilter}&select=id,name,status,start_date,end_date,cabinet_id,framework_id,client_id,kind,workflow_version,workflow_disabled_steps`,
+      `${baseUrl}/rest/v1/missions?id=${idsFilter}&select=id,name,status,start_date,end_date,cabinet_id,framework_id,client_id,kind,workflow_version,workflow_disabled_steps,observations_due_date`,
       { headers, signal }
     )
     if (signal?.aborted) return
@@ -114,6 +116,7 @@ export function useClientMissions(cabinetFilter?: string): UseClientMissionsRetu
         kind: (m.kind as ClientMission['kind']) ?? null,
         workflow_version: (m.workflow_version as ClientMission['workflow_version']) ?? null,
         workflow_disabled_steps: (m.workflow_disabled_steps as string[] | null) ?? null,
+        observations_due_date: (m.observations_due_date as string | null) ?? null,
       }
     })
 

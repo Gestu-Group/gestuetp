@@ -65,13 +65,6 @@ export async function readActions(missions: ClientMission[], signal: AbortSignal
   return new Map(ids.map((id) => [id, { actions: byMission(rows, id) }]))
 }
 
-export async function readPendingResults(missions: ClientMission[], signal: AbortSignal): Promise<FactsByMission> {
-  if (!missions.some((m) => m.status === 'client_review')) return new Map()
-  const { data, error } = await supabase.rpc('client_pending_results').abortSignal(signal)
-  if (error) throw new Error(`client_pending_results: ${error.message}`)
-  return new Map((data ?? []).map((r) => [r.mission_id, { pendingResults: r.pending }]))
-}
-
 export interface HomeInterview extends ClientInterview { mission: ClientMission }
 
 export async function readNextInterview(missions: ClientMission[], signal: AbortSignal): Promise<HomeInterview | null> {

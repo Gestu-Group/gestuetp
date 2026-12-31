@@ -67,9 +67,15 @@ Deno.serve(async (req) => {
           { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
       }
 
+      // L'associé relit et clôture : il se désigne par set_mission_associate, qui vérifie qui le choisit.
+      if (role !== 'auditor' && role !== 'lead_auditor') {
+        return new Response(JSON.stringify({ error: 'L\'associé se désigne depuis la carte « Équipe » de la mission.' }),
+          { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
+      }
+
       // Cloisonnement : l'utilisateur ajouté doit appartenir au cabinet de l'appelant
       const { data: targetUser } = await supabaseAdmin
-        .from('users').select('id').eq('id', user_id).eq('organization_id', callerProfile.organization_id).maybeSingle()
+        .from('users').select('id, is_active').eq('id', user_id).eq('organization_id', callerProfile.organization_id).neq('role', 'client').maybeSingle()
       if (!targetUser) {
         return new Response(JSON.stringify({ error: 'Cet utilisateur ne fait pas partie du cabinet' }),
           { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
@@ -107,6 +113,20 @@ Deno.serve(async (req) => {
       if (!member_id) {
         return new Response(JSON.stringify({ error: 'member_id requis' }),
           { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
+      }
+
+      // Le chef de mission ne retire ni l'associé, qui le contrôle, ni lui-même : il pourrait sinon prendre sa place.
+      const { data: member, error: memberError } = await supabaseAdmin
+        .from('mission_members').select('user_id').eq('id', member_id).eq('mission_id', mission_id).maybeSingle()
+      if (memberError || !member) {
+        if (memberError) console.error('manage-team membre:', memberError.message)
+        return new Response(JSON.stringify({ error: memberError ? 'Retrait du membre impossible' : 'Membre introuvable' }),
+          { status: memberError ? 500 : 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
+      }
+      if (callerProfile.id === mission.lead_auditor_id && callerProfile.id !== mission.associate_id
+          && (member.user_id === mission.associate_id || member.user_id === mission.lead_auditor_id)) {
+        return new Response(JSON.stringify({ error: 'Le chef de mission ne peut retirer ni l\'associé ni lui-même.' }),
+          { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
       }
 
       // Scopé à la mission validée : empêche de supprimer un membre d'une autre mission

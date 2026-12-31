@@ -1,9 +1,10 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { corsHeaders } from '../_shared/cors.ts'
-import { CHANGED_MEANWHILE, MISSION_CLOSED, refuse, WITH_CLIENT } from '../_shared/mission-steps.ts'
+import { CHANGED_MEANWHILE, MISSION_CLOSED, refuse } from '../_shared/mission-steps.ts'
 import { mfaRefusal } from '../_shared/mfa.ts'
 import { logActivity } from '../_shared/audit-log.ts'
-import { findClientApprovers, informClientApprovers } from '../_shared/client-approvers.ts'
+import { ALL_ROLES, informContacts } from '../_shared/client-approvers.ts'
+import { decideObservation } from './observation.ts'
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
@@ -38,11 +39,11 @@ Deno.serve(async (req) => {
 
     const { data: callerProfile } = await supabaseAdmin
       .from('users')
-      .select('id, is_active, organization_id')
+      .select('id, is_active, organization_id, role')
       .eq('auth_id', caller.id)
       .single()
 
-    if (!callerProfile || !callerProfile.is_active) {
+    if (!callerProfile || !callerProfile.is_active || callerProfile.role === 'client') {
       return new Response(
         JSON.stringify({ error: 'Profil introuvable' }),
         { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
@@ -50,7 +51,9 @@ Deno.serve(async (req) => {
     }
 
     // 2. Parser le payload
-    const { assessment_id, decision, comment } = await req.json() as {
+    const payload = await req.json() as Record<string, unknown>
+    if (payload.observation_id !== undefined) return await decideObservation(supabaseAdmin, callerProfile.id, payload)
+    const { assessment_id, decision, comment } = payload as {
       assessment_id: string
       decision: 'approved' | 'rejected'
       comment: string | null
@@ -73,7 +76,7 @@ Deno.serve(async (req) => {
     // 3. Charger l'assessment et la mission
     const { data: assessment, error: aErr } = await supabaseAdmin
       .from('control_assessments')
-      .select('id, mission_id, status, auditor_id')
+      .select('id, mission_id, status, auditor_id, control:controls(code)')
       .eq('id', assessment_id)
       .single()
 
@@ -118,9 +121,6 @@ Deno.serve(async (req) => {
 
     // 5. Verifier l'étape de la mission et la coherence du statut
     if (mission.status === 'closure') return refuse(MISSION_CLOSED, 409)
-    // Pendant la validation client, « in_review » veut dire « attend le client ».
-    const withClient = mission.status === 'client_review'
-    if (withClient && assessment.status === 'in_review') return refuse(WITH_CLIENT, 409)
     let stage: 'lead_review' | 'associate_review'
     let newStatus: string
 
@@ -128,7 +128,7 @@ Deno.serve(async (req) => {
       // Lead reviews auditor's work (not his own — checked above)
       stage = 'lead_review'
       if (decision === 'approved') {
-        newStatus = mission.associate_id || withClient ? 'in_review' : 'approved'
+        newStatus = mission.associate_id ? 'in_review' : 'approved'
       } else {
         newStatus = 'rejected'
       }
@@ -140,10 +140,6 @@ Deno.serve(async (req) => {
       // Edge case: associate is also lead (should be avoided but handle gracefully)
       stage = 'associate_review'
       newStatus = decision === 'approved' ? 'approved' : 'rejected'
-    } else if (withClient && isAssociate && assessment.status === 'submitted' && assessment.auditor_id === mission.lead_auditor_id) {
-      // Contrôle rejeté par le client et corrigé par le chef de mission : l'associé le relit avant son renvoi.
-      stage = 'associate_review'
-      newStatus = decision === 'approved' ? 'in_review' : 'rejected'
     } else {
       return new Response(
         JSON.stringify({ error: 'Ce contr\u00f4le n\'est pas en attente de votre validation' }),
@@ -227,13 +223,11 @@ Deno.serve(async (req) => {
       summary: decision === 'approved' ? 'Évaluation approuvée' : 'Évaluation rejetée',
     })
 
-    // Résultat contesté puis corrigé : il attend de nouveau le client.
-    if (withClient && newStatus === 'in_review') {
-      try {
-        await informClientApprovers(supabaseAdmin, mission, await findClientApprovers(supabaseAdmin, mission), { kind: 'returned', assessmentId: assessment_id })
-      } catch (err) {
-        console.error('review-assessment approvers:', err instanceof Error ? err.message : err)
-      }
+    // Contrôle rouvert après une observation : le client lit la nouvelle version.
+    if (mission.status === 'client_review' && newStatus === 'approved') {
+      // Relation imbriquée non typée : forme fixée par le select ci-dessus.
+      const code = (assessment.control as unknown as { code?: string } | null)?.code ?? ''
+      await informContacts(supabaseAdmin, mission, ALL_ROLES, { kind: 'updated', assessmentId: assessment_id, code })
     }
 
     return new Response(

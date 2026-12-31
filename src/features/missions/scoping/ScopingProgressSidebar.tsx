@@ -1,4 +1,4 @@
-import { Check, FileText, TriangleAlert, Users } from 'lucide-react'
+import { Check, FileText, Mail, TriangleAlert, Users } from 'lucide-react'
 import { Badge } from '../../../components/ui/Badge'
 import type { CabinetClient } from '../../../types/database.types'
 import type { ScopingTab } from '../missionTab'
@@ -10,6 +10,7 @@ export interface ScopingNotice { ok: boolean; text: string }
 interface ScopingProgressSidebarProps {
   client: CabinetClient | null
   items: ScopingItem[]
+  onRemindClient: () => void
   onGenerateNote: () => void
   onValidateScoping: () => void
   /** Chef de mission, associé ou permission d'affecter l'équipe. */
@@ -23,7 +24,7 @@ interface ScopingProgressSidebarProps {
 const TITLE = 'mb-3 text-[13px] font-semibold text-gray-900'
 const IMPACT = { fort: ['Fort', 'red'], moyen: ['Moyen', 'gold'], faible: ['Faible', 'gray'] } as const
 
-export function ScopingProgressSidebar({ client, items, onGenerateNote, onValidateScoping, canValidateScoping, onInvitePortal, onNavigate, actionLoading, notice }: ScopingProgressSidebarProps): JSX.Element {
+export function ScopingProgressSidebar({ client, items, onRemindClient, onGenerateNote, onValidateScoping, canValidateScoping, onInvitePortal, onNavigate, actionLoading, notice }: ScopingProgressSidebarProps): JSX.Element {
   const wide = `${SECONDARY_BUTTON} w-full gap-2`
   return (
     <div className="divide-y divide-gray-200 bg-[#FAFAF8]">
@@ -67,6 +68,7 @@ export function ScopingProgressSidebar({ client, items, onGenerateNote, onValida
           </p>
         )}
         <button type="button" onClick={onInvitePortal} disabled={actionLoading} className={wide}><Users size={16} aria-hidden="true" /> Inviter au portail</button>
+        <button type="button" onClick={onRemindClient} disabled={actionLoading} className={wide}><Mail size={16} aria-hidden="true" /> Relancer le client</button>
         <button type="button" onClick={onGenerateNote} disabled={actionLoading} className={wide}><FileText size={16} aria-hidden="true" /> Générer la note de cadrage</button>
         <button type="button" onClick={onValidateScoping} disabled={actionLoading || !canValidateScoping} className={`${PRIMARY_BUTTON} w-full gap-2`}><Check size={16} aria-hidden="true" /> Valider le cadrage</button>
         {!canValidateScoping && <p className="text-xs text-gray-600">Réservé au chef de mission, à l&rsquo;associé et aux personnes qui affectent l&rsquo;équipe.</p>}

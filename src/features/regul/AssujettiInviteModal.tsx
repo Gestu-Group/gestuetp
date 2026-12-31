@@ -9,7 +9,7 @@ interface EntityContact { id: string; contact_name: string; email: string; job_t
 interface MissionOption {
   id: string
   name: string
-  /** Mission avec une étape de validation client : le rôle « Approbateur » y est proposé. */
+  /** Mission dont les résultats sont transmis au client : le rôle « Approbateur » y est proposé. */
   hasClientReview?: boolean
 }
 interface Props {

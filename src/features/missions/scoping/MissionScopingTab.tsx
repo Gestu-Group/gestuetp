@@ -21,6 +21,8 @@ import { scopeDomains } from '../frame/missionCounts'
 import { PortalInviteModal } from './PortalInviteModal'
 import { AssujettiInviteModal } from '../../regul/AssujettiInviteModal'
 import { useEdition } from '../../edition/EditionContext'
+import { invokeEdgeFunction } from '../../../lib/invokeEdgeFunction'
+import { isAwaited } from '../evidenceStatus'
 import { LoadingSpinner } from '../../../components/ui/LoadingSpinner'
 import { ErrorAlert } from '../../../components/ui/ErrorAlert'
 import type { MissionDetail, MissionMemberRow } from '../useMissionDetail'
@@ -96,6 +98,20 @@ export function MissionScopingTab({ mission, members, domains, client, onRefetch
     return addRisk(data)
   }, [addRisk])
 
+  // === ACTION 1: Relancer le client ===
+  const handleRemindClient = useCallback(async () => {
+    setActionLoading(true)
+    setNotice(null)
+    const res = await invokeEdgeFunction<{ count: number }>('remind-client', {
+      mission_id: mission.id, questPending: totalCount - answeredCount, pendingDocs: requests.filter((r) => isAwaited(r.status)).length,
+    })
+    const count = res.data?.count ?? 0
+    if (!res.ok) setNotice({ ok: false, text: res.error ?? 'La relance n’est pas partie. Réessayez dans un instant.' })
+    else if (count === 0) setNotice({ ok: false, text: 'Personne à relancer : aucun accès actif du côté de l’organisation auditée.' })
+    else setNotice({ ok: true, text: `Relance envoyée à ${count} personne${count > 1 ? 's' : ''}.` })
+    setActionLoading(false)
+  }, [mission.id, requests, totalCount, answeredCount])
+
   // === ACTION 2: Generer la note de cadrage (PDF) ===
   const handleGenerateNote = useCallback(async () => {
     setNotice(null)
@@ -170,6 +186,7 @@ export function MissionScopingTab({ mission, members, domains, client, onRefetch
         <ScopingProgressSidebar
           client={client}
           items={checklist}
+          onRemindClient={() => void handleRemindClient()}
           onGenerateNote={handleGenerateNote}
           onValidateScoping={handleValidateScoping}
           canValidateScoping={canValidateScoping}

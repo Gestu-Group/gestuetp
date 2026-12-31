@@ -578,3 +578,10 @@ export const DOCUMENT_RESPONSE_DAYS_DEFAULT = 15
 /** Durées proposées pour un entretien, en minutes. */
 export const INTERVIEW_DURATIONS = [30, 45, 60, 90, 120, 180, 240] as const
 export const INTERVIEW_DURATION_DEFAULT = 60
+
+/** Délai laissé au client pour envoyer ses observations sur les résultats. */
+export const OBSERVATION_DAYS_OPTIONS = [
+  { value: 10, label: '10 jours' },
+  { value: 15, label: '15 jours' },
+  { value: 30, label: '30 jours' },
+] as const

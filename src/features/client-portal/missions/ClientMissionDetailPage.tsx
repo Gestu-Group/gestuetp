@@ -40,11 +40,9 @@ function MissionDetail({ id }: { id: string | undefined }): JSX.Element {
   // approver hérite de tous les droits contributor → canContribute capture les deux
   const canContribute = permission === 'contributor' || permission === 'approver'
   const canApprove = permission === 'approver'
-  // Un compteur annonce ce que la personne peut faire, comme la liste « À faire ».
-  const toValidate = mission.asks_decision && canApprove ? results.results.filter((r) => r.state === 'to_validate').length : 0
-
+  // Un compteur annonce ce qui est attendu de la personne : lire les résultats reste facultatif.
   const waiting: Partial<Record<ClientTabKey, number>> = {
-    exchanges: canContribute ? exchanges.toDo : 0, results: toValidate, action_plan: canContribute ? plan.cars.filter(needsClient).length : 0,
+    exchanges: canContribute ? exchanges.toDo : 0, action_plan: canContribute ? plan.cars.filter(needsClient).length : 0,
   }
 
   return (
@@ -88,7 +86,7 @@ function MissionDetail({ id }: { id: string | undefined }): JSX.Element {
 
       {/* Tab content */}
       {activeTab === 'dashboard' && (
-        <ClientMissionDashboardTab mission={mission} permission={permission} exchanges={exchanges} plan={plan} results={results} />
+        <ClientMissionDashboardTab mission={mission} permission={permission} exchanges={exchanges} plan={plan} />
       )}
       <ClientExchangesTab active={activeTab === 'exchanges'} mission={mission} data={exchanges} canContribute={canContribute} />
       {activeTab === 'results' && (
@@ -98,7 +96,7 @@ function MissionDetail({ id }: { id: string | undefined }): JSX.Element {
         <ClientActionPlanTab mission={mission} data={plan} canContribute={canContribute} />
       )}
       {activeTab === 'reports' && (
-        <ClientReportsTab mission={mission} />
+        <ClientReportsTab mission={mission} results={results} />
       )}
     </div>
   )

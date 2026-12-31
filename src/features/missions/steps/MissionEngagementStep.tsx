@@ -28,9 +28,9 @@ export function MissionEngagementStep({ kind, onChange, groupAvailable }: Missio
           subtitle="Cabinet → Client externe"
           description="Cycle classique d'audit avec rapport signé et clôture. Pour une prestation contractuelle facturée à un client tiers."
           features={[
-            "Cycle 6 phases : Cadrage → Travaux → Validation client → Clôture",
+            "Cycle 6 phases : Cadrage → Travaux → Observations client → Clôture",
             'Livrable : rapport PDF signé',
-            'Validation client requise',
+            'Résultats transmis au client pour observations',
             'Mission archivée à la clôture',
           ]}
           example="Audit ISO 27001 annuel, audit blanc, mission de conseil ponctuelle."
@@ -48,7 +48,7 @@ export function MissionEngagementStep({ kind, onChange, groupAvailable }: Missio
           description="Suivi continu de conformité d'une filiale, organisé en cycles trimestriels. Pas de clôture définitive — la supervision se prolonge année après année."
           features={[
             'Cycles trimestriels (Q1, Q2, Q3, Q4) renouvelés en continu',
-            'Pas de validation client (supervision interne)',
+            'Pas d’envoi au client (supervision interne)',
             "Plans d'action transverses persistants",
             'Dashboard temps réel avec KPI consolidés',
           ]}

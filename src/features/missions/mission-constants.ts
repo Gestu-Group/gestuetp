@@ -29,14 +29,14 @@ export const MISSION_PHASES: MissionPhase[] = [
   { key: 'planning', label: 'Planification', index: 1 },
   { key: 'fieldwork', label: 'Travaux', index: 2 },
   { key: 'internal_review', label: 'Revue interne', index: 3 },
-  { key: 'client_review', label: 'Validation client', index: 4 },
+  { key: 'client_review', label: 'Observations client', index: 4 },
   { key: 'closure', label: 'Cl\u00f4ture', index: 5 },
   { key: 'action_plan', label: "Plan d'action", index: 6 },
 ]
 
 /**
- * En mode supervision continue, la phase "Validation client" est retir\u00e9e
- * (supervision interne) et "Cl\u00f4ture" devient "Cl\u00f4ture revue" \u2014 elle ne
+ * En mode supervision continue, la phase "Observations client" est retir\u00e9e
+ * (supervision interne) et "Cl\u00f4ture" devient "Cl\u00f4ture revue" - elle ne
  * termine pas la mission mais le cycle trimestriel courant.
  */
 export const CONTINUOUS_SUPERVISION_PHASES: MissionPhase[] = [
@@ -49,8 +49,8 @@ export const CONTINUOUS_SUPERVISION_PHASES: MissionPhase[] = [
 ]
 
 /**
- * Moteur « Contrôle » (RFC 0003) : 5 étapes, PAS de « Validation client »
- * (l'assujetti ne valide pas mais peut laisser des remarques non bloquantes).
+ * Moteur « Contrôle » (RFC 0003) : 5 étapes, PAS de « Observations client »
+ * (l'assujetti peut laisser des remarques non bloquantes).
  * « Revue interne » devient « Revue ».
  */
 export const CONTROLE_PHASES: MissionPhase[] = [
@@ -118,7 +118,7 @@ export const MISSION_STATUS_LABELS: Record<MissionStatus, string> = {
   planning: 'Planification',
   fieldwork: 'Travaux',
   internal_review: 'Revue interne',
-  client_review: 'Validation client',
+  client_review: 'Observations client',
   closure: 'Clôture',
 }
 
@@ -151,9 +151,9 @@ export type GuidedStepKey = typeof GUIDED_STEPS[number]['key']
 
 export const KANBAN_COLUMNS = [
   { key: 'submitted', label: 'Soumis', color: '#3B82F6' },
-  { key: 'lead_review', label: 'Revue Lead', color: '#D4A843' },
-  { key: 'associate_review', label: 'Revue Associ\u00e9', color: '#40916C' },
-  { key: 'client_review', label: 'Revue Client', color: '#7B68EE' },
+  { key: 'lead_review', label: 'Revue chef de mission', color: '#D4A843' },
+  { key: 'associate_review', label: 'Revue associé', color: '#40916C' },
+  { key: 'client_review', label: 'Observations client', color: '#7B68EE' },
   { key: 'validated', label: 'Valid\u00e9', color: '#27AE60' },
 ] as const
 

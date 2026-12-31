@@ -1,267 +1,94 @@
-import { useState, useCallback, useEffect } from 'react'
-import { supabase } from '../../../lib/supabase'
-import { readInvokeError } from '../../../lib/edgeError'
-import { ErrorAlert } from '../../../components/ui/ErrorAlert'
+import { useMemo, useState } from 'react'
 import { EmptyState } from '../../../components/ui/EmptyState'
-import { ConfirmDialog } from '../../../components/ui/ConfirmDialog'
+import { ErrorAlert } from '../../../components/ui/ErrorAlert'
+import { LoadingSpinner } from '../../../components/ui/LoadingSpinner'
+import { SECONDARY_BUTTON } from '../../../components/ui/buttonStyles'
 import { useToast } from '../../../hooks/useToast'
-import { useMissionUserRole } from '../useMissionUserRole'
-import { HeroScoreCard } from './HeroScoreCard'
-import { DomainBreakdownList } from './DomainBreakdownList'
-import { ClosureActionCards } from './ClosureActionCards'
-import { FindingSynthesis } from './FindingSynthesis'
-import { AuditConclusion } from './AuditConclusion'
-import { loadAuditReportData } from '../../reports/loadAuditReportData'
+import type { DomainWithControls } from '../../frameworks/useFrameworkDetail'
+import type { MissionFollowUpApi } from '../client-review/useMissionFollowUp'
+import { countObservations } from '../client-review/observationState'
+import { ChecklistCard } from '../overview/ChecklistCard'
+import type { MissionTab } from '../missionTab'
+import type { AssessmentWithControl } from '../useAuditorAssessments'
 import type { MissionDetail } from '../useMissionDetail'
-import type { ControlAssessment } from '../../../types/database.types'
-
-interface DomainScore {
-  domain_code: string
-  domain_name: string
-  total: number
-  approved: number
-  score: number
-}
-
-interface ScoringData {
-  conformity_score: number
-  total_controls: number
-  approved_controls: number
-  rejected_controls: number
-  pending_controls: number
-  /** Compteurs de conformité (basés sur conformity_level), affichés dans les StatCards. */
-  conformes: number
-  partiels: number
-  non_conformes: number
-  non_applicables: number
-  domain_scores: DomainScore[]
-}
+import type { MissionProgress } from '../useMissionProgress'
+import type { MissionUserRole } from '../useMissionUserRole'
+import { closureRows } from './closureRows'
+import { ClosureActionsCard } from './ClosureActionsCard'
+import { ConclusionCard } from './ConclusionCard'
+import { FinalReportCard } from './FinalReportCard'
+import { ResultsCard } from './ResultsCard'
+import { suggestConclusion } from './auditConclusion'
+import { closureResults } from './closureResults'
+import { useClosureActions } from './useClosureActions'
+import { useConclusion } from './useConclusion'
 
 interface MissionClosureTabProps {
   mission: MissionDetail
+  domains: DomainWithControls[]
+  assessments: AssessmentWithControl[]
+  excluded: Set<string>
+  progress: MissionProgress
+  role: MissionUserRole
+  followUp: MissionFollowUpApi
   onRefetch: () => void
+  onGo: (tab: MissionTab) => void
 }
 
-export function MissionClosureTab({ mission, onRefetch }: MissionClosureTabProps){
+/** Fin de mission : le chef prépare la conclusion, l'associé clôture, puis le rapport est conservé et remis. */
+export function MissionClosureTab({ mission, domains, assessments, excluded, progress, role, followUp, onRefetch, onGo }: MissionClosureTabProps): JSX.Element {
   const toast = useToast()
-  const [closing, setClosing] = useState(false)
-  const [closeError, setCloseError] = useState<string | null>(null)
-  const [scoring, setScoring] = useState<ScoringData | null>(null)
-  const [findingClassifications, setFindingClassifications] = useState<string[]>([])
-  const [generatingPdf, setGeneratingPdf] = useState(false)
-  const [confirmClose, setConfirmClose] = useState(false)
-  const isClosed = mission.status === 'closure'
-  const userRole = useMissionUserRole(mission)
+  const conclusion = useConclusion(mission, followUp.data?.request ?? null)
+  const actions = useClosureActions(mission.id)
+  const [previewing, setPreviewing] = useState(false)
+  const results = useMemo(() => closureResults(domains, assessments, excluded, role.isPrivileged ? undefined : role.assignedControlIds), [domains, assessments, excluded, role])
+  const closed = mission.status === 'closure'
 
-  useEffect(() => {
-    const controller = new AbortController()
-    const load = async (): Promise<void> => {
-      const session = await supabase.auth.getSession()
-      const token = session.data.session?.access_token
-      if (!token) return
-      const baseUrl = import.meta.env.VITE_SUPABASE_URL
-      const apikey = import.meta.env.VITE_SUPABASE_ANON_KEY
-      const res = await fetch(
-        `${baseUrl}/rest/v1/control_assessments?mission_id=eq.${mission.id}&select=id,mission_id,control_id,auditor_id,status,evidence_notes,observations,conformity_level,created_at,updated_at`,
-        { headers: { 'apikey': apikey, 'Authorization': `Bearer ${token}` }, signal: controller.signal }
-      )
-      if (controller.signal.aborted) return
-      if (!res.ok) return
-      const assess = (await res.json()) as ControlAssessment[]
-
-      // Fetch findings classifications for the synthesis card
-      const ids = assess.map((a) => a.id)
-      if (ids.length === 0) {
-        setFindingClassifications([])
-        return
-      }
-      const { data: findingsRows } = await supabase
-        .from('assessment_findings')
-        .select('classification')
-        .in('assessment_id', ids)
-      if (controller.signal.aborted) return
-      setFindingClassifications((findingsRows ?? []).map((f: { classification: string }) => f.classification))
-    }
-    load().catch(() => { /* abort au démontage : ignoré */ })
-    return () => controller.abort()
-  }, [mission.id])
-
-  const handleGenerateAuditReport = useCallback(async () => {
-    setGeneratingPdf(true)
-    try {
-      const [data, { runAuditReportPdfInWorker }] = await Promise.all([
-        loadAuditReportData(mission),
-        import('../../reports/runAuditReportPdfInWorker'),
-      ])
-      await runAuditReportPdfInWorker(data)
-      toast.success('Rapport PDF généré', { description: mission.name })
-    } catch (err) {
-      toast.error('Génération du rapport impossible', err)
-    } finally {
-      setGeneratingPdf(false)
-    }
-  }, [mission, toast])
-
-  const handleClose = useCallback(async () => {
-    setClosing(true)
-    setCloseError(null)
-    const { data, error: fnError } = await supabase.functions.invoke('close-mission', {
-      body: { mission_id: mission.id },
-    })
-    if (fnError || data?.error) {
-      const msg = await readInvokeError(fnError, data, 'Erreur.')
-      setCloseError(msg)
-      setClosing(false)
-      setConfirmClose(false)
-      return
-    }
-    if (data?.scoring) setScoring(data.scoring as ScoringData)
-    setClosing(false)
-    setConfirmClose(false)
-    toast.success('Mission clôturée', { description: mission.name })
-    onRefetch()
-  }, [mission.id, mission.name, onRefetch, toast])
-
-  // Auditeur sans contrôle affecté → rien à afficher.
-  if (userRole.isAuditor && !userRole.loading && userRole.assignedControlIds.size === 0) {
-    return (
-      <EmptyState
-        title="Aucun contrôle affecté"
-        description="Vous n'avez pas de contrôle dans cette mission, donc aucun résultat à consulter ici."
-      />
-    )
+  if (role.loading) return <LoadingSpinner />
+  if (role.isAuditor && role.assignedControlIds.size === 0) {
+    return <EmptyState title="Aucun contrôle affecté" description="Vous n'avez pas de contrôle dans cette mission, donc aucun résultat à consulter ici." />
   }
+  if (role.isPrivileged && followUp.failed) return <div className="space-y-3"><ErrorAlert message="L’état de la clôture n’a pas pu être chargé." /><button type="button" className={SECONDARY_BUTTON} onClick={followUp.refetch}>Réessayer</button></div>
+
+  const observations = countObservations(followUp.data?.observations ?? [])
+  const preview = async (): Promise<void> => {
+    setPreviewing(true)
+    try {
+      // Le moteur PDF ne se charge qu'ici.
+      const [{ loadAuditReportData }, { runAuditReportPdfInWorker }] = await Promise.all([
+        import('../../reports/loadAuditReportData'), import('../../reports/runAuditReportPdfInWorker'),
+      ])
+      await runAuditReportPdfInWorker(await loadAuditReportData({ ...mission, audit_conclusion: conclusion.conclusion, audit_conclusion_comment: conclusion.comment }))
+    } catch (err) {
+      toast.error('Le rapport n’a pas pu être préparé. Réessayez dans un instant.', err)
+    } finally {
+      setPreviewing(false)
+    }
+  }
+  const canWrite = role.isPrivileged && !(closed && mission.audit_conclusion)
+  const suggestion = suggestConclusion(results.score, results.levels)
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h3 className="text-base font-bold text-gray-900">Cl&ocirc;ture &amp; livraison</h3>
-        <p className="text-[13px] text-gray-500 mt-0.5">
-          {isClosed ? 'Cette mission est clôturée.' : 'Clôturez la mission pour générer le scoring.'}
-        </p>
+    <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_360px]">
+      <div className="space-y-5">
+        {!role.isPrivileged && !closed && <p className="rounded-xl border border-gray-200 bg-white p-5 text-sm text-gray-800">Le chef de mission et l’associé préparent la clôture. Vous n’avez rien à faire.</p>}
+        {(closed || (role.isPrivileged && followUp.data)) && <ConclusionCard api={conclusion} suggestion={suggestion} closed={closed} readOnly={!canWrite} disabled={conclusion.saving || actions.busy !== null} />}
+        {role.isPrivileged && !followUp.data && <LoadingSpinner />}
+        {role.isPrivileged && followUp.data && (!closed || !mission.audit_conclusion) && (
+          <ClosureActionsCard mission={mission} role={role} conclusion={conclusion} actions={actions} request={followUp.data.request}
+            ready={progress.counts.total > 0 && progress.counts.approved === progress.counts.total} sent={mission.status === 'client_review' || !closureRows.needsSending(mission)}
+            unexamined={(followUp.data.observations).filter((o) => o.decision === null).map((o) => o.id)} previewing={previewing} onPreview={() => void preview()} onRefetch={onRefetch} />
+        )}
+        {role.isPrivileged && followUp.data && closed && mission.audit_conclusion && (
+          <FinalReportCard mission={mission} report={followUp.data.report} isAssociate={role.isAssociate} actions={actions} previewing={previewing} onPreview={() => void preview()} onRefetch={onRefetch} />
+        )}
       </div>
-
-      {closeError && <ErrorAlert message={closeError} />}
-
-      {!isClosed && !scoring && userRole.isPrivileged && (
-        <div className="flex items-center justify-between p-4 bg-amber-50 border border-amber-200 rounded-xl">
-          <div>
-            <p className="text-sm font-medium text-amber-800">Pr&ecirc;t &agrave; cl&ocirc;turer la mission ?</p>
-            <p className="text-xs text-amber-600 mt-0.5">Le scoring sera calcul&eacute; et la mission passera en statut cl&ocirc;tur&eacute;.</p>
-          </div>
-          <button onClick={() => setConfirmClose(true)} disabled={closing}
-            className="bg-amber-600 text-white px-5 py-2.5 rounded-lg text-[13px] font-semibold hover:bg-amber-700 disabled:opacity-50 transition-colors">
-            {closing ? 'Clôture...' : 'Clôturer la mission'}
-          </button>
-        </div>
-      )}
-
-      {scoring && (
-        <>
-          <HeroScoreCard score={scoring.conformity_score} conformes={scoring.conformes} totalControls={scoring.total_controls} />
-          <div className="grid grid-cols-2 gap-4 mb-6 md:grid-cols-4">
-            <StatCard label="Conformes" value={scoring.conformes} color="text-green-600" bg="bg-green-50 border-green-200" />
-            <StatCard label="Partiels" value={scoring.partiels} color="text-amber-600" bg="bg-amber-50 border-amber-200" />
-            <StatCard label="Non conformes" value={scoring.non_conformes} color="text-red-600" bg="bg-red-50 border-red-200" />
-            <StatCard label="Non applicables" value={scoring.non_applicables} color="text-gray-500" bg="bg-gray-50 border-gray-200" />
-          </div>
-          <DomainBreakdownList domainScores={scoring.domain_scores} />
-          <ClosureActionCards
-            busy={{ pdf: generatingPdf }}
-            onGenerateAuditReport={userRole.isPrivileged ? handleGenerateAuditReport : undefined}
-          />
-        </>
-      )}
-
-      {isClosed && !scoring && (
-        <ScoringLoader
-          missionId={mission.id}
-          actionsBusy={{ pdf: generatingPdf }}
-          onGenerateAuditReport={userRole.isPrivileged ? handleGenerateAuditReport : undefined}
-        />
-      )}
-
-      {/* ISO 27001 closure enrichments */}
-      {(isClosed || scoring) && (
-        <>
-          <FindingSynthesis classifications={findingClassifications} />
-        </>
-      )}
-
-      {/* Conclusion : à saisir avant la clôture, qui la fige (migration 00380). */}
-      {(isClosed || scoring || userRole.isPrivileged) && (
-        <AuditConclusion
-          missionId={mission.id}
-          initialConclusion={mission.audit_conclusion ?? null}
-          initialComment={mission.audit_conclusion_comment ?? null}
-          isClosed={isClosed || scoring !== null}
-          canEdit={userRole.isPrivileged}
-          onSaved={onRefetch}
-        />
-      )}
-
-      <ConfirmDialog
-        open={confirmClose}
-        title="Clôturer la mission"
-        variant="danger"
-        confirmWord="CLÔTURER"
-        confirmLabel="Clôturer la mission"
-        busy={closing}
-        onConfirm={handleClose}
-        onClose={() => setConfirmClose(false)}
-        message={
-          <>
-            Action <strong>irréversible</strong>. Le scoring de conformité sera calculé et figé, et la
-            mission passera en statut «&nbsp;Clôturé&nbsp;». Aucune modification ne sera ensuite possible.
-          </>
-        }
-      />
-    </div>
-  )
-}
-
-function StatCard({ label, value, color, bg }: { label: string; value: number; color: string; bg: string }){
-  return (
-    <div className={`rounded-xl border p-5 text-center ${bg}`}>
-      <p className={`text-3xl font-bold ${color}`}>{value}</p>
-      <p className="text-xs font-medium text-gray-500 mt-1">{label}</p>
-    </div>
-  )
-}
-
-interface ScoringLoaderProps {
-  missionId: string
-  actionsBusy?: { pdf?: boolean }
-  onGenerateAuditReport?: () => void | Promise<void>
-}
-
-function ScoringLoader({ missionId, actionsBusy, onGenerateAuditReport }: ScoringLoaderProps){
-  const [scoring, setScoring] = useState<ScoringData | null>(null)
-
-  useEffect(() => {
-    supabase.functions.invoke('close-mission', { body: { mission_id: missionId } })
-      .then(async ({ data, error }) => {
-        if (error || data?.error) {
-          console.error('close-mission (scoring):', await readInvokeError(error, data, 'Chargement du scoring impossible'))
-          return
-        }
-        if (data?.scoring) setScoring(data.scoring as ScoringData)
-      })
-  }, [missionId])
-
-  if (!scoring) return <p className="text-sm text-gray-400 text-center py-8">Chargement du scoring...</p>
-
-  return (
-    <>
-      <HeroScoreCard score={scoring.conformity_score} conformes={scoring.conformes} totalControls={scoring.total_controls} />
-      <div className="grid grid-cols-2 gap-4 mb-6 md:grid-cols-4">
-        <StatCard label="Conformes" value={scoring.conformes} color="text-green-600" bg="bg-green-50 border-green-200" />
-        <StatCard label="Partiels" value={scoring.partiels} color="text-amber-600" bg="bg-amber-50 border-amber-200" />
-        <StatCard label="Non conformes" value={scoring.non_conformes} color="text-red-600" bg="bg-red-50 border-red-200" />
-        <StatCard label="Non applicables" value={scoring.non_applicables} color="text-gray-500" bg="bg-gray-50 border-gray-200" />
+      <div className="space-y-5">
+        {role.isPrivileged && !closed && (
+          <ChecklistCard title="Avant de clôturer" rows={closureRows.build({ mission, counts: progress.counts, observations, hasConclusion: Boolean(conclusion.conclusion) && !conclusion.dirty, onGo })} />
+        )}
+        <ResultsCard title={!role.isPrivileged ? 'Vos contrôles' : closed ? 'Résultats figés' : 'Ce qui sera figé'} {...results} />
       </div>
-      <DomainBreakdownList domainScores={scoring.domain_scores} />
-      <ClosureActionCards busy={actionsBusy} onGenerateAuditReport={onGenerateAuditReport} />
-    </>
+    </div>
   )
 }

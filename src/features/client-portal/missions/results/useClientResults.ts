@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '../../../../lib/supabase'
-import type { ClientResult, ClientResultRow } from './clientResults'
+import type { Database } from '../../../../types/database.types'
+import type { ClientResult } from './clientResults'
+
+/** Ligne de la fonction client_mission_results. */
+type ClientResultRow = Database['public']['Functions']['client_mission_results']['Returns'][number]
 
 interface DomainRow {
   id: string
@@ -43,13 +47,13 @@ async function loadResults(missionId: string, frameworkId: string, signal: Abort
       const row = byControl.get(control.id)
       return row ? [{
         id: row.assessment_id, controlId: control.id, code: control.code, name: control.name, requirement: control.description,
-        domainId: domain.id, domainName: domain.name, state: row.state, level: row.conformity_level,
-        findings: row.findings, contests: row.contests, reserve: row.reserve,
+        domainId: domain.id, domainName: domain.name, correcting: row.correcting, level: row.conformity_level,
+        findings: row.findings, observations: row.observations,
       }] : []
     }))
 }
 
-/** `enabled` : les résultats ne sont transmis qu'à partir de la validation client. */
+/** `enabled` : les résultats ne sont transmis qu'à la transmission. */
 export function useClientResults(missionId: string | undefined, frameworkId: string | null | undefined, enabled: boolean): ClientResultsApi {
   const [results, setResults] = useState<ClientResult[]>([])
   const [loading, setLoading] = useState(true)

@@ -1,7 +1,9 @@
+import { plural } from '../../../lib/plural'
 import { getMissionPhases, STATUS_TO_PHASE_INDEX } from '../mission-constants'
 import { AUDITOR_FORBIDDEN_TABS, type MissionTab } from '../missionTab'
 import type { MissionDetail } from '../useMissionDetail'
 import type { ControlCounts } from './missionCounts'
+import type { ObservationCounts } from '../client-review/observationState'
 
 /** `open` : étape possible dès maintenant, sans être l'étape en cours. */
 export type StepState = 'done' | 'current' | 'open' | 'upcoming'
@@ -24,19 +26,28 @@ export interface StepInput {
   /** Toutes les évaluations de la mission sont validées. */
   allApproved: boolean
   isPrivileged: boolean
+  /** Observations du client ; null si elles ne sont pas chargées. */
+  observations?: ObservationCounts | null
 }
 
 /** La clôture se prépare quand tout est validé, à la dernière étape avant elle. */
-export function canPrepareClosure({ mission, allApproved, isPrivileged }: Omit<StepInput, 'counts' | 'known'>): boolean {
+export function canPrepareClosure({ mission, allApproved, isPrivileged }: Omit<StepInput, 'counts' | 'known' | 'observations'>): boolean {
   const withClient = getMissionPhases(mission).some((p) => p.key === 'client_review')
   return isPrivileged && allApproved && mission.status === (withClient ? 'client_review' : 'internal_review')
 }
 
-function currentDetail(key: string, { counts, known, allApproved }: StepInput): string {
+function observationsDetail(o: ObservationCounts | null | undefined): string {
+  if (!o) return 'En cours'
+  if (o.toExamine > 0) return `${o.toExamine} à examiner`
+  if (o.correcting > 0) return plural(o.correcting, 'correction', 'corrections')
+  return o.total === 0 ? 'Aucune reçue' : plural(o.total, 'examinée', 'examinées')
+}
+
+function currentDetail(key: string, { counts, known, observations }: StepInput): string {
+  if (key === 'client_review') return observationsDetail(observations)
   if (!known || counts.total === 0) return 'En cours'
   if (key === 'fieldwork') return `${counts.evaluated} sur ${counts.total} évalués`
   if (key === 'internal_review') return `${counts.approved} sur ${counts.total} validés`
-  if (key === 'client_review') return allApproved ? 'Tout est validé' : `${counts.approved} sur ${counts.total} validés`
   return 'En cours'
 }
 
