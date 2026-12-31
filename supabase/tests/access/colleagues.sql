@@ -624,6 +624,15 @@ insert into essais (qui, quoi, attendu, sql) values
   ('chef', 'écrire le cadrage sans passer par la fonction', 'refus', $q$update public.mission_scope set objectives = 'x'$q$),
   ('auditeur', 'terminer le cadrage', 'refus', $q$select 1 where public.finish_scoping(pg_temp.id('mission')) <> 'forbidden'$q$),
   ('approbateur', 'terminer le cadrage', 'refus', $q$select 1 where public.finish_scoping(pg_temp.id('mission_client')) <> 'forbidden'$q$),
+  -- Archivage et suppression : réservés au serveur ; la liste du portail suit le périmètre.
+  ('chef', 'supprimer un compte sans passer par le serveur', 'refus', $q$select public.close_account(pg_temp.id('partant'))$q$),
+  ('approbateur', 'supprimer un compte', 'refus', $q$select public.close_account(pg_temp.id('partant'))$q$),
+  ('chef', 'archiver un compte sans passer par le serveur', 'refus', $q$select public.set_account_active(pg_temp.id('partant'), false)$q$),
+  ('chef', 'retirer un accès sans passer par le serveur', 'refus', $q$select public.revoke_portal_access(pg_temp.id('contact'), pg_temp.id('cabinet'), null)$q$),
+  ('chef', 'lister les utilisateurs du portail de la mission', 'permis', $q$select 1 from public.portal_users(null, pg_temp.id('mission')) where contact_id = pg_temp.id('contact')$q$),
+  ('approbateur', 'lister les utilisateurs du portail', 'refus', $q$select 1 from public.portal_users(null, pg_temp.id('mission'))$q$),
+  ('seul', 'lister les utilisateurs du portail d''un autre cabinet', 'refus', $q$select 1 from public.portal_users(null, pg_temp.id('mission'))$q$),
+  ('serveur', 'supprimer un compte', 'permis', $q$select 1 where public.close_account(pg_temp.id('partant')) in ('closed', 'erased')$q$),
   -- Serveur (Edge Functions)
   ('serveur', 'supprimer un risque revu', 'permis', $q$delete from public.risk_scenarios where id = pg_temp.id('risque_revu')$q$),
   ('serveur', 'changer le statut', 'permis', $q$update public.control_assessments set status = 'approved' where id = pg_temp.id('soumis')$q$),

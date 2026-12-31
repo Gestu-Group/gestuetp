@@ -29,7 +29,7 @@ export function TeamManagementModal({ missionId, members, onClose, onRefetch }: 
   const missionMemberIds = new Set(members.map((m) => m.user_id))
 
   // Available to add (org members not already in mission)
-  const available = allOrgMembers.filter((m) => !missionMemberIds.has(m.id))
+  const available = allOrgMembers.filter((m) => m.is_active && !missionMemberIds.has(m.id))
 
   const [addUserId, setAddUserId] = useState('')
   const [addRole, setAddRole] = useState<MissionRole>('auditor')

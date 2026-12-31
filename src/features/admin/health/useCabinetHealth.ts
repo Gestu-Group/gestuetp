@@ -128,6 +128,7 @@ export function useCabinetHealth(cabinetId: string | undefined): CabinetHealth {
             .from('users')
             .select('id, email, is_active, last_sign_in_at')
             .eq('organization_id', cabinetId)
+            .is('deleted_at', null)
             .abortSignal(abort.signal),
           supabase
             .from('missions')

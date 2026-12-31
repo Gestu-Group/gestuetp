@@ -1,6 +1,6 @@
 import { useState, useRef } from 'react'
 import { createPortal } from 'react-dom'
-import { MoreVertical, Shield, UserX, UserCheck, Eye, KeyRound } from 'lucide-react'
+import { MoreVertical, Shield, UserX, UserCheck, Eye, KeyRound, Trash2 } from 'lucide-react'
 import { Badge } from '../../components/ui/Badge'
 import { PermissionBadges } from './PermissionBadges'
 import type { MemberWithRoles } from './types'
@@ -10,7 +10,7 @@ interface MemberRowProps {
   canManageMembers: boolean
   canManageRoles: boolean
   onAssignRole: (member: MemberWithRoles) => void
-  onToggleStatus: (member: MemberWithRoles) => void
+  onAccountAction: (member: MemberWithRoles, action: 'suspend' | 'reactivate' | 'delete') => void
   onResendInvite: (member: MemberWithRoles) => void
   onViewProfile: (member: MemberWithRoles) => void
   onResetPassword: (member: MemberWithRoles) => void
@@ -21,7 +21,7 @@ export function MemberRow({
   canManageMembers,
   canManageRoles,
   onAssignRole,
-  onToggleStatus,
+  onAccountAction,
   onResendInvite,
   onViewProfile,
   onResetPassword,
@@ -41,7 +41,7 @@ export function MemberRow({
       // Rabattre le menu vers le HAUT quand l'espace sous le bouton est insuffisant
       // (dernières lignes) : évite le débordement hors écran et le chevauchement avec
       // le widget flottant en bas à droite.
-      const EST_HEIGHT = 200
+      const EST_HEIGHT = 240
       if (window.innerHeight - r.bottom < EST_HEIGHT) {
         setMenuPos({ bottom: window.innerHeight - r.top + 4, right })
       } else {
@@ -96,7 +96,7 @@ export function MemberRow({
       </td>
       <td className="px-4 py-3">
         <Badge
-          label={invited ? 'Invitation en attente' : member.is_active ? 'Actif' : 'Inactif'}
+          label={invited ? 'Invitation en attente' : member.is_active ? 'Actif' : 'Archivé'}
           variant={invited ? 'gold' : member.is_active ? 'green' : 'gray'}
         />
         {invited && canManageMembers && (
@@ -144,9 +144,14 @@ export function MemberRow({
                   <hr className="my-1 border-gray-100" />
                   <MenuButton
                     icon={member.is_active ? <UserX size={14} /> : <UserCheck size={14} />}
-                    label={member.is_active ? 'D\u00e9sactiver' : 'R\u00e9activer'}
-                    onClick={() => { onToggleStatus(member); setMenuOpen(false) }}
-                    danger={member.is_active}
+                    label={member.is_active ? 'Archiver' : 'Réactiver'}
+                    onClick={() => { onAccountAction(member, member.is_active ? 'suspend' : 'reactivate'); setMenuOpen(false) }}
+                  />
+                  <MenuButton
+                    icon={<Trash2 size={14} />}
+                    label="Supprimer"
+                    onClick={() => { onAccountAction(member, 'delete'); setMenuOpen(false) }}
+                    danger
                   />
                 </>
               )}

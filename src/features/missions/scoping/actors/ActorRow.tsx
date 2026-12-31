@@ -1,29 +1,25 @@
 import { SECONDARY_BUTTON } from '../../../../components/ui/buttonStyles'
-import type { ClientContact } from '../../../../types/database.types'
+import type { ClientContact, PortalUserState } from '../../../../types/database.types'
 import { ResendPortalInvite } from '../../../client-portal/ResendPortalInvite'
 import { ROW_BUTTON, TAG } from '../formStyles'
-import type { PortalAccess } from './usePortalAccess'
+import { PORTAL_STATE } from '../../../accounts/portalState'
 
 interface ActorRowProps {
   actor: ClientContact
   missionId: string
   showPortal: boolean
-  access: PortalAccess | undefined
+  access: PortalUserState | undefined
   onInvite: () => void
   onManage: () => void
+  onRevoke: () => void
   onEdit: () => void
 }
 
-const ACCESS: Record<PortalAccess | 'none', { label: string; tone: string }> = {
-  none: { label: 'Sans accès', tone: 'bg-gray-100 text-gray-800' },
-  invited: { label: 'Invitation en attente', tone: 'bg-gold-200 text-gray-900' },
-  active: { label: 'Accès au portail', tone: 'bg-green-100 text-green-900' },
-}
 const BUTTON = `${SECONDARY_BUTTON} ${ROW_BUTTON}`
 
-export function ActorRow({ actor: a, missionId, showPortal, access, onInvite, onManage, onEdit }: ActorRowProps): JSX.Element {
+export function ActorRow({ actor: a, missionId, showPortal, access, onInvite, onManage, onRevoke, onEdit }: ActorRowProps): JSX.Element {
   const role = [a.job_title, a.department, a.is_primary && 'interlocuteur principal'].filter(Boolean).join(', ')
-  const status = ACCESS[access ?? 'none']
+  const status = PORTAL_STATE[access ?? 'none']
   return (
     <li className="flex flex-wrap items-center gap-3 py-3">
       <div className="min-w-0 flex-1 basis-60 text-[13px] [overflow-wrap:anywhere]">
@@ -36,6 +32,7 @@ export function ActorRow({ actor: a, missionId, showPortal, access, onInvite, on
         {showPortal && !access && a.email && <button type="button" className={BUTTON} aria-label={`Inviter ${a.name} au portail`} onClick={onInvite}>Inviter</button>}
         {access === 'invited' && a.email && <ResendPortalInvite missionId={missionId} email={a.email} name={a.name} className={BUTTON} />}
         {access && <button type="button" className={BUTTON} aria-label={`Changer le rôle de ${a.name} au portail`} onClick={onManage}>Rôle au portail</button>}
+        {access && <button type="button" className={BUTTON} aria-label={`Retirer l’accès de ${a.name}`} onClick={onRevoke}>Retirer l&rsquo;accès</button>}
         <button type="button" className={BUTTON} aria-label={`Modifier ${a.name}`} onClick={onEdit}>Modifier</button>
       </div>
     </li>

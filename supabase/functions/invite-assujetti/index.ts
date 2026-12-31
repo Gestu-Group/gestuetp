@@ -9,7 +9,7 @@ import { buildEmailFrom, loadCabinetEmailBranding } from '../_shared/email-brand
 import { resolveCabinetSiteUrl } from '../_shared/cabinet-site-url.ts'
 import { createSetupToken, buildSetupLink } from '../_shared/setup-token.ts'
 import { emailRefusal, normalizeEmail, sameEmail } from '../_shared/email-address.ts'
-import { findAccount, resendPortalInvite, TEAM_ACCOUNT } from '../_shared/portal-account.ts'
+import { findAccount, resendPortalInvite, SUSPENDED, TEAM_ACCOUNT } from '../_shared/portal-account.ts'
 import { authenticateCaller } from '../_shared/auth.ts'
 import { hasCabinetPerm } from '../_shared/cabinet-permissions.ts'
 
@@ -121,6 +121,7 @@ Deno.serve(async (req) => {
     // Un compte d'équipe n'ouvre pas le portail : l'invitation ne mènerait nulle part.
     const account = await findAccount(admin, email)
     if (account && account.role !== 'client') return json({ error: TEAM_ACCOUNT }, 409)
+    if (account && !account.is_active) return json({ error: SUSPENDED }, 409)
 
     // Contact existant ? (chemin entity_org_id)
     const { data: existingContacts } = await admin

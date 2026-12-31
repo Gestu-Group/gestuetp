@@ -8,6 +8,8 @@ export interface Persona {
   owner: boolean
   /** Permissions de cabinet accordées ; « * » les donne toutes. */
   perms: string[]
+  /** La personne visée est administratrice, l'appelant ne l'est pas. */
+  adminTarget?: boolean
   /** Rattaché à la mission : équipe du cabinet, ou contact habilité pour un client. */
   team: boolean
   /** Organisation propriétaire des lignes lues ; celle de l'appelant est toujours « org ». */
@@ -106,7 +108,8 @@ function answer(p: Persona, url: URL, body: string): unknown[] | Record<string, 
   const path = url.pathname
   if (path.includes('/auth/v1/user')) return { id: AUTH_ID, email: 'test@example.test', factors: [{ id: 'f', status: 'verified', factor_type: 'totp' }] }
   if (path.includes('/rpc/user_has_cabinet_permission')) {
-    const { p_perm } = JSON.parse(body) as { p_perm: string }
+    const { p_perm, p_user_id } = JSON.parse(body) as { p_perm: string }
+    if (p.adminTarget && p_perm === 'can_manage_roles') return p_user_id !== 'u'
     return p.active && (p.perms.includes('*') || p.perms.includes(p_perm))
   }
   if (path.includes('/rpc/get_subsidiary_ids') || path.includes('/rpc/get_entity_descendants')) return p.rowsOrg === 'org' ? ['ent'] : []
@@ -119,6 +122,12 @@ function answer(p: Persona, url: URL, body: string): unknown[] | Record<string, 
   if (path.includes('/rpc/close_mission')) return p.changed ? 'changed' : 'ok'
   if (path.includes('/rpc/share_scoping_note')) return p.changed ? { status: 'incomplete' } : { status: 'ok', id: 'n', version: 2, approval: true }
   if (path.includes('/rpc/mission_closure_blocker')) return p.blocker ?? null
+  if (path.includes('/rpc/portal_account_shared')) return p.changed === true
+  if (path.includes('/rpc/open_mission_leads')) return p.blocker ? [{ id: 'm', name: p.blocker }] : []
+  if (path.includes('/rpc/close_account')) return 'closed'
+  if (path.includes('/rpc/set_account_active')) return true
+  if (path.includes('/rpc/revoke_portal_access')) return 1
+  if (/\/rpc\/(archive|delete)_client$/.test(path)) return p.blocker ?? 'ok'
   if (path.includes('/rpc/entitlement_allows')) return true
   if (path.includes('/rpc/ai_usage_gate')) return p.aiGate ?? 'ok'
   if (path.includes('/rpc/')) return null
@@ -192,7 +201,7 @@ function fakeSupabase(p: Persona, writes: string[], stored: string[], sent: stri
       writes.push(`${req.method} ${path.split('/').pop()}`)
       stored.push(body)
     }
-    if (/\/rpc\/(decide_observation|respond_to_action|decide_action|submit_action_proof|add_client_observation|close_mission|share_scoping_note)$/.test(path)) stored.push(body)
+    if (/\/rpc\/(decide_observation|respond_to_action|decide_action|submit_action_proof|add_client_observation|close_mission|share_scoping_note|close_account|set_account_active|revoke_portal_access|archive_client|delete_client)$/.test(path)) stored.push(body)
     if (path.startsWith('/auth/v1/admin/')) writes.push(`${req.method} ${path}`)
     if (p.broken?.includes(path.split('/').pop() ?? '')) return Response.json({ message: 'panne' }, { status: 500 })
     if (req.method === 'POST' && p.duplicates?.includes(path.split('/').pop() ?? '')) return Response.json({ code: '23505', message: 'doublon' }, { status: 409 })

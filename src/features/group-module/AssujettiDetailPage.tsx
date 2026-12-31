@@ -13,6 +13,9 @@ import { LoadingSpinner } from '../../components/ui/LoadingSpinner'
 import { ErrorAlert } from '../../components/ui/ErrorAlert'
 import { AssujettiInviteModal } from '../regul/AssujettiInviteModal'
 import { ReviewCyclesCard } from '../regul/review/ReviewCyclesCard'
+import { PortalUsersSection } from '../accounts/PortalUsersSection'
+import { useCabinetPermissions } from '../../hooks/useCabinetPermissions'
+import { useGroupPermissions } from '../../hooks/useGroupPermissions'
 import { useEdition } from '../edition/EditionContext'
 
 type Tab = 'apercu' | 'controles' | 'constats' | 'plans' | 'revues' | 'contacts'
@@ -27,6 +30,8 @@ export function AssujettiDetailPage(): JSX.Element {
   const navigate = useNavigate()
   const location = useLocation()
   const { hasCapability } = useEdition()
+  const { canManageMembers } = useCabinetPermissions()
+  const { canManageSubsidiaries } = useGroupPermissions()
   const { data, loading, error } = useSubsidiaryDetail(id)
   const { profile } = useAssujettiProfile(id)
   const canMeasures = hasCapability('measures')
@@ -35,6 +40,7 @@ export function AssujettiDetailPage(): JSX.Element {
   // Onglet initial éventuellement imposé par la navigation (ex. « Programmer une revue »).
   const [tab, setTab] = useState<Tab>(((location.state as { tab?: Tab } | null)?.tab) ?? 'apercu')
   const [inviteOpen, setInviteOpen] = useState(false)
+  const [invited, setInvited] = useState(0)
 
   if (loading) return <LoadingSpinner />
   if (error || !data) return <ErrorAlert message={error ?? 'Assujetti introuvable'} />
@@ -105,13 +111,15 @@ export function AssujettiDetailPage(): JSX.Element {
         </section>
       )}
 
+      {tab === 'contacts' && <PortalUsersSection key={invited} orgId={data.id} canManage={canManageMembers || canManageSubsidiaries} />}
+
       {inviteOpen && (
         <AssujettiInviteModal
           entityOrgId={data.id}
           entityName={data.name}
           missions={data.missions.map((m) => ({ id: m.id, name: m.name }))}
           onClose={() => setInviteOpen(false)}
-          onSuccess={() => { /* liste rafraîchie dans le modal */ }}
+          onSuccess={() => setInvited((n) => n + 1)}
         />
       )}
     </div>

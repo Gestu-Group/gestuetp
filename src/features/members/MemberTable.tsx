@@ -7,7 +7,7 @@ interface MemberTableProps {
   canManageMembers: boolean
   canManageRoles: boolean
   onAssignRole: (member: MemberWithRoles) => void
-  onToggleStatus: (member: MemberWithRoles) => void
+  onAccountAction: (member: MemberWithRoles, action: 'suspend' | 'reactivate' | 'delete') => void
   onResendInvite: (member: MemberWithRoles) => void
   onViewProfile: (member: MemberWithRoles) => void
   onResetPassword: (member: MemberWithRoles) => void
@@ -18,7 +18,7 @@ export function MemberTable({
   canManageMembers,
   canManageRoles,
   onAssignRole,
-  onToggleStatus,
+  onAccountAction,
   onResendInvite,
   onViewProfile,
   onResetPassword,
@@ -52,7 +52,7 @@ export function MemberTable({
               canManageMembers={canManageMembers}
               canManageRoles={canManageRoles}
               onAssignRole={onAssignRole}
-              onToggleStatus={onToggleStatus}
+              onAccountAction={onAccountAction}
               onResendInvite={onResendInvite}
               onViewProfile={onViewProfile}
               onResetPassword={onResetPassword}

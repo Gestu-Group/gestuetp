@@ -17,8 +17,11 @@ export interface MissionMemberRow {
   id: string
   user_id: string
   role: string
-  user: Pick<User, 'id' | 'first_name' | 'last_name' | 'email' | 'job_title'>
+  user: Pick<User, 'id' | 'first_name' | 'last_name' | 'email' | 'job_title' | 'is_active'>
 }
+
+/** Peut recevoir un contrôle ou mener un entretien : rôle d'auditeur et compte ouvert. */
+export const canBeAssigned = (m: MissionMemberRow): boolean => (m.role === 'auditor' || m.role === 'lead_auditor') && m.user.is_active !== false
 
 export interface ControlAssignmentRow {
   id: string
@@ -73,7 +76,7 @@ async function fetchMission(missionId: string, signal: AbortSignal): Promise<Mis
 async function fetchMembers(missionId: string, signal: AbortSignal): Promise<MissionMemberRow[]> {
   const { data, error } = await supabase
     .from('mission_members')
-    .select('id, user_id, role, user:users!mission_members_user_id_fkey(id, first_name, last_name, email, job_title)')
+    .select('id, user_id, role, user:users!mission_members_user_id_fkey(id, first_name, last_name, email, job_title, is_active)')
     .eq('mission_id', missionId)
     .abortSignal(signal)
   if (error) throw new Error(`membres: ${error.message}`)

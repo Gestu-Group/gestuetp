@@ -63,11 +63,14 @@ Deno.serve(async (req) => {
     const auditorIds = [...new Set(assignments.map((a) => a.auditor_id))]
     const { data: validAuditors } = await supabaseAdmin
       .from('users')
-      .select('id')
+      .select('id, is_active')
       .in('id', auditorIds)
       .eq('organization_id', mission.cabinet_id)
     if ((validAuditors ?? []).length !== auditorIds.length) {
       return jsonError('Un auditeur ne fait pas partie du cabinet', 403)
+    }
+    if ((validAuditors ?? []).some((u: { is_active: boolean }) => !u.is_active)) {
+      return jsonError('Un auditeur n\'a plus de compte actif. Affectez ses contrôles à une autre personne.', 409)
     }
 
     // 4b-bis. L'associé est le validateur ultime : il ne peut PAS se voir affecter

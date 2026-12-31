@@ -3,7 +3,7 @@ import { Modal } from '../../../components/ui/Modal'
 import { ErrorAlert } from '../../../components/ui/ErrorAlert'
 import { INTERVIEW_DURATION_DEFAULT } from '../../../lib/constants'
 import { InterviewTimeFields, type InterviewTime } from './InterviewTimeFields'
-import type { MissionMemberRow } from '../useMissionDetail'
+import { canBeAssigned, type MissionMemberRow } from '../useMissionDetail'
 import type { ClientContact } from '../../../types/database.types'
 
 interface InterviewFormModalProps {
@@ -31,7 +31,7 @@ export function InterviewFormModal({ missionId, members, actors, onCreateIntervi
   const [notes, setNotes] = useState('')
   const [selectedActorIds, setSelectedActorIds] = useState<Set<string>>(new Set())
 
-  const auditorMembers = members.filter((m) => m.role === 'auditor' || m.role === 'lead_auditor')
+  const auditorMembers = members.filter(canBeAssigned)
   const canSubmit = title.trim().length > 0 && auditorId !== '' && date !== '' && slot.time !== ''
 
   const toggleActor = (id: string): void => {

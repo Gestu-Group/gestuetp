@@ -90,7 +90,7 @@ Deno.serve(async (req) => {
           { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
       }
       if (!targetUser.is_active) {
-        return new Response(JSON.stringify({ error: 'Cet utilisateur est désactivé : réactivez-le avant de l\'ajouter à une mission.' }),
+        return new Response(JSON.stringify({ error: 'Cet utilisateur est archivé : réactivez-le avant de l\'ajouter à une mission.' }),
           { status: 409, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
       }
 

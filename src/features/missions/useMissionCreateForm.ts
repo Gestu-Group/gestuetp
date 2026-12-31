@@ -22,7 +22,8 @@ export function useMissionCreateForm() {
   const { hasCapability } = useEdition()
   const { frameworks, loading: fwLoading } = useFrameworks()
   const { clients, loading: clientsLoading, refetch: refetchClients } = useCabinetClients()
-  const { members, loading: membersLoading } = useMembers()
+  const { members: everyone, loading: membersLoading } = useMembers()
+  const members = useMemo(() => everyone.filter((m) => m.is_active), [everyone])
   const { subsidiaries, loading: subsLoading } = useSubsidiaries()
   const { createMission, creating } = useCreateMission()
 

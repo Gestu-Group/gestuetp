@@ -297,7 +297,7 @@ export const MEMBER_AUDIT_ACTION_LABELS: Record<string, string> = {
   invited: 'Invitation envoyée',
   role_assigned: 'Rôle attribué',
   role_removed: 'Rôle retiré',
-  deactivated: 'Compte désactivé',
+  deactivated: 'Compte archivé',
   reactivated: 'Compte réactivé',
   invitation_resent: 'Invitation renvoyée',
 } as const
