@@ -1,10 +1,11 @@
 import { useState } from 'react'
-import { X, GitBranch } from 'lucide-react'
 import { Modal } from '../../../../components/ui/Modal'
+import { PRIMARY_BUTTON, SECONDARY_BUTTON } from '../../../../components/ui/buttonStyles'
+import { plural } from '../../../../lib/plural'
+import { CHECK } from '../../scoping/formStyles'
 import type { LinkedTarget } from '../interControl'
 
 interface SystemicPickerProps {
-  controlCode: string
   findingLabel: string
   targets: LinkedTarget[]
   saving: boolean
@@ -12,66 +13,33 @@ interface SystemicPickerProps {
   onClose: () => void
 }
 
-/**
- * Sélection des contrôles liés (crosswalk) vers lesquels répliquer un constat systémique.
- * Ne propose que les contrôles dont l'auditeur possède un assessment modifiable (draft/rejeté).
- */
-export function SystemicPicker({ controlCode, findingLabel, targets, saving, onConfirm, onClose }: SystemicPickerProps): JSX.Element {
+/** Reprend un constat sur les contrôles liés que l'auditeur évalue encore. */
+export function SystemicPicker({ findingLabel, targets, saving, onConfirm, onClose }: SystemicPickerProps): JSX.Element {
   const [selected, setSelected] = useState<Set<string>>(new Set())
-
-  const toggle = (id: string): void => {
-    setSelected((prev) => {
-      const next = new Set(prev)
-      if (next.has(id)) next.delete(id); else next.add(id)
-      return next
-    })
-  }
+  const toggle = (id: string, on: boolean): void => setSelected((prev) => {
+    const next = new Set(prev)
+    if (on) next.add(id); else next.delete(id)
+    return next
+  })
 
   return (
-    <Modal open onClose={onClose} title="Constat systémique">
-      <div className="space-y-4">
-        <div className="rounded-lg border border-forest-100 bg-forest-50/60 px-3 py-2.5">
-          <p className="text-[11px] text-forest-800 leading-relaxed">
-            Ce constat de <span className="font-mono font-semibold">{controlCode}</span> sera répliqué sur les contrôles liés sélectionnés.
-            Une seule action corrective couvrira l&apos;ensemble du groupe.
-          </p>
-          <p className="text-[11px] text-gray-500 italic mt-1">&laquo;&nbsp;{findingLabel}&nbsp;&raquo;</p>
-        </div>
-
-        {targets.length === 0 ? (
-          <p className="text-[12px] text-gray-500 py-4 text-center">
-            Aucun contrôle lié éligible (il faut un contrôle lié dont vous avez le brouillon ouvert).
-          </p>
-        ) : (
-          <div className="space-y-1.5 max-h-72 overflow-y-auto">
-            {targets.map((t) => (
-              <label key={t.assessmentId} className="flex items-start gap-2.5 px-3 py-2 rounded-lg border border-gray-200 hover:bg-gray-50 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={selected.has(t.assessmentId)}
-                  onChange={() => toggle(t.assessmentId)}
-                  className="mt-0.5 w-3.5 h-3.5 accent-forest-700 shrink-0"
-                />
-                <span className="flex-1 min-w-0">
-                  <span className="block text-[12px] font-semibold text-gray-900">
-                    <span className="font-mono text-forest-700">{t.code}</span> {t.name}
-                  </span>
-                  <span className="text-[10px] uppercase tracking-wide text-gray-400">{t.relationship}</span>
-                </span>
+    <Modal open onClose={onClose} title="Reprendre ce constat sur d’autres contrôles">
+      <div className="space-y-4 text-[13px]">
+        <p className="font-semibold text-gray-900 [overflow-wrap:anywhere]">{findingLabel}</p>
+        <p className="text-gray-700">Une seule action corrective couvrira tous ces contrôles. Seuls vos contrôles liés et pas encore soumis sont proposés.</p>
+        <ul className="max-h-72 divide-y divide-gray-200 overflow-y-auto rounded-lg border border-gray-400">
+          {targets.map((t) => (
+            <li key={t.assessmentId}>
+              <label className="flex min-h-11 cursor-pointer items-center gap-3 px-3 py-2 hover:bg-gray-50">
+                <input type="checkbox" className={CHECK} checked={selected.has(t.assessmentId)} onChange={(e) => toggle(t.assessmentId, e.target.checked)} />
+                <span className="min-w-0 text-gray-900 [overflow-wrap:anywhere]"><span className="text-gray-700">{t.code}</span> {t.name}</span>
               </label>
-            ))}
-          </div>
-        )}
-
-        <div className="flex items-center justify-end gap-2 pt-2 border-t border-gray-100">
-          <button type="button" onClick={onClose} disabled={saving}
-            className="px-3 py-2 text-[12px] font-medium text-gray-700 border border-gray-200 rounded-lg hover:bg-gray-50 disabled:opacity-50 inline-flex items-center gap-1.5">
-            <X size={12} /> Annuler
-          </button>
-          <button type="button" onClick={() => onConfirm([...selected])} disabled={selected.size === 0 || saving}
-            className="px-3 py-2 text-[12px] font-semibold text-white bg-forest-700 hover:bg-forest-900 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg inline-flex items-center gap-1.5">
-            <GitBranch size={12} /> {saving ? 'Création...' : `Créer le constat systémique (${selected.size})`}
-          </button>
+            </li>
+          ))}
+        </ul>
+        <div className="flex flex-wrap justify-end gap-2">
+          <button type="button" className={SECONDARY_BUTTON} disabled={saving} onClick={onClose}>Annuler</button>
+          <button type="button" className={PRIMARY_BUTTON} disabled={saving || selected.size === 0} onClick={() => onConfirm([...selected])}>{saving ? 'Envoi en cours...' : selected.size === 0 ? 'Reprendre le constat' : `Reprendre sur ${plural(selected.size, 'contrôle', 'contrôles')}`}</button>
         </div>
       </div>
     </Modal>

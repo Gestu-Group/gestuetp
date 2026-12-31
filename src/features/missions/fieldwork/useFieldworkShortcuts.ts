@@ -1,74 +1,39 @@
-import { useEffect } from 'react'
-import type { AssessmentWithControl } from '../useAuditorAssessments'
+import { useEffect, useRef } from 'react'
 
-interface UseFieldworkShortcutsArgs {
-  assessments: AssessmentWithControl[]
-  selectedId: string | null
-  enabled: boolean
-  onSelectControl: (controlId: string) => void
-  onSave: () => void | Promise<void>
-  onSubmit?: () => void | Promise<void>
+interface Shortcuts {
+  ids: string[]
+  currentId: string
+  onOpen: (controlId: string) => void
+  onSave: () => void
+  onSubmit: () => void
   onShowHelp: () => void
 }
 
-function isEditableTarget(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false
-  const tag = target.tagName
-  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true
-  if (target.isContentEditable) return true
-  return false
-}
+const isTyping = (t: EventTarget | null): boolean =>
+  t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName))
 
-export function useFieldworkShortcuts({
-  assessments,
-  selectedId,
-  enabled,
-  onSelectControl,
-  onSave,
-  onSubmit,
-  onShowHelp,
-}: UseFieldworkShortcutsArgs): void {
+/** Raccourcis des travaux. Aucun n'agit derrière une fenêtre ouverte. */
+export function useFieldworkShortcuts(shortcuts: Shortcuts): void {
+  const latest = useRef(shortcuts)
+  useEffect(() => { latest.current = shortcuts })
+
   useEffect(() => {
-    if (!enabled) return
-
     const handler = (e: KeyboardEvent): void => {
-      const ctrlOrMeta = e.metaKey || e.ctrlKey
-      const editable = isEditableTarget(e.target)
-
-      // ⌘/Ctrl + S → save (override browser save)
-      if (ctrlOrMeta && e.key.toLowerCase() === 's') {
+      const { ids, currentId, onOpen, onSave, onSubmit, onShowHelp } = latest.current
+      const command = e.ctrlKey || e.metaKey
+      const key = e.key.toLowerCase()
+      if (document.querySelector('dialog[open]')) return
+      if (command && key === 's') { e.preventDefault(); onSave(); return }
+      if (command && e.key === 'Enter') { e.preventDefault(); if (!e.repeat) onSubmit(); return }
+      if (command && (key === 'j' || key === 'k')) {
         e.preventDefault()
-        void onSave()
+        const at = ids.indexOf(currentId) + (key === 'j' ? 1 : -1)
+        onOpen(ids[(at + ids.length) % ids.length])
         return
       }
-
-      // ⌘/Ctrl + Enter → soumettre
-      if (ctrlOrMeta && e.key === 'Enter') {
-        e.preventDefault()
-        if (onSubmit) void onSubmit()
-        return
-      }
-
-      // ⌘/Ctrl + J / K → next/prev control
-      if (ctrlOrMeta && (e.key.toLowerCase() === 'j' || e.key.toLowerCase() === 'k')) {
-        e.preventDefault()
-        if (assessments.length === 0) return
-        const idx = assessments.findIndex((a) => a.control_id === selectedId)
-        const dir = e.key.toLowerCase() === 'j' ? 1 : -1
-        const nextIdx = idx === -1 ? 0 : (idx + dir + assessments.length) % assessments.length
-        onSelectControl(assessments[nextIdx].control_id)
-        return
-      }
-
-      // ? → aide
-      if (!editable && e.key === '?') {
-        e.preventDefault()
-        onShowHelp()
-        return
-      }
+      if (e.key === '?' && !command && !isTyping(e.target)) { e.preventDefault(); onShowHelp() }
     }
-
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
-  }, [enabled, assessments, selectedId, onSelectControl, onSave, onSubmit, onShowHelp])
+  }, [])
 }

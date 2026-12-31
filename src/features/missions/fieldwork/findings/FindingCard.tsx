@@ -1,153 +1,92 @@
-import { useState, useRef } from 'react'
-import { MoreHorizontal, ChevronUp, ChevronDown, ChevronRight, Trash2, Sparkles, ArrowUpRight, Check, GitBranch, Pencil } from 'lucide-react'
-import { FindingClassificationPicker, FindingPriorityPicker, getClassificationConfig } from './FindingPickers'
-import { FindingBody } from './FindingBody'
-import type { AssessmentFinding, FindingPatch } from './useAssessmentFindings'
+import { useState } from 'react'
+import { Pencil } from 'lucide-react'
+import { FINDING_PRIORITIES } from '../../../../lib/constants'
 import type { FindingTemplate } from '../../../../types/database.types'
-import type { SaveTemplateInput } from './useFindingTemplates'
+import { TEXT_LINK } from '../../frame/frameStyles'
+import { TAG } from '../../scoping/formStyles'
+import { findingGaps, findingType, proposalsFor, uniqueTemplates } from '../evaluate/answer'
+import type { AssessmentFinding, FindingPatch } from './useAssessmentFindings'
+import { FindingExtras, type ProofSources } from './FindingExtras'
+import { FindingMenu, type MenuAction } from './FindingMenu'
+import { FindingTypeFields } from './FindingTypeFields'
+import { ProposalField } from './ProposalField'
 
 interface FindingCardProps {
   finding: AssessmentFinding
   index: number
-  total: number
-  readOnly: boolean
-  onChange: (patch: FindingPatch) => Promise<boolean>
-  onDelete: () => Promise<boolean>
-  onMoveUp: () => Promise<boolean>
-  onMoveDown: () => Promise<boolean>
-  onPromote?: (finding: AssessmentFinding) => void
-  systemicCount?: number
-  onMakeSystemic?: (finding: AssessmentFinding) => void
-  templates?: FindingTemplate[]
-  onSaveTemplate?: (input: SaveTemplateInput) => Promise<boolean>
+  templates: FindingTemplate[]
+  /** Points à vérifier du référentiel, proposés pour un constat à écrire. */
+  checklist: string[]
+  proofs: ProofSources
+  actions: MenuAction[]
+  /** Contrôles qui partagent ce constat, celui-ci compris. */
+  sharedBy: number
+  showErrors: boolean
+  onEdit: (patch: FindingPatch) => void
+  onSaveToLibrary: (finding: AssessmentFinding) => Promise<boolean>
 }
 
-export function FindingCard({ finding, index, total, readOnly, onChange, onDelete, onMoveUp, onMoveDown, onPromote, systemicCount, onMakeSystemic, templates = [], onSaveTemplate }: FindingCardProps) {
-  const [menuOpen, setMenuOpen] = useState(false)
-  const [menuUp, setMenuUp] = useState(false)
-  const menuBtnRef = useRef<HTMLButtonElement>(null)
-  // Un constat déjà rédigé s'affiche replié ; un nouveau (vide) s'ouvre en édition.
-  const [editing, setEditing] = useState(() => !finding.description?.trim())
-  // Déroulé lecture seule du constat replié (voir le détail sans passer en édition).
-  const [expanded, setExpanded] = useState(false)
-  const classifCfg = getClassificationConfig(finding.classification)
-  const isStrength = finding.classification === 'strength'
-
-  const handleConfirmDelete = async (): Promise<void> => {
-    setMenuOpen(false)
-    if (!window.confirm('Supprimer ce constat ?')) return
-    await onDelete()
-  }
-  const run = (fn: () => void): void => { setMenuOpen(false); fn() }
-  const itemCls = 'w-full text-left text-[11.5px] px-3 py-2 rounded-md hover:bg-gray-100 inline-flex items-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed'
-
-  const menu = !readOnly && (
-    <div className="ml-auto relative">
-      <button ref={menuBtnRef} type="button" onClick={() => { if (!menuOpen && menuBtnRef.current) setMenuUp(window.innerHeight - menuBtnRef.current.getBoundingClientRect().bottom < 240); setMenuOpen((v) => !v) }} className="text-gray-400 hover:text-gray-700 p-1" aria-label="Actions du constat"><MoreHorizontal size={15} /></button>
-      {menuOpen && (
-        <>
-          <div className="fixed inset-0 z-10" onClick={() => setMenuOpen(false)} />
-          <div className={`absolute right-0 ${menuUp ? 'bottom-7' : 'top-7'} z-20 w-56 bg-white border border-gray-200 rounded-lg shadow-lg p-1`}>
-            <button type="button" className={itemCls} disabled={index === 0} onClick={() => run(() => void onMoveUp())}><ChevronUp size={13} /> Monter</button>
-            <button type="button" className={itemCls} disabled={index === total - 1} onClick={() => run(() => void onMoveDown())}><ChevronDown size={13} /> Descendre</button>
-            {!finding.systemic_group_id && !isStrength && onMakeSystemic && (
-              <button type="button" className={itemCls} onClick={() => run(() => onMakeSystemic(finding))}><GitBranch size={13} /> Étendre aux contrôles liés</button>
-            )}
-            {onPromote && (finding.promoted_at
-              ? <span className={`${itemCls} text-forest-700`}><Check size={13} /> Promu au registre</span>
-              : <button type="button" className={itemCls} onClick={() => run(() => onPromote(finding))}><ArrowUpRight size={13} /> Promouvoir vers le registre</button>
-            )}
-            <button type="button" className={`${itemCls} text-red-600 hover:bg-red-50`} onClick={() => void handleConfirmDelete()}><Trash2 size={13} /> Supprimer</button>
-          </div>
-        </>
-      )}
-    </div>
-  )
-
-  // ----- Vue repliée : résumé sur une ligne (cliquable pour dérouler le détail) -----
-  if (!editing) {
-    const hasDetail = !!(finding.description?.trim() || finding.risk?.trim() || finding.recommendation?.trim())
-    return (
-      <div className={`border rounded-xl bg-white ${classifCfg.cardBorder}`}>
-        <div className="flex items-center gap-2 px-3 py-2">
-          <span className={`text-[9px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded shrink-0 ${classifCfg.pillBg}`}>{classifCfg.label}</span>
-          {!isStrength && finding.priority && (
-            <span className="text-[9px] font-bold uppercase tracking-wide text-gray-500 bg-gray-100 px-1.5 py-0.5 rounded shrink-0">{finding.priority === 'critical' ? 'Critique' : finding.priority === 'high' ? 'Haute' : finding.priority === 'medium' ? 'Moyenne' : 'Basse'}</span>
-          )}
-          <button
-            type="button"
-            onClick={() => hasDetail && setExpanded((v) => !v)}
-            disabled={!hasDetail}
-            aria-expanded={expanded}
-            title={hasDetail ? (expanded ? 'Réduire le constat' : 'Dérouler le constat') : undefined}
-            className="flex-1 min-w-0 inline-flex items-center gap-1.5 text-left group disabled:cursor-default"
-          >
-            {hasDetail && (expanded
-              ? <ChevronDown size={13} className="shrink-0 text-gray-400 group-hover:text-forest-700" />
-              : <ChevronRight size={13} className="shrink-0 text-gray-400 group-hover:text-forest-700" />)}
-            <span className={`flex-1 min-w-0 text-[12px] text-gray-900 group-hover:text-forest-800 ${expanded ? '' : 'truncate'}`}>{finding.description || <em className="text-gray-400">Constat vide</em>}</span>
-          </button>
-          {!readOnly && (
-            <button type="button" onClick={() => setEditing(true)} className="shrink-0 inline-flex items-center gap-1 text-[11px] font-semibold text-forest-700 hover:text-forest-900"><Pencil size={11} /> Modifier</button>
-          )}
-          {/* Promotion au registre disponible même en lecture seule (après clôture) :
-              l'action ne modifie pas le constat, elle crée un risque. */}
-          {readOnly && !isStrength && onPromote && (finding.promoted_at
-            ? <span className="shrink-0 inline-flex items-center gap-1 text-[11px] font-semibold text-forest-700"><Check size={11} /> Promu</span>
-            : <button type="button" onClick={() => run(() => onPromote(finding))} className="shrink-0 inline-flex items-center gap-1 text-[11px] font-semibold text-forest-700 hover:text-forest-900"><ArrowUpRight size={11} /> Promouvoir</button>
-          )}
-          {menu}
-        </div>
-
-        {expanded && hasDetail && (
-          <div className="px-3 pb-3 pt-0.5 border-t border-gray-100 space-y-2.5">
-            <ReadField label="Constat" value={finding.description} />
-            {!isStrength && finding.risk?.trim() && <ReadField label="Risque" value={finding.risk} />}
-            {!isStrength && finding.recommendation?.trim() && <ReadField label="Recommandation" value={finding.recommendation} />}
-          </div>
-        )}
-      </div>
-    )
+export function FindingCard({ finding: f, index, templates, checklist, proofs, actions, sharedBy, showErrors, onEdit, onSaveToLibrary }: FindingCardProps): JSX.Element {
+  const same = templates.find((t) => t.description.trim() === f.description.trim())
+  // Le constat d'origine reste connu si l'auditeur reformule le texte : ses propositions restent disponibles.
+  const [origin] = useState<string | null>(same?.id ?? null)
+  const [written] = useState(f.description.trim() === '')
+  const [typing, setTyping] = useState(written)
+  const { risks, recommendations } = proposalsFor(templates, origin, f)
+  const type = findingType(f.classification)
+  const priority = FINDING_PRIORITIES.find((p) => p.value === f.priority)
+  const gaps = showErrors ? findingGaps(f) : []
+  const error = (what: string, text: string): string | null => (gaps.includes(what) ? text : null)
+  const noPriority = gaps.includes('la priorité')
+  const pick = (description: string): void => {
+    const t = templates.find((x) => x.description.trim() === description.trim())
+    onEdit(t ? { description, classification: t.classification, priority: findingType(t.classification).priority } : { description })
   }
 
-  // ----- Vue édition -----
   return (
-    <div className={`border rounded-xl bg-white overflow-hidden ${classifCfg.cardBorder}`}>
-      <div className={`flex items-center gap-2 flex-wrap px-3 py-2 ${classifCfg.cardBg} border-b ${classifCfg.cardBorder}`}>
-        <span className="font-mono text-[10px] font-bold tracking-wide text-gray-500">CONSTAT {String(index + 1).padStart(2, '0')}</span>
-        <FindingClassificationPicker value={finding.classification} readOnly={readOnly} onChange={(p) => { void onChange(p) }} />
-        {!isStrength && <FindingPriorityPicker value={finding.priority} readOnly={readOnly} onChange={(p) => { void onChange(p) }} />}
-        {finding.ai_generated && (
-          <span className="text-[9px] font-bold uppercase tracking-wide text-gold-700 bg-gold-50 px-1.5 py-0.5 rounded inline-flex items-center gap-1"><Sparkles size={9} /> IA</span>
-        )}
-        {finding.systemic_group_id && (
-          <span className="text-[9px] font-bold uppercase tracking-wide text-forest-700 bg-forest-50 border border-forest-200 px-1.5 py-0.5 rounded inline-flex items-center gap-1" title="Constat répliqué sur plusieurs contrôles liés">
-            <GitBranch size={9} /> Systémique{systemicCount && systemicCount > 1 ? ` · ${systemicCount}` : ''}
-          </span>
-        )}
-        {menu}
-      </div>
+    <article aria-label={`Constat ${index + 1}`} className="space-y-4 rounded-xl border border-gray-400 bg-white p-4">
+      <header className="flex items-start justify-between gap-3">
+        <div className="min-w-0 space-y-1.5">
+          <h4 className="text-sm font-bold text-gray-900">Constat {index + 1}</h4>
+          {!typing && (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className={`${TAG} ${type.tone}`}>{type.label}</span>
+              {f.classification !== 'strength' && <span className={`${TAG} bg-gray-100 text-gray-800`}>{priority ? `Priorité ${priority.label.toLowerCase()}` : 'Priorité à choisir'}</span>}
+              {sharedBy > 1 && <span className={`${TAG} bg-gray-100 text-gray-800`}>Repris sur {sharedBy} contrôles</span>}
+              <button type="button" className={`${TEXT_LINK} gap-1`} onClick={() => setTyping(true)}><Pencil size={13} aria-hidden="true" /> Modifier</button>
+            </div>
+          )}
+          {!typing && (f.ai_generated ? <p className="text-[13px] text-gray-700">Proposé par l’analyse des documents, à relire.</p> : same && <p className="text-[13px] text-gray-700">Repris du constat proposé.</p>)}
+        </div>
+        <FindingMenu label={`Actions sur le constat ${index + 1}`} actions={actions} />
+      </header>
 
-      <FindingBody finding={finding} readOnly={readOnly} onChange={onChange} templates={templates} onSaveTemplate={onSaveTemplate} />
-
-      {!readOnly && (
-        <div className="px-3 pb-3">
-          <button type="button" onClick={() => setEditing(false)} disabled={!finding.description?.trim()}
-            className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-white bg-forest-700 hover:bg-forest-900 px-3 py-1.5 rounded-lg disabled:opacity-40 disabled:cursor-not-allowed">
-            <Check size={13} /> Valider
-          </button>
+      <ProposalField label={written ? 'Votre constat' : 'Constat'} value={f.description} proposals={written ? [] : uniqueTemplates(templates).map((t) => t.description)}
+        error={error('le constat', 'Décrivez ce que vous avez constaté.')} onChange={(description) => onEdit({ description })} onPick={pick} />
+      {written && checklist.length > 0 && (
+        <label className="block text-[13px] font-semibold text-gray-900">Partir d’un point à vérifier
+          <select value="" onChange={(e) => { if (e.target.value) onEdit({ description: e.target.value }) }} className="mt-1.5 block min-h-11 w-full rounded-lg border border-gray-400 bg-white px-3 text-sm font-normal text-gray-900">
+            <option value="">Choisir un point</option>
+            {checklist.map((c) => <option key={c} value={c}>{c}</option>)}
+          </select>
+        </label>
+      )}
+      {(typing || noPriority) && (
+        <div>
+          <FindingTypeFields finding={f} onChange={onEdit} />
+          {noPriority && <p role="alert" data-field-error className="mt-1 text-[13px] text-red-700">Choisissez une priorité.</p>}
         </div>
       )}
-    </div>
-  )
-}
 
-/** Champ en lecture seule du constat déroulé (constat / risque / recommandation). */
-function ReadField({ label, value }: { label: string; value: string | null }) {
-  return (
-    <div>
-      <p className="text-[10px] font-semibold uppercase tracking-wide text-gray-400 mb-0.5">{label}</p>
-      <p className="text-[12px] text-gray-700 whitespace-pre-wrap leading-relaxed">{value}</p>
-    </div>
+      {f.classification !== 'strength' && (
+        <div className="grid gap-4 md:grid-cols-2">
+          <ProposalField label="Risque" value={f.risk ?? ''} proposals={risks} openWhenEmpty rows={4} onChange={(risk) => onEdit({ risk })} />
+          <ProposalField label="Recommandation" value={f.recommendation ?? ''} proposals={recommendations} openWhenEmpty rows={4}
+            error={error('la recommandation', 'Une non-conformité demande une recommandation.')} onChange={(recommendation) => onEdit({ recommendation })} />
+        </div>
+      )}
+      {written && !same && <p className="text-[13px] text-gray-700">Aucune proposition pour un constat que vous écrivez. Enregistrez-le dans la bibliothèque pour le retrouver la prochaine fois.</p>}
+      <FindingExtras finding={f} proofs={proofs} onChange={onEdit} onSaveToLibrary={f.description.trim() && same?.scope !== 'cabinet' ? () => onSaveToLibrary(f) : undefined} />
+    </article>
   )
 }

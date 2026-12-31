@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAutosave } from '../../../hooks/useAutosave'
+import type { NaReason } from '../../../types/database.types'
 
 export interface ControlFormValues {
   evidence_notes: string
   observations: string
   conformity_level: string | null
+  na_reason: NaReason | null
+  na_details: string | null
 }
 
 export type SaveControlForm = (id: string, data: ControlFormValues, opts?: { silent?: boolean }) => Promise<boolean>
@@ -14,6 +17,8 @@ interface ControlFormSource {
   evidence_notes: string | null
   observations: string | null
   conformity_level: string | null
+  na_reason?: NaReason | null
+  na_details?: string | null
 }
 
 /**
@@ -22,13 +27,15 @@ interface ControlFormSource {
  * saisie en attente d'un contrôle peut être enregistrée sur le suivant.
  */
 export function useControlForm(assessment: ControlFormSource, onSave: SaveControlForm, readOnly: boolean) {
-  const [observations, setObservations] = useState(assessment.observations ?? '')
-  const [evidenceNotes, setEvidenceNotes] = useState(assessment.evidence_notes ?? '')
+  const [observations] = useState(assessment.observations ?? '')
+  const [evidenceNotes] = useState(assessment.evidence_notes ?? '')
   const [conformityLevel, setConformityLevel] = useState<string | null>(assessment.conformity_level ?? null)
+  const [naReason, setNaReason] = useState<NaReason | null>(assessment.na_reason ?? null)
+  const [naDetails, setNaDetails] = useState(assessment.na_details ?? '')
 
   const formData = useMemo<ControlFormValues>(() => ({
-    evidence_notes: evidenceNotes, observations, conformity_level: conformityLevel,
-  }), [evidenceNotes, observations, conformityLevel])
+    evidence_notes: evidenceNotes, observations, conformity_level: conformityLevel, na_reason: naReason, na_details: naDetails,
+  }), [evidenceNotes, observations, conformityLevel, naReason, naDetails])
 
   const { status, lastSavedAt, flush } = useAutosave({
     value: formData,
@@ -49,16 +56,18 @@ export function useControlForm(assessment: ControlFormSource, onSave: SaveContro
   // En lecture seule, afficher la base. En saisie, l'écran fait foi : une sauvegarde qui se
   // termine ne remplace pas ce qui a été tapé entre-temps.
   const shown = readOnly
-    ? { evidence_notes: assessment.evidence_notes ?? '', observations: assessment.observations ?? '', conformity_level: assessment.conformity_level }
+    ? { evidence_notes: assessment.evidence_notes ?? '', observations: assessment.observations ?? '', conformity_level: assessment.conformity_level, na_reason: assessment.na_reason ?? null, na_details: assessment.na_details ?? '' }
     : formData
 
   return {
     observations: shown.observations,
     evidenceNotes: shown.evidence_notes,
     conformityLevel: shown.conformity_level,
-    setObservations,
-    setEvidenceNotes,
+    naReason: shown.na_reason,
+    naDetails: shown.na_details ?? '',
     setConformityLevel,
+    setNaReason,
+    setNaDetails,
     formData,
     autosave: { status, lastSavedAt, flush },
   }

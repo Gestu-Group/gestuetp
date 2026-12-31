@@ -48,7 +48,7 @@ async function loadResults(missionId: string, frameworkId: string, signal: Abort
       return row ? [{
         id: row.assessment_id, controlId: control.id, code: control.code, name: control.name, requirement: control.description,
         domainId: domain.id, domainName: domain.name, correcting: row.correcting, level: row.conformity_level,
-        findings: row.findings, observations: row.observations,
+        findings: row.findings, observations: row.observations, naReason: row.na_reason, naDetails: row.na_details,
       }] : []
     }))
 }

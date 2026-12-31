@@ -93,7 +93,7 @@ export function AiAnalysisPanel({ aiAnalysis, onClose, onApply, onRegenerate, re
       <div className="flex items-center gap-2 px-4 py-3 border-b border-gold-200">
         <span className="w-1.5 h-1.5 rounded-full bg-gold-500 animate-pulse" />
         <h3 className="text-[11px] font-bold uppercase tracking-wide text-gold-700 inline-flex items-center gap-1.5">
-          <Sparkles size={12} /> Smart-analyse G&euml;stu IA
+          <Sparkles size={12} /> Analyse des documents
         </h3>
         <span className={`ml-auto text-[10px] font-bold px-2 py-0.5 rounded-full border ${confidencePillColor(aiAnalysis.confidence)}`}>
           Confiance {aiAnalysis.confidence}%
@@ -137,7 +137,7 @@ export function AiAnalysisPanel({ aiAnalysis, onClose, onApply, onRegenerate, re
           Constats propos&eacute;s ({aiAnalysis.findings.length})
         </p>
         {aiAnalysis.findings.length === 0 && (
-          <p className="text-[11px] italic text-gray-400">Aucun constat &mdash; conformit&eacute; totale ou non applicable.</p>
+          <p className="text-[11px] italic text-gray-400">Aucun constat : contrôle conforme ou non applicable.</p>
         )}
         {aiAnalysis.findings.map((f, idx) => (
           <div key={idx} className={`border rounded-lg px-3 py-2 ${FINDING_CARD_COLORS[f.classification]}`}>

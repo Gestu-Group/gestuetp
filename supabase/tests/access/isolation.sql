@@ -82,7 +82,7 @@ begin
         when c.typname = 'uuid' then gen_random_uuid()::text
         when c.typname in ('int2', 'int4', 'int8', 'numeric', 'float8') then '1'
         when c.typname = 'bool' then 'false' when c.typname in ('date', 'timestamptz') then now()::text
-        when c.typname in ('json', 'jsonb') then '{}' when c.typname like '\_%' then '{}' else 'test' end);
+        when c.typname in ('json', 'jsonb') then '{}' when c.typname = '_text' then '{test}' when c.typname like '\_%' then '{}' else 'test' end);
     end if;
     if x is not null then
       v := v || case when c.typname in ('json', 'jsonb') then jsonb_build_object(c.attname, x::jsonb) else jsonb_build_object(c.attname, x) end;

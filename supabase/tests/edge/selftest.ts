@@ -34,6 +34,10 @@ const MUTATIONS: Mutation[] = [
   { label: 'secret envoyé à l\'IA', file: '_shared/ai-doc-exposure.ts', from: "if ((doc.ai_secret_count ?? 0) > 0) return 'blocked'", to: '', fns: 'ai-documents,smart-analyse', expect: 'avec secret' },
   { label: 'accord du client ignoré', file: '_shared/ai-doc-exposure.ts', from: "return hasConsent ? null : 'consent_required'", to: 'return null', fns: 'smart-analyse', expect: 'accord retiré' },
   { label: 'scan pris pour un document lu', file: 'ai-documents/index.ts', from: 'uninspected: !isTextual', to: 'uninspected: false', fns: 'ai-documents', expect: 'PDF scanné, sans accord' },
+  { label: 'preuve manquante ignorée', file: '_shared/assessment-submission.ts', from: 'if (e.expected && (e.document_ids ?? []).length === 0)', to: 'if (false)', fns: 'submit-assessment,submit-assessments-bulk', expect: 'preuve manquante' },
+  { label: 'non applicable sans motif', file: '_shared/assessment-submission.ts', from: 'if (!NA_REASONS.includes(na_reason) || !na_details)', to: 'if (false)', fns: 'submit-assessment,submit-assessments-bulk', expect: 'non applicable sans motif' },
+  { label: 'contrôle prioritaire dans un lot', file: 'submit-assessments-bulk/index.ts', from: 'if (priority.has(', to: 'if (false && priority.has(', fns: 'submit-assessments-bulk', expect: 'à examiner en premier' },
+  { label: 'relance par un simple membre', file: 'remind-client/awaited.ts', from: '![assessment.auditor_id, mission.lead_auditor_id, mission.associate_id].includes(callerId)', to: 'false', fns: 'remind-client', expect: 'membre sans ce contrôle' },
   { label: 'fonction non déclarée', file: 'nouvelle-fonction/index.ts', from: '', to: '', fns: 'fx-rate,issue-measure', expect: 'absente du registre' },
 ]
 

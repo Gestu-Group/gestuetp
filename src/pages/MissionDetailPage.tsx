@@ -86,7 +86,7 @@ export function MissionDetailPage(): JSX.Element {
             onRefetch={refetch} onStarted={() => { refetch(); goTo('fieldwork') }} onGo={goTo} />
         )}
         {activeTab === 'fieldwork' && (
-          <MissionFieldworkTab key={visitKey} mission={mission} domains={domains} members={members} assignments={assignments} onRefetch={refetch} initialControlId={controlToOpen} />
+          <MissionFieldworkTab key={visitKey} mission={mission} domains={domains} assignments={assignments} excluded={excluded} onRefetch={refetch} onOpenPlanning={() => goTo('planning')} initialControlId={controlToOpen} />
         )}
         {activeTab === 'review' && userRole.isPrivileged && (
           <MissionReviewTab mission={mission} />

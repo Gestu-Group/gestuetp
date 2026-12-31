@@ -859,3 +859,32 @@ export const INDEPENDENCE_LINKS = [
   { value: 'personal', label: 'Lien familial ou personnel' },
   { value: 'financial', label: 'Intérêt financier' },
 ] as const
+
+/** Pourquoi un contrôle ne s'applique pas (migration 00424). Lu par l'équipe et par le client. */
+export const NA_REASONS = [
+  { value: 'no_activity', label: 'Activité absente chez le client' },
+  { value: 'outsourced', label: 'Géré par un prestataire hors du périmètre' },
+  { value: 'covered_elsewhere', label: 'Déjà couvert par un autre contrôle' },
+] as const
+
+/** Pourquoi un contrôle est soumis sans une preuve attendue (migration 00424). Lu par l'équipe seule. */
+export const EVIDENCE_GAP_REASONS = [
+  { value: 'seen_on_site', label: 'Vérifiée sur place, sans copie' },
+  { value: 'replaced', label: 'Un autre document la remplace' },
+  { value: 'unavailable', label: 'Le client ne peut pas la fournir' },
+] as const
+
+/** Types de constat. La priorité est proposée d'office et reste modifiable. */
+export const FINDING_TYPES = [
+  { value: 'minor_nc', label: 'Non-conformité mineure', priority: 'medium', tone: 'bg-gold-200 text-gray-900' },
+  { value: 'major_nc', label: 'Non-conformité majeure', priority: 'high', tone: 'bg-red-50 text-red-800' },
+  { value: 'observation', label: 'Point d’attention', priority: 'low', tone: 'bg-gray-100 text-gray-800' },
+  { value: 'strength', label: 'Point fort', priority: null, tone: 'bg-green-50 text-green-800' },
+] as const
+
+export const FINDING_PRIORITIES = [
+  { value: 'critical', label: 'Critique' },
+  { value: 'high', label: 'Haute' },
+  { value: 'medium', label: 'Moyenne' },
+  { value: 'low', label: 'Basse' },
+] as const

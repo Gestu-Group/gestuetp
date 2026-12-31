@@ -234,6 +234,10 @@ begin
   insert into public.audit_topics (mission_id, name) values (m.id, 'Test sujet') returning id into v_ver;
   insert into public.interview_topics (interview_id, topic_id) values (v_id, v_ver);
   insert into public.interview_reschedule_requests (interview_id, mission_id, message, requested_by) values (v_id, m.id, 'Test', pg_temp.id('approbateur'));
+  insert into public.assessment_evidence_gaps (assessment_id, reason, evidence_names, created_by) values (pg_temp.id('soumis'), 'seen_on_site', array['Test'], pg_temp.id('auditeur'));
+  delete from public.mission_evidence_requests where mission_id = m.id;
+  insert into public.mission_evidence_requests (mission_id, evidence_catalog_id, requested_by) select m.id, e.id, pg_temp.id('auditeur') from public.evidence_catalog e limit 1 returning id into v_ver;
+  insert into public.assessment_waits (assessment_id, request_id, created_by) values (pg_temp.id('brouillon'), v_ver, pg_temp.id('auditeur'));
   -- Contact en lecture seule, et questionnaires : mission en cours, mission clôturée.
   v_auth := gen_random_uuid(); v_user := gen_random_uuid();
   insert into auth.users (id, email, aud, role) values (v_auth, v_auth || '@collegue.test', 'authenticated', 'authenticated');
@@ -650,6 +654,31 @@ insert into essais (qui, quoi, attendu, sql) values
   ('seul', 'lire le calendrier d''un autre cabinet', 'refus', $q$select 1 from public.mission_calendar$q$),
   ('seul', 'lire les étapes d''une mission d''un autre cabinet', 'refus', $q$select 1 from public.client_mission_milestones(pg_temp.id('mission'))$q$),
   ('approbateur', 'lire les contrôles couverts par un entretien', 'refus', $q$select 1 from public.interview_controls$q$),
+  -- Travaux (00424)
+  ('auditeur', 'lire l''explication d''une preuve absente', 'permis', $q$select 1 from public.assessment_evidence_gaps where assessment_id = pg_temp.id('soumis')$q$),
+  ('chef', 'lire l''explication d''une preuve absente', 'permis', $q$select 1 from public.assessment_evidence_gaps where assessment_id = pg_temp.id('soumis')$q$),
+  ('partant', 'lire l''explication d''un collègue', 'refus', $q$select 1 from public.assessment_evidence_gaps$q$),
+  ('approbateur', 'lire les explications de preuves absentes', 'refus', $q$select 1 from public.assessment_evidence_gaps$q$),
+  ('seul', 'lire les explications d''un autre cabinet', 'refus', $q$select 1 from public.assessment_evidence_gaps$q$),
+  ('archive', 'lire les explications de preuves absentes', 'refus', $q$select 1 from public.assessment_evidence_gaps$q$),
+  ('auditeur', 'écrire une explication sans passer par le serveur', 'refus', $q$update public.assessment_evidence_gaps set details = 'x'$q$),
+  ('auditeur', 'lire son attente du client', 'permis', $q$select 1 from public.assessment_waits where assessment_id = pg_temp.id('brouillon')$q$),
+  ('partant', 'lire l''attente d''un collègue', 'refus', $q$select 1 from public.assessment_waits$q$),
+  ('chef', 'lire l''attente d''un collègue', 'permis', $q$select 1 from public.assessment_waits where assessment_id = pg_temp.id('brouillon')$q$),
+  ('approbateur', 'lire les contrôles en attente', 'refus', $q$select 1 from public.assessment_waits$q$),
+  ('seul', 'lire les contrôles en attente d''un autre cabinet', 'refus', $q$select 1 from public.assessment_waits$q$),
+  ('auditeur', 'lever une attente sans passer par la fonction', 'refus', $q$delete from public.assessment_waits$q$),
+  ('chef', 'reprendre le contrôle d''un collègue', 'refus', $q$select 1 where public.resume_assessment(pg_temp.id('brouillon')) = 'ok'$q$),
+  ('auditeur', 'reprendre son contrôle', 'permis', $q$select 1 where public.resume_assessment(pg_temp.id('brouillon')) = 'ok'$q$),
+  ('chef', 'mettre en attente le contrôle d''un collègue', 'refus', $q$select 1 where public.wait_for_client(pg_temp.id('brouillon')) = 'ok'$q$),
+  ('auditeur', 'motiver un contrôle non applicable', 'permis', $q$update public.control_assessments set conformity_level = 'na', na_reason = 'outsourced', na_details = 'x' where id = pg_temp.id('brouillon')$q$),
+  ('approbateur', 'lister les preuves des contrôles', 'refus', $q$select 1 from public.assessment_evidence(array[pg_temp.id('client_approved')])$q$),
+  ('seul', 'lister les preuves d''un autre cabinet', 'refus', $q$select 1 from public.assessment_evidence(array[pg_temp.id('brouillon'), pg_temp.id('soumis')])$q$),
+  ('auditeur', 'classer une demande de document', 'refus', $q$update public.mission_evidence_requests set status = 'accepted' where id = pg_temp.id('demande')$q$),
+  ('auditeur', 'rendre une preuve facultative', 'refus', $q$insert into public.mission_evidence_overrides (mission_id, evidence_name, is_essential, created_by) values (pg_temp.id('mission'), 'x', false, pg_temp.id('auditeur'))$q$),
+  ('chef', 'rendre une preuve facultative', 'permis', $q$insert into public.mission_evidence_overrides (mission_id, evidence_name, is_essential, created_by) values (pg_temp.id('mission'), 'x', false, pg_temp.id('chef'))$q$),
+  ('chef', 'rendre une preuve facultative au nom d''un collègue', 'refus', $q$insert into public.mission_evidence_overrides (mission_id, evidence_name, is_essential, created_by) values (pg_temp.id('mission'), 'x', false, pg_temp.id('auditeur'))$q$),
+  ('partant', 'lister les preuves du contrôle d''un collègue', 'refus', $q$select 1 from public.assessment_evidence(array[pg_temp.id('brouillon'), pg_temp.id('soumis')])$q$),
   -- Archivage et suppression : réservés au serveur ; la liste du portail suit le périmètre.
   ('chef', 'supprimer un compte sans passer par le serveur', 'refus', $q$select public.close_account(pg_temp.id('partant'))$q$),
   ('approbateur', 'supprimer un compte', 'refus', $q$select public.close_account(pg_temp.id('partant'))$q$),

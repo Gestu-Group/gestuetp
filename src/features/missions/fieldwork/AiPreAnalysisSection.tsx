@@ -4,11 +4,12 @@ import { readInvokeError } from '../../../lib/edgeError'
 import { useFeatureFlag } from '../../../hooks/useFeatureFlag'
 import { AiPreflightPanel } from '../../../components/ui/AiPreflightPanel'
 import { isAiSkip } from '../aiSkip'
+import { TEXT_LINK } from '../frame/frameStyles'
 import { ExcludedDocumentsNotice } from './steps/ExcludedDocumentsNotice'
 import { AiAnalysisPanel, type AiAnalysis, type AiFinding } from './steps/AiAnalysisPanel'
 import type { ConformityLevel } from '../mission-constants'
 import type { AssessmentWithControl } from '../useAuditorAssessments'
-import type { UseAssessmentFindingsReturn, NewFindingInput } from './findings/useAssessmentFindings'
+import type { NewFindingInput } from './findings/useAssessmentFindings'
 
 const MATURITY_TO_CONFORMITY: Record<string, ConformityLevel> = {
   non_conforme: 'nc',
@@ -28,18 +29,13 @@ interface AiPreAnalysisSectionProps {
   assessment: AssessmentWithControl
   observations: string
   evidenceNotes: string
-  findingsHook: UseAssessmentFindingsReturn
+  addFindings: (drafts: NewFindingInput[]) => Promise<number>
   conformityLevel: string | null
   onConformityChange: (level: ConformityLevel) => void
-  readOnly: boolean
 }
 
-/**
- * Pré-analyse IA de l'écran unique (flag smart_analyse_control) : bouton
- * « Suggestion IA » → smart-analyse → panneau de résultats applicables en
- * constats. Extrait de l'ex-AnalyserStep du wizard guidé.
- */
-export function AiPreAnalysisSection({ assessment, observations, evidenceNotes, findingsHook, conformityLevel, onConformityChange, readOnly }: AiPreAnalysisSectionProps) {
+/** Analyse des documents (réglage smart_analyse_control) : propose des constats que l'auditeur relit. */
+export function AiPreAnalysisSection({ assessment, observations, evidenceNotes, addFindings, conformityLevel, onConformityChange }: AiPreAnalysisSectionProps) {
   const [aiLoading, setAiLoading] = useState(false)
   const [aiAnalysis, setAiAnalysis] = useState<AiAnalysis | null>(null)
   const [aiSkip, setAiSkip] = useState<string | null>(null)
@@ -76,7 +72,7 @@ export function AiPreAnalysisSection({ assessment, observations, evidenceNotes, 
       const detail = await readInvokeError(fnErr, data, 'Analyse IA indisponible.')
       console.warn('smart-analyse fallback:', detail)
       setAiAnalysis({
-        analysis_summary: 'Analyse IA indisponible. Vous pouvez ajouter manuellement vos constats.',
+        analysis_summary: 'L’analyse n’est pas disponible. Vous pouvez saisir vos constats.',
         confidence: 0,
         maturity_level: 'partiel',
         maturity_justification: '',
@@ -110,7 +106,7 @@ export function AiPreAnalysisSection({ assessment, observations, evidenceNotes, 
       proposed_deadline: f.proposed_deadline_days != null ? todayPlusDays(f.proposed_deadline_days) : null,
       ai_generated: true,
     }))
-    const inserted = await findingsHook.bulkInsertFromAi(drafts)
+    const inserted = await addFindings(drafts)
     if (inserted > 0 && !conformityLevel) {
       // Priorité : suggested_conformity_level (dérivé serveur, matrice métier) ;
       // fallback : MATURITY_TO_CONFORMITY (mapping legacy depuis maturity_level).
@@ -122,14 +118,9 @@ export function AiPreAnalysisSection({ assessment, observations, evidenceNotes, 
 
   return (
     <div className="space-y-3">
-      {!readOnly && !aiFlag.loading && aiFlag.enabled && !aiAnalysis && (
-        <button
-          onClick={() => void handleAiSuggest()}
-          disabled={aiLoading}
-          className="text-[11px] font-semibold text-forest-900 bg-gold-500 hover:bg-gold-600 px-3 py-1.5 rounded-lg disabled:opacity-50 flex items-center gap-1.5 transition-colors"
-        >
-          {aiLoading && <span className="w-3 h-3 border-2 border-forest-900/30 border-t-forest-900 rounded-full animate-spin" />}
-          {aiLoading ? 'Analyse...' : '✳ Laisser l’IA pré-analyser'}
+      {!aiFlag.loading && !aiAnalysis && (
+        <button type="button" onClick={() => void handleAiSuggest()} disabled={aiLoading} className={TEXT_LINK}>
+          {aiLoading ? 'Analyse des documents en cours...' : 'Analyser les documents pour m’aider'}
         </button>
       )}
 
