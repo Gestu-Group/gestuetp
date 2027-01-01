@@ -1,9 +1,9 @@
-import { FilterBar } from '../../../components/filters/FilterBar'
-import type { FilterDef, FiltersState, FilterOption } from '../../../components/filters/useFilters'
-import { isActionLate } from './actionState'
-import { ACTION_STATUSES } from './actionStatus'
-import type { CARStatus } from '../../../types/database.types'
-import { getEffectiveClassification, type ActionPlanCAR } from '../../reports/generateActionPlanXLSX'
+import { FilterBar } from '../../components/filters/FilterBar'
+import type { FilterDef, FiltersState, FilterOption } from '../../components/filters/useFilters'
+import { isActionLate } from '../missions/action-plan/actionState'
+import { ACTION_STATUSES } from '../missions/action-plan/actionStatus'
+import type { CARStatus } from '../../types/database.types'
+import { getEffectiveClassification, type ActionPlanCAR } from '../reports/generateActionPlanXLSX'
 
 export interface ActionPlanFilterState {
   status: 'all' | CARStatus | 'overdue'
@@ -17,7 +17,8 @@ interface ActionPlanFiltersProps {
 }
 
 const STATUS_OPTIONS: FilterOption[] = [
-  ...ACTION_STATUSES.map(({ value, label }) => ({ value, label })), { value: 'overdue', label: 'En retard' },
+  // Un plan simplement remis n'est pas suivi : il n'apparaît pas ici.
+  ...ACTION_STATUSES.filter((s) => s.value !== 'delivered').map(({ value, label }) => ({ value, label })), { value: 'overdue', label: 'En retard' },
 ]
 const CLASS_OPTIONS: FilterOption[] = [
   { value: 'major_nc', label: 'NC majeures' }, { value: 'minor_nc', label: 'NC mineures' }, { value: 'observation', label: 'Observations' },

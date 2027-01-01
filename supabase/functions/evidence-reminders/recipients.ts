@@ -11,12 +11,13 @@ const COLUMNS = 'id, first_name, email, email_preferences(reminders_enabled, uns
 
 /**
  * Contacts invités sur la mission avec le droit de déposer (contributeur ou approbateur).
- * À défaut, le plus ancien compte actif de l'organisation cliente : une seule personne, jamais toute l'équipe.
+ * À défaut, et seulement si `fallback`, le plus ancien compte actif de l'organisation cliente : une seule personne, jamais toute l'équipe.
  */
 export async function findRecipients(
   admin: SupabaseClient,
   missionId: string,
   clientOrgId: string,
+  fallback = true,
 ): Promise<Recipient[]> {
   const { data, error } = await admin
     .from('client_mission_access')
@@ -29,7 +30,7 @@ export async function findRecipients(
   // Relations imbriquées non typées : forme fixée par le select ci-dessus.
   const contacts = (data ?? []) as unknown as { client_portal_contacts: { users: Recipient } }[]
   const byId = new Map(contacts.map((c) => [c.client_portal_contacts.users.id, c.client_portal_contacts.users]))
-  if (byId.size > 0) return [...byId.values()]
+  if (byId.size > 0 || !fallback) return [...byId.values()]
 
   const { data: members, error: membersError } = await admin
     .from('users').select(COLUMNS).eq('organization_id', clientOrgId).eq('is_active', true)

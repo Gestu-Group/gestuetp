@@ -3,9 +3,9 @@ import { ProofFiles } from './ProofFiles'
 import type { ActionEventsState } from './useActionEvents'
 
 const TITLES: Record<CorrectiveActionEvent['kind'], string> = {
-  responded: 'Réponse du client', precision: 'Précision demandée', rejected: 'Réponse non retenue', accepted: 'Plan accepté',
+  responded: 'Réponse du client', precision: 'Précision demandée', rejected: 'Réponse non retenue', accepted: 'Réponse acceptée',
   proof_submitted: 'Preuve envoyée par le client', proof_accepted: 'Preuve acceptée, action terminée', proof_rejected: 'Preuve insuffisante',
-  closed_without_proof: 'Action close sans preuve',
+  closed_without_proof: 'Action terminée sans preuve',
 }
 /** Côté client, ses propres envois sont « les vôtres ». */
 const OWN_TITLES: Partial<typeof TITLES> = { responded: 'Votre réponse envoyée', proof_submitted: 'Votre preuve envoyée' }

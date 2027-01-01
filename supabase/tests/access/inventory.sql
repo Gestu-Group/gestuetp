@@ -10,7 +10,10 @@ fonctions_admises (nom, raison) as (values
   ('get_subsidiary_ids', 'utilisée par les écrans de groupe ; ne renvoie que des identifiants'),
   ('org_has_capability', 'indique seulement si un module est actif'),
   ('check_mission_quota', 'appelée par un déclencheur ; ne renvoie que des compteurs'),
-  ('check_user_quota', 'appelée par un déclencheur ; ne renvoie que des compteurs')
+  ('check_user_quota', 'appelée par un déclencheur ; ne renvoie que des compteurs'),
+  ('prepare_action_plan', 'vérifie l''appelant dans action_plan_refusal'),
+  ('set_action_plan_options', 'vérifie l''appelant dans action_plan_refusal'),
+  ('action_reminders_active', 'indique seulement si la tâche de rappel est planifiée')
 ),
 -- Tables fermées à tous : RLS active sans aucune règle, lues seulement par le serveur.
 tables_serveur (nom) as (values

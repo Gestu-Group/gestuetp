@@ -816,8 +816,21 @@ export const POLICY_EVIDENCE_WEIGHT: Record<PolicyEvidenceStrength, number> = { 
 // Poids du facteur de maturité de gouvernance (Policy) dans le coefficient conservateur.
 export const POLICY_MATURITY_WEIGHT = 0.15
 
+/** Longueur d'un message sur une action, la même côté serveur. */
+export const ACTION_TEXT_MAX = 2000
 /** Délai laissé au client pour répondre à une action corrective, en jours (generate-action-plan accepte 1 à 90). */
 export const ACTION_RESPONSE_DAYS = [7, 10, 15, 21, 30] as const
+/** Échéances proposées, en jours après l'envoi du plan (mêmes valeurs dans send_action_plan). */
+export const ACTION_DEADLINE_DAYS = { major: 30, other: 90 } as const
+
+/** Motifs pour retirer une action du plan. « Autre motif » demande une précision. */
+export const PLAN_REMOVAL_REASONS = [
+  { value: 'already_fixed', label: 'Déjà corrigé avant la clôture' },
+  { value: 'risk_accepted', label: 'Risque accepté par le client' },
+  { value: 'other_plan', label: 'Suivi dans un autre plan' },
+  { value: 'other', label: 'Autre motif' },
+] as const
+
 export const ACTION_RESPONSE_DAYS_DEFAULT = 15
 
 /** Délai laissé au client pour envoyer un document, en jours (request-evidence accepte 1 à 90). */

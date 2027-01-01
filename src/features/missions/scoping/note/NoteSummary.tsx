@@ -14,6 +14,10 @@ interface NoteSummaryProps {
   controls: number
   excluded: number
   people: { team: number; contacts: number }
+  /** Plan d'action suivi ; null s'il n'est pas lu. */
+  followUp: boolean | null
+  /** Contrôle d'un régulateur : le suivi n'est pas un choix. */
+  followUpFixed: boolean
   dates: { start: string | null; end: string | null }
   texts: { commitments: string; limits: string }
   exclusions: ScopingNoteContent['exclusions']
@@ -22,7 +26,7 @@ interface NoteSummaryProps {
 }
 
 /** Ce que la note reprend du cadrage, avec un accès direct à chaque partie. */
-export function NoteSummary({ missionId, scope, controls, excluded, people, dates, texts, exclusions, onGo, onEditDate }: NoteSummaryProps): JSX.Element {
+export function NoteSummary({ missionId, scope, controls, excluded, people, followUp, followUpFixed, dates, texts, exclusions, onGo, onEditDate }: NoteSummaryProps): JSX.Element {
   const period = scope && periodLabel(scope.period_start, scope.period_end)
   const audited = scope ? [plural(scope.entities.length, 'entité', 'entités'), plural(scope.sites.length, 'site', 'sites'), plural(scope.systems.length, 'système', 'systèmes'), period?.toLowerCase()].filter(Boolean).join(', ') : 'À compléter'
   const rows: { label: string; detail: string; onEdit?: () => void }[] = [
@@ -31,6 +35,7 @@ export function NoteSummary({ missionId, scope, controls, excluded, people, date
     { label: 'Contrôles', detail: `${controls} inclus${excluded > 0 ? `, ${plural(excluded, 'exclu avec son motif', 'exclus avec leur motif')}` : ''}`, onEdit: () => onGo('scope') },
     { label: 'Équipe et interlocuteurs', detail: `${plural(people.team, 'personne', 'personnes')} dans l’équipe, ${plural(people.contacts, 'interlocuteur', 'interlocuteurs')}`, onEdit: () => onGo('actors') },
     { label: 'Calendrier', detail: periodLabel(dates.start, dates.end) ?? 'Dates non renseignées', onEdit: onEditDate },
+    ...(followUp === null ? [] : [{ label: 'Après l’audit', detail: followUp ? 'Plan d’action suivi avec le client' : 'Plan d’action remis, sans suivi', onEdit: followUpFixed ? undefined : () => onGo('mission') }]),
   ]
   const load = async (): Promise<{ content: NonNullable<Awaited<ReturnType<typeof previewNote>>>; agreement: null } | null> => {
     const content = await previewNote(missionId, texts.commitments, texts.limits)

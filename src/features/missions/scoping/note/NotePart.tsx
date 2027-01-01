@@ -47,7 +47,7 @@ export function NotePart({ mission, audience, scope, notes, controls, excluded, 
   if (closed) return <p className="rounded-xl border border-gray-300 bg-white p-5 text-[13px] text-gray-800">Aucune note de cadrage n&rsquo;a été partagée pour cette mission.</p>
   return (
     <div className="space-y-4">
-      <NoteSummary missionId={mission.id} scope={scope} controls={controls} excluded={excluded} people={people} dates={{ start: mission.start_date, end: mission.end_date }} texts={texts} exclusions={sharing.current?.exclusions ?? []} onGo={onGo} onEditDate={onEditDate} />
+      <NoteSummary missionId={mission.id} scope={scope} controls={controls} excluded={excluded} people={people} followUp={sharing.current && (sharing.current.follow_up ?? true)} followUpFixed={audience === 'information'} dates={{ start: mission.start_date, end: mission.end_date }} texts={texts} exclusions={sharing.current?.exclusions ?? []} onGo={onGo} onEditDate={onEditDate} />
       <NoteShareForm audience={audience} version={(last?.version ?? 0) + 1} hasObjectives={Boolean(scope?.objectives)} texts={texts} onTexts={(patch) => onDraft({ ...texts, ...patch })} sharing={sharing}
         onWriteObjectives={() => onGo('mission')} onInvite={onInvite} onCancel={last ? () => { onDraft(null); setWriting(false) } : undefined}
         onDone={(informed) => {

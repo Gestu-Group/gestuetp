@@ -19,7 +19,7 @@ export function PlanHeader({ counts, canContribute, exporting, onExport }: Props
       : counts['en-examen'] > 0 ? 'Vos envois sont chez l\'équipe d\'audit' : 'Toutes vos actions sont terminées'
   const text = toAnswer + toDo === 0
     ? counts['en-examen'] > 0 ? 'Vous serez prévenu dès qu\'elle aura pris une décision.' : 'Vous n\'avez plus rien à faire ici.'
-    : canContribute ? toAnswer === 0 ? 'L\'équipe d\'audit a accepté votre plan. Réalisez chaque action, puis envoyez la preuve.'
+    : canContribute ? toAnswer === 0 ? 'L\'équipe d\'audit a accepté vos réponses. Réalisez chaque action, puis envoyez la preuve.'
       : 'Dites à l\'équipe d\'audit ce que vous comptez faire et pour quand. Une fois votre plan accepté, vous réalisez l\'action et vous envoyez la preuve.'
       : 'Une personne Contributeur ou Approbateur répond pour votre organisation. Vous pouvez suivre l\'avancement.'
   return (
@@ -32,7 +32,7 @@ export function PlanHeader({ counts, canContribute, exporting, onExport }: Props
         </div>
         <div className="flex items-center gap-1.5 text-[12.5px] text-gray-600 mt-2">
           {plural(counts.terminees, 'action terminée', 'actions terminées')} sur {counts.total}
-          <InfoPopover text="Une action est terminée quand l'équipe d'audit a vérifié votre preuve, ou l'a close elle-même." />
+          <InfoPopover text="Une action est terminée quand l'équipe d'audit a vérifié votre preuve, ou l'a terminée elle-même en expliquant pourquoi." />
         </div>
       </div>
       <button type="button" onClick={onExport} disabled={exporting}

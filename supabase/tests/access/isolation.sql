@@ -116,6 +116,7 @@ begin
       select coalesce(jsonb_object_agg(key, coalesce(v_vars -> (value #>> '{}'), value)), '{}') into v_over from jsonb_each(coalesce(t.prive, '{}'));
       s := s || v_over;
       if t.relname = 'mission_review_agreements' then s := s || jsonb_build_object('requested_at', now()); end if;  -- demande ou accord : une date au moins
+      if t.relname = 'action_plan_items' then s := s || jsonb_build_object('state', 'kept', 'removal_reason', null); end if;  -- un motif seulement si l'action est retirée
       if s ? 'slug' then s := s || jsonb_build_object('slug', gen_random_uuid()); end if;
       if s ? 'code' then s := s || jsonb_build_object('code', left(gen_random_uuid()::text, 8)); end if;
       select string_agg(quote_ident(attname), ', ') into v_cols from pg_attribute

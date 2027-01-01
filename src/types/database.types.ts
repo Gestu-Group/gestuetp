@@ -803,8 +803,8 @@ export interface ControlAssessmentInsert {
 }
 
 export type FindingClassification = 'major_nc' | 'minor_nc' | 'observation' | 'strength'
-/** in_progress : plan accepté, action à réaliser. proof_submitted : preuve à vérifier. Migration 00408. */
-export type CARStatus = 'open' | 'client_responded' | 'in_progress' | 'proof_submitted' | 'verified' | 'closed'
+/** in_progress : plan accepté, action à réaliser. proof_submitted : preuve à vérifier. Migration 00408. delivered : remise sans suivi. Migration 00426. */
+export type CARStatus = 'open' | 'client_responded' | 'in_progress' | 'proof_submitted' | 'verified' | 'closed' | 'delivered'
 export type CARVerification = 'pending' | 'accepted' | 'rejected'
 export type AuditConclusion = 'conformant' | 'partially_conformant' | 'non_conformant'
 
@@ -816,6 +816,46 @@ export interface ControlAssessmentUpdate {
   conformity_override_reason?: string | null
   na_reason?: NaReason | null
   na_details?: string | null
+}
+
+export interface CoveredFinding {
+  control_code: string | null
+  control_name: string | null
+  classification: string
+  description: string | null
+  risk: string | null
+  recommendation: string | null
+}
+
+/** Plan d'action d'une mission (migration 00426). Sans ligne : plan suivi, pas encore préparé. */
+export interface MissionActionPlan {
+  /** Actions proposées à partir des écarts ; null tant que personne n'a ouvert le plan. */
+  prepared_at: string | null
+  mission_id: string
+  follow_up: boolean
+  reminders: boolean
+  sent_at: string | null
+  sent_by: string | null
+  sent_by_name: string | null
+  follow_up_opened_at: string | null
+  updated_at: string
+}
+
+export type PlanRemovalReason = 'already_fixed' | 'risk_accepted' | 'other_plan' | 'other'
+
+/** Action en préparation, lue par l'équipe seule (migration 00426). */
+export interface ActionPlanItem {
+  id: string
+  mission_id: string
+  title: string
+  deadline: string | null
+  state: 'kept' | 'optional' | 'removed'
+  removal_reason: PlanRemovalReason | null
+  removal_note: string | null
+  decided_by: string | null
+  action_id: string | null
+  created_at: string
+  updated_at: string
 }
 
 export interface CorrectiveActionRequest {
@@ -835,6 +875,11 @@ export interface CorrectiveActionRequest {
   control_code: string | null
   control_name: string | null
   description: string
+  /** Ce que le client doit faire. Null pour les actions créées avant la migration 00426. */
+  title: string | null
+  /** Écarts couverts, copiés à l'envoi du plan ; vide avant la migration 00426. */
+  covered_findings: CoveredFinding[]
+  last_reminder_at: string | null
   normative_reference: string | null
   deadline: string | null
   client_root_cause: string | null
@@ -1549,6 +1594,8 @@ export interface ScopingNoteContent {
   out_of_scope: string | null
   commitments: string | null
   limits: string | null
+  /** Plan d'action suivi avec le client, ou simplement remis. Absent des notes partagées avant la migration 00426. */
+  follow_up?: boolean
   lead_label: string
   associate_label: string
   domains: { code: string; name: string; total: number; included: number }[]
@@ -2744,6 +2791,18 @@ export interface Database {
         Update: never & Rec
         Relationships: []
       }
+      mission_action_plans: {
+        Row: MissionActionPlan & Rec
+        Insert: never & Rec
+        Update: never & Rec
+        Relationships: []
+      }
+      action_plan_items: {
+        Row: ActionPlanItem & Rec
+        Insert: never & Rec
+        Update: never & Rec
+        Relationships: []
+      }
       mission_review_agreements: {
         Row: MissionReviewAgreement & Rec
         Insert: never & Rec
@@ -2851,6 +2910,11 @@ export interface Database {
     Functions: {
       assessment_evidence: { Args: { p_assessments: string[] }; Returns: AssessmentEvidenceRow[] }
       wait_for_client: { Args: { p_assessment: string }; Returns: string }
+      prepare_action_plan: { Args: { p_mission_id: string }; Returns: string }
+      save_action_plan_item: { Args: { p_item_id: string; p_expected: string; p_title: string; p_deadline: string | null; p_finding_ids: string[] }; Returns: string }
+      decide_action_plan_item: { Args: { p_item_id: string; p_expected: string; p_state: string; p_reason: string | null; p_note: string | null }; Returns: string }
+      set_action_plan_options: { Args: { p_mission_id: string; p_follow_up: boolean | null; p_reminders: boolean | null }; Returns: string }
+      action_reminders_active: { Args: Record<string, never>; Returns: boolean }
       resume_assessment: { Args: { p_assessment: string }; Returns: string }
       portal_users: { Args: { p_org?: string; p_mission?: string }; Returns: PortalUser[] }
       save_mission_scope: { Args: { p_mission_id: string; p_expected: string | null; p_scope: Record<string, unknown> }; Returns: { status: string; updated_at?: string } }

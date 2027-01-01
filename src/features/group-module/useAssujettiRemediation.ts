@@ -60,11 +60,11 @@ export function useAssujettiRemediation(missionIds: string[], entityId: string |
       type CarRaw = { id: string; code: string; finding_classification: string; control_code: string | null; description: string; status: string; verification_status: string; deadline: string | null; client_target_date: string | null }
       const raw: CarRaw[] = []
       if (ids.length > 0) {
-        const { data: mc, error: mcErr } = await supabase.from('corrective_action_requests').select(sel).in('mission_id', ids).abortSignal(ac.signal)
+        const { data: mc, error: mcErr } = await supabase.from('corrective_action_requests').select(sel).in('mission_id', ids).neq('status', 'delivered').abortSignal(ac.signal)
         if (mcErr) console.error('[useAssujettiRemediation] CAR mission:', mcErr.message)
         raw.push(...((mc ?? []) as CarRaw[]))
       }
-      const { data: xc, error: xcErr } = await supabase.from('corrective_action_requests').select(sel).eq('entity_id', entityId).abortSignal(ac.signal)
+      const { data: xc, error: xcErr } = await supabase.from('corrective_action_requests').select(sel).eq('entity_id', entityId).neq('status', 'delivered').abortSignal(ac.signal)
       if (xcErr) console.error('[useAssujettiRemediation] CAR manuel:', xcErr.message)
       raw.push(...((xc ?? []) as CarRaw[]))
       if (ac.signal.aborted) return

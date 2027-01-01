@@ -6,6 +6,7 @@ import { useMissionProgress } from '../features/missions/useMissionProgress'
 import { useMissionUserRole } from '../features/missions/useMissionUserRole'
 import { parsePlanningTab, parseScopingTab, type MissionTab, type ScopingTab } from '../features/missions/missionTab'
 import { useMissionFollowUp } from '../features/missions/client-review/useMissionFollowUp'
+import { useActionPlan } from '../features/missions/action-plan/useActionPlan'
 import { useMissionTab } from '../features/missions/useMissionTab'
 import { useMissionExclusions } from '../features/missions/planning/useMissionExclusions'
 import { MissionDateDialog } from '../features/missions/frame/MissionDateDialog'
@@ -35,6 +36,7 @@ export function MissionDetailPage(): JSX.Element {
   const { assessments: allAssessments, loading: allLoading, failed, refetch: refetchAllAssessments } = useAllAssessments(id, activeTab)
   const followUp = useMissionFollowUp(mission, userRole.isPrivileged, activeTab)
   const { refetch: refetchFollowUp } = followUp
+  const plan = useActionPlan(mission?.id, mission?.status === 'closure', activeTab)
   const refetch = useCallback(() => { refetchMission(); refetchAllAssessments(); refetchFollowUp() }, [refetchMission, refetchAllAssessments, refetchFollowUp])
   const controlToOpen = allAssessments.find((a) => a.id === assessmentId)?.control_id
   const targetLoading = choosing || (Boolean(assessmentId) && allLoading && allAssessments.length === 0)
@@ -45,7 +47,7 @@ export function MissionDetailPage(): JSX.Element {
   // Les exclusions se modifient dans le cadrage : on les relit en changeant d'écran.
   const excluded = useMissionExclusions(id, activeTab)
   const progress = useMissionProgress({
-    mission, assignments, domains, excluded, assessments: allAssessments, role: userRole, followUp: followUp.data,
+    mission, assignments, domains, excluded, assessments: allAssessments, role: userRole, followUp: followUp.data, plan: plan.data,
     known: !failed && !(allLoading && allAssessments.length === 0),
   })
 
@@ -104,7 +106,7 @@ export function MissionDetailPage(): JSX.Element {
             followUp={followUp} onRefetch={refetch} onGo={goTo} />
         )}
         {activeTab === 'action_plan' && (
-          <MissionActionPlanTab mission={mission} />
+          <MissionActionPlanTab mission={mission} role={userRole} api={plan} next={progress.nextAction(null)} onGo={(t) => goTo(t.tab, t.sub)} />
         )}
       </div>
       {editingDate && <MissionDateDialog mission={mission} onClose={() => setEditingDate(false)} onSaved={refetchMission} />}
