@@ -1,6 +1,8 @@
 import { useCallback, useState } from 'react'
 import { invokeEdgeFunction } from '../../../lib/invokeEdgeFunction'
 import { supabase } from '../../../lib/supabase'
+import { loadAuditReportData } from '../../reports/loadAuditReportData'
+import { reportFailure } from '../../reports/reportFailure'
 import type { MissionDetail } from '../useMissionDetail'
 
 export interface ClosureActions {
@@ -46,20 +48,14 @@ export function useClosureActions(missionId: string): ClosureActions {
     run(action === 'close' ? 'Clôture de la mission' : 'Envoi', async () => { await call(missionId, action, body) }), [missionId, run])
 
   const saveReport = useCallback<ClosureActions['saveReport']>((mission, deliver) => run('Préparation du rapport final', async () => {
-    let file: Blob
-    try {
-      // Le moteur PDF ne se charge qu'ici.
-      const [{ loadAuditReportData }, { buildAuditReportInWorker }] = await Promise.all([
-        import('../../reports/loadAuditReportData'), import('../../reports/runAuditReportPdfInWorker'),
-      ])
-      file = (await buildAuditReportInWorker(await loadAuditReportData({ ...mission, status: 'closure' }))).blob
-    } catch (err) {
-      console.error('final report:', err instanceof Error ? err.message : err)
-      throw new Error('Le rapport final n’a pas pu être préparé. Réessayez dans un instant.')
-    }
+    // Le moteur PDF ne se charge qu'ici.
+    const loaded = import('../../reports/runAuditReportPdfInWorker')
+    loaded.catch(() => undefined) // l'échec est traité plus bas, à la mise en page
+    const data = await loadAuditReportData({ ...mission, status: 'closure' }).catch((err: unknown) => { throw reportFailure('read', err) })
+    const { blob: file } = await loaded.then(({ buildAuditReportInWorker }) => buildAuditReportInWorker(data)).catch((err: unknown) => { throw reportFailure('build', err) })
     const { path, token } = await call<{ path: string; token: string }>(missionId, 'prepare_report')
     const { error: uploadError } = await supabase.storage.from('mission-reports').uploadToSignedUrl(path, token, file, { contentType: 'application/pdf' })
-    if (uploadError) { console.error('final report upload:', uploadError.message); throw new Error(UNREACHABLE) }
+    if (uploadError) throw reportFailure('upload', uploadError)
     await call(missionId, 'save_report', { path, deliver })
   }), [missionId, run])
 

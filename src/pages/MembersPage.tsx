@@ -4,13 +4,14 @@ import { supabase } from '../lib/supabase'
 import { readInvokeError } from '../lib/edgeError'
 import { useMembers } from '../features/members/useMembers'
 import { usePlatformRoles } from '../features/members/usePlatformRoles'
-import { useToggleMemberStatus } from '../features/members/useToggleMemberStatus'
+import { AccountActionDialog, type PendingAction } from '../features/accounts/AccountActionDialog'
 import { useCabinetPermissions } from '../hooks/useCabinetPermissions'
 import { useMyCabinetQuotas } from '../hooks/useMyCabinetQuotas'
 import { useToast } from '../hooks/useToast'
 import { QuotaInlineBar, isQuotaReached } from '../components/quotas/QuotaInlineBar'
 import { MemberTable } from '../features/members/MemberTable'
-import { MemberSearchBar } from '../features/members/MemberSearchBar'
+import { FilterBar } from '../components/filters/FilterBar'
+import { useFilters, type FilterDef } from '../components/filters/useFilters'
 import { InviteMemberModal } from '../features/members/InviteMemberModal'
 import { RoleAssignmentModal } from '../features/members/RoleAssignmentModal'
 import { MemberProfileDrawer } from '../features/members/MemberProfileDrawer'
@@ -18,75 +19,46 @@ import { ResetPasswordModal } from '../features/members/ResetPasswordModal'
 import { ConfirmDialog } from '../features/members/ConfirmDialog'
 import { LoadingSpinner } from '../components/ui/LoadingSpinner'
 import { ErrorAlert } from '../components/ui/ErrorAlert'
-import type { MemberWithRoles, MemberFilterStatus } from '../features/members/types'
+import type { MemberWithRoles } from '../features/members/types'
 
 export function MembersPage() {
   const { members, loading, error, refetch } = useMembers()
   const { roles } = usePlatformRoles()
-  const { toggleStatus } = useToggleMemberStatus(refetch)
   const { canManageMembers, canManageRoles } = useCabinetPermissions()
   const { quotas, refetch: refetchQuotas } = useMyCabinetQuotas()
   const toast = useToast()
 
   const userQuotaReached = quotas !== null && !quotas.isPlatformOrg && isQuotaReached(quotas.currentActiveUsers, quotas.maxUsers)
-  const onInviteSuccess = useCallback(() => { refetch(); refetchQuotas() }, [refetch, refetchQuotas])
+  const onAccountChanged = useCallback(() => { refetch(); refetchQuotas() }, [refetch, refetchQuotas])
 
   // Modals
   const [inviteOpen, setInviteOpen] = useState(false)
   const [selectedMember, setSelectedMember] = useState<MemberWithRoles | null>(null)
   const [profileMember, setProfileMember] = useState<MemberWithRoles | null>(null)
-  const [confirmTarget, setConfirmTarget] = useState<MemberWithRoles | null>(null)
+  const [pending, setPending] = useState<PendingAction | null>(null)
   const [resendTarget, setResendTarget] = useState<MemberWithRoles | null>(null)
   const [resetPwTarget, setResetPwTarget] = useState<MemberWithRoles | null>(null)
 
-  // Search & filters
+  // Recherche & filtres (standard plateforme : FilterBar + useFilters)
   const [search, setSearch] = useState('')
-  const [statusFilter, setStatusFilter] = useState<MemberFilterStatus>('all')
-  const [roleFilter, setRoleFilter] = useState('')
+  const filterDefs = useMemo<FilterDef[]>(() => [
+    { key: 'statut', label: 'Statut', type: 'select', options: [{ value: 'archived', label: 'Archivés' }, { value: 'all', label: 'Tous' }] },
+    { key: 'role', label: 'Rôle', type: 'select', options: roles.map((r) => ({ value: r.id, label: r.name })) },
+  ], [roles])
+  const f = useFilters(filterDefs)
 
   const filteredMembers = useMemo(() => {
     let result = members
-
-    // Text search
     if (search.trim()) {
       const q = search.toLowerCase()
-      result = result.filter(
-        (m) =>
-          m.first_name.toLowerCase().includes(q) ||
-          m.last_name.toLowerCase().includes(q) ||
-          m.email.toLowerCase().includes(q)
-      )
+      result = result.filter((m) => m.first_name.toLowerCase().includes(q) || m.last_name.toLowerCase().includes(q) || m.email.toLowerCase().includes(q))
     }
-
-    // Status filter
-    if (statusFilter === 'active') {
-      result = result.filter((m) => m.is_active)
-    } else if (statusFilter === 'inactive') {
-      result = result.filter((m) => !m.is_active)
-    }
-
-    // Role filter
-    if (roleFilter) {
-      result = result.filter((m) => m.roles.some((r) => r.id === roleFilter))
-    }
-
+    if (f.values.statut !== 'all') result = result.filter((m) => m.is_active === (f.values.statut !== 'archived'))
+    if (f.values.role) result = result.filter((m) => m.roles.some((r) => r.id === f.values.role))
     return result
-  }, [members, search, statusFilter, roleFilter])
+  }, [members, search, f.values])
 
-  const handleToggleStatus = useCallback((member: MemberWithRoles) => {
-    setConfirmTarget(member)
-  }, [])
-
-  const confirmToggleStatus = useCallback(async () => {
-    if (!confirmTarget) return
-    const res = await toggleStatus(confirmTarget.id, !confirmTarget.is_active)
-    if (!res.ok) {
-      toast.error('Modification impossible', { description: res.error })
-    } else {
-      refetchQuotas()
-    }
-    setConfirmTarget(null)
-  }, [confirmTarget, toggleStatus, toast, refetchQuotas])
+  const archivedCount = members.filter((m) => !m.is_active).length
 
   const handleResendInvite = useCallback((member: MemberWithRoles) => {
     setResendTarget(member)
@@ -118,14 +90,14 @@ export function MembersPage() {
   return (
     <div>
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 data-tour="members-header" className="text-xl font-semibold text-gray-900">Membres</h2>
           <p className="mt-1 text-sm text-gray-600">
             G&eacute;rez les membres de votre organisation.
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           {quotas && !quotas.isPlatformOrg && (
             <QuotaInlineBar
               icon={<Users size={14} />}
@@ -143,7 +115,7 @@ export function MembersPage() {
                 : 'bg-forest-700 text-white hover:bg-forest-900'}`}
               onClick={() => {
                 if (userQuotaReached) {
-                  toast.error('Quota utilisateurs atteint', { description: `${quotas?.currentActiveUsers} / ${quotas?.maxUsers} membres actifs. Désactivez un membre ou faites évoluer le plan.` })
+                  toast.error('Quota utilisateurs atteint', { description: `${quotas?.currentActiveUsers} / ${quotas?.maxUsers} membres actifs. Archivez un membre ou faites évoluer le plan.` })
                   return
                 }
                 setInviteOpen(true)
@@ -156,23 +128,15 @@ export function MembersPage() {
         </div>
       </div>
 
-      {/* Search & Filters */}
+      {/* Recherche & filtres */}
       <div className="mt-4">
-        <MemberSearchBar
-          search={search}
-          onSearchChange={setSearch}
-          statusFilter={statusFilter}
-          onStatusFilterChange={setStatusFilter}
-          roleFilter={roleFilter}
-          onRoleFilterChange={setRoleFilter}
-          roleOptions={roles.map((r) => ({ id: r.id, name: r.name }))}
-        />
+        <FilterBar defs={filterDefs} state={f} search={{ value: search, onChange: setSearch, placeholder: 'Rechercher un membre (nom, email)...' }} />
       </div>
 
       {/* Count */}
-      <p className="mt-3 text-xs text-gray-400">
+      <p className="mt-3 text-[13px] text-gray-600">
         {filteredMembers.length} membre{filteredMembers.length !== 1 ? 's' : ''}
-        {filteredMembers.length !== members.length && ` sur ${members.length}`}
+        {archivedCount > 0 && !f.values.statut && `, ${archivedCount} archivé${archivedCount > 1 ? 's' : ''} à retrouver dans les filtres`}
       </p>
 
       {/* Table */}
@@ -182,7 +146,7 @@ export function MembersPage() {
           canManageMembers={canManageMembers}
           canManageRoles={canManageRoles}
           onAssignRole={(member) => setSelectedMember(member)}
-          onToggleStatus={handleToggleStatus}
+          onAccountAction={(member, action) => setPending({ action, kind: 'member', name: `${member.first_name} ${member.last_name}`.trim(), target_user_id: member.id })}
           onResendInvite={handleResendInvite}
           onViewProfile={(member) => setProfileMember(member)}
           onResetPassword={(member) => setResetPwTarget(member)}
@@ -193,7 +157,7 @@ export function MembersPage() {
       <InviteMemberModal
         open={inviteOpen}
         onClose={() => setInviteOpen(false)}
-        onSuccess={onInviteSuccess}
+        onSuccess={onAccountChanged}
       />
 
       {selectedMember && (
@@ -213,22 +177,7 @@ export function MembersPage() {
         />
       )}
 
-      {/* Confirm deactivation */}
-      {confirmTarget && (
-        <ConfirmDialog
-          open={!!confirmTarget}
-          title={confirmTarget.is_active ? 'D\u00e9sactiver le membre' : 'R\u00e9activer le membre'}
-          message={
-            confirmTarget.is_active
-              ? `\u00cates-vous s\u00fbr de vouloir d\u00e9sactiver ${confirmTarget.first_name} ${confirmTarget.last_name}\u00a0? Ce membre ne pourra plus se connecter.`
-              : `R\u00e9activer ${confirmTarget.first_name} ${confirmTarget.last_name}\u00a0? Ce membre pourra \u00e0 nouveau se connecter.`
-          }
-          confirmLabel={confirmTarget.is_active ? 'D\u00e9sactiver' : 'R\u00e9activer'}
-          danger={confirmTarget.is_active}
-          onConfirm={confirmToggleStatus}
-          onCancel={() => setConfirmTarget(null)}
-        />
-      )}
+      <AccountActionDialog pending={pending} onClose={() => setPending(null)} onDone={onAccountChanged} />
 
       {/* Confirm resend invite */}
       {resendTarget && (

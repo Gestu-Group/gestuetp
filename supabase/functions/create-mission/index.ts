@@ -140,7 +140,7 @@ Deno.serve(async (req) => {
     const teamIds = [...new Set([lead_auditor_id, associate_id, ...(member_ids ?? [])].filter(Boolean))]
     const { data: teamRows, error: teamErr } = await supabaseAdmin
       .from('users')
-      .select('id, organization_id')
+      .select('id, organization_id, is_active')
       .in('id', teamIds)
     if (teamErr) {
       console.error('create-mission team check:', teamErr.message)
@@ -154,6 +154,13 @@ Deno.serve(async (req) => {
       return new Response(
         JSON.stringify({ error: 'Un membre de l\'équipe n\'appartient pas à votre organisation' }),
         { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      )
+    }
+
+    if ((teamRows ?? []).some((u: { is_active: boolean }) => !u.is_active)) {
+      return new Response(
+        JSON.stringify({ error: 'Une personne de l\'équipe n\'a plus de compte actif. Choisissez quelqu\'un d\'autre.' }),
+        { status: 409, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       )
     }
 
@@ -183,7 +190,7 @@ Deno.serve(async (req) => {
       // sans client_org_id ne devrait plus exister.
       const { data: cabinetClient, error: ccError } = await supabaseAdmin
         .from('cabinet_clients')
-        .select('id, cabinet_id, client_org_id')
+        .select('id, cabinet_id, client_org_id, archived_at')
         .eq('id', cabinet_client_id)
         .single()
 
@@ -197,6 +204,12 @@ Deno.serve(async (req) => {
         return new Response(
           JSON.stringify({ error: 'Accès interdit à ce client' }),
           { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        )
+      }
+      if (cabinetClient.archived_at) {
+        return new Response(
+          JSON.stringify({ error: 'Ce client est archivé. Rétablissez-le avant de créer une mission.' }),
+          { status: 409, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
         )
       }
       if (!cabinetClient.client_org_id) {

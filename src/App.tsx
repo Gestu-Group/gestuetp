@@ -39,6 +39,7 @@ import { QuestionnaireClientPage } from './pages/QuestionnaireClientPage'
 import { ClientHomePage } from './features/client-portal/home/ClientHomePage'
 import { ClientMissionsPage } from './features/client-portal/missions/ClientMissionsPage'
 import { ClientMissionDetailPage } from './features/client-portal/missions/ClientMissionDetailPage'
+import { ClientNotePage } from './features/client-portal/missions/note/ClientNotePage'
 import { ClientDocumentsPage } from './features/client-portal/ClientDocumentsPage'
 import { ClientSupportCenterPage } from './features/client-portal/ClientSupportCenterPage'
 import { RecorderProvider } from './features/support/recorder/RecorderContext'
@@ -189,6 +190,7 @@ function AppRoutes(): JSX.Element {
         <Route index element={<ClientHomePage />} />
         <Route path="missions" element={<ClientMissionsPage />} />
         <Route path="missions/:id" element={<ClientMissionDetailPage />} />
+        <Route path="missions/:id/note" element={<ClientNotePage />} />
         {isRegul && <Route path="incidents" element={<AssujettiIncidentsPage />} />}
         <Route path="documents" element={<ClientDocumentsPage />} />
         <Route path="notifications" element={<ClientNotificationsPage />} />

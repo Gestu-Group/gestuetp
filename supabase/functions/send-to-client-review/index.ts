@@ -56,11 +56,11 @@ Deno.serve(async (req) => {
     if (contacts.length === 0 && !mission.is_demo) return refuse(NO_CONTACT, 409)
 
     const dueDate = dueIn(days)
-    const { data: moved, error: moveError } = await admin.from('missions')
-      .update({ status: 'client_review', results_sent_at: new Date().toISOString(), observations_due_date: dueDate })
-      .eq('id', mission_id).eq('status', 'internal_review').select('id')
+    // Étape, contrôles et accord de l'associé revérifiés sous verrou : un renvoi ne peut pas passer entre-temps (00425).
+    const { data: outcome, error: moveError } = await admin.rpc('send_mission_results', { p_mission: mission_id, p_due: dueDate })
     if (moveError) { console.error('send-to-client update:', moveError.message); return refuse('Erreur lors de la transmission au client', 500) }
-    if (!moved || moved.length === 0) return refuse('La mission vient de changer d\'étape. Rechargez la page.', 409)
+    if (outcome === 'agreement') return refuse('L’associé doit d’abord donner son accord sur les résultats.', 409)
+    if (outcome !== 'ok') return refuse('La mission vient de changer. Rechargez la page.', 409)
 
     const { data: profile } = await admin.from('users').select('first_name, last_name').eq('id', caller.id).maybeSingle()
     const { error: eventError } = await admin.from('mission_status_events').insert({

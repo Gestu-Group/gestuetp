@@ -4,6 +4,7 @@ import { mfaRefusal } from '../_shared/mfa.ts'
 import { logActivity } from '../_shared/audit-log.ts'
 import { hasCabinetPerm } from '../_shared/cabinet-permissions.ts'
 import { isOrgShared } from '../_shared/org-links.ts'
+import { changeClientLife, isClientLife } from './lifecycle.ts'
 
 // P1b (RFC 0007) — mise à jour d'un client.
 // Écrit la fiche cabinet_clients (miroir lu jusqu'à P1c) ET le profil d'engagement
@@ -106,6 +107,12 @@ Deno.serve(async (req) => {
         JSON.stringify({ error: 'Accès interdit à ce client' }),
         { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
       )
+    }
+
+    // Archiver, rétablir ou supprimer : aucune autre modification dans le même appel.
+    if (isClientLife(body.action)) {
+      const result = await changeClientLife(supabaseAdmin, callerProfile, { id: fiche.id, client_org_id: fiche.client_org_id }, body.action)
+      return new Response(JSON.stringify(result.body), { status: result.status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
     }
 
     // 0. Identité → nœud organizations (RFC 0007 P1c.2).

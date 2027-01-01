@@ -9,6 +9,8 @@ import { useMissionEvidenceRequests } from '../useMissionEvidenceRequests'
 import { countControls } from '../frame/missionCounts'
 import { firstMissing } from '../scoping/scopingChecklist'
 import { useScopingItems } from '../scoping/useScopingItems'
+import { CalendarCard } from '../planning/calendar/CalendarCard'
+import { IndependenceCard } from '../planning/team/IndependenceCard'
 import { ActivityCard } from './ActivityCard'
 import { AttentionCard } from './AttentionCard'
 import { attentionItems } from './attentionItems'
@@ -63,6 +65,7 @@ export function MissionOverviewTab({ mission, members, assignments, assessments,
     <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_360px]">
       <div className="space-y-5">
         <NextActionCard action={next} onGo={(t) => onGo(t.tab, t.sub)} />
+        <IndependenceCard mission={mission} members={members} />
         {scoping && (
           <ChecklistCard title="Pour terminer le cadrage" rows={scoping.map((i) => ({ ...i, action: { label: i.action, onClick: () => onGo('scoping', i.key) } }))} />
         )}
@@ -74,6 +77,7 @@ export function MissionOverviewTab({ mission, members, assignments, assessments,
       <div className="space-y-5">
         {conformity && started && <ConformityCard {...conformity} closed={mission.status === 'closure'} />}
         <TeamCard mission={mission} members={members} role={role} work={started ? work : new Map()} onRefetch={onRefetch} />
+        <CalendarCard mission={mission} domains={domains} />
         {mission.cabinet_id !== mission.client_id && <AuditedRisksCard missionId={mission.id} onOpen={() => onGo('audited_risks')} />}
         <ActivityCard missionId={mission.id} refreshToken={mission} />
       </div>

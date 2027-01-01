@@ -167,7 +167,7 @@ export function DeclinedEvidenceSection({ requests, respondToDecline, responding
         <FileWarning size={14} className="text-amber-700" />
         <span className="text-[13px] font-semibold text-amber-900">Documents d&eacute;clar&eacute;s non disponibles</span>
         {declinedRequests.length > 0 && (
-          <span className="ml-auto text-[10px] font-bold text-white bg-amber-600 px-2 py-0.5 rounded-full">
+          <span className="ml-auto text-xs font-bold text-white bg-amber-600 px-2 py-0.5 rounded-full">
             {declinedRequests.length} {declinedRequests.length > 1 ? 'décisions requises' : 'décision requise'}
           </span>
         )}
@@ -175,7 +175,7 @@ export function DeclinedEvidenceSection({ requests, respondToDecline, responding
 
       <div>
         {loading && enriched.length === 0 && (
-          <p className="px-5 py-4 text-[12px] text-gray-400">Chargement&hellip;</p>
+          <p className="px-5 py-4 text-[13px] text-gray-600">Chargement&hellip;</p>
         )}
         {enriched.map((r) => {
           const isOpen = activeId === r.id
@@ -187,34 +187,34 @@ export function DeclinedEvidenceSection({ requests, respondToDecline, responding
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="text-[13px] font-semibold text-gray-900">{r.evidenceName}</span>
-                      <span className="font-mono text-[9px] font-semibold bg-forest-50 text-forest-700 px-1.5 py-0.5 rounded">{r.controlCode}</span>
+                      <span className="font-mono text-xs font-semibold bg-forest-50 text-forest-700 px-1.5 py-0.5 rounded">{r.controlCode}</span>
                       {r.decline_reason && (
-                        <span className={`text-[9.5px] font-semibold px-2 py-0.5 rounded-full border ${REASON_TONE[r.decline_reason]}`}>
+                        <span className={`text-xs font-semibold px-2 py-0.5 rounded-full border ${REASON_TONE[r.decline_reason]}`}>
                           {REASON_LABEL[r.decline_reason]}
                         </span>
                       )}
                       {!isAwaiting && (
-                        <span className="text-[9.5px] font-semibold px-2 py-0.5 rounded-full bg-gray-100 text-gray-600">
+                        <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-gray-100 text-gray-600">
                           {STATUS_LABEL[r.status]}
                         </span>
                       )}
                     </div>
-                    <div className="mt-1.5 text-[11px] text-gray-500 flex items-center gap-2 flex-wrap">
+                    <div className="mt-1.5 text-xs text-gray-500 flex items-center gap-2 flex-wrap">
                       {r.declinerName && <span>D&eacute;clar&eacute; par <strong className="text-gray-700">{r.declinerName}</strong></span>}
                       {r.declined_at && <span>&middot; {formatRelative(r.declined_at)}</span>}
                     </div>
                     {r.decline_justification && (
-                      <p className="mt-2 text-[12px] text-gray-700 italic leading-relaxed">&laquo;&nbsp;{r.decline_justification}&nbsp;&raquo;</p>
+                      <p className="mt-2 text-[13px] text-gray-700 italic leading-relaxed">&laquo;&nbsp;{r.decline_justification}&nbsp;&raquo;</p>
                     )}
                     {!isAwaiting && r.auditor_response && (
-                      <p className="mt-2 text-[11.5px] text-gray-500">
+                      <p className="mt-2 text-xs text-gray-500">
                         <span className="font-semibold text-gray-600">R&eacute;ponse auditeur&nbsp;:</span> {r.auditor_response}
                       </p>
                     )}
                     {r.status === 'escalated_to_finding' && r.escalated_assessment_id && (
                       <button
                         onClick={() => navigate(`?tab=fieldwork&assessment=${r.escalated_assessment_id}`)}
-                        className="mt-2 inline-flex items-center gap-1 text-[11.5px] font-semibold text-forest-700 hover:text-forest-900"
+                        className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-forest-700 hover:text-forest-900"
                       >
                         Voir le constat <ChevronRight size={12} />
                       </button>
@@ -223,7 +223,7 @@ export function DeclinedEvidenceSection({ requests, respondToDecline, responding
                   {isAwaiting && (
                     <button
                       onClick={() => isOpen ? closePanel() : (setActiveId(r.id), setResponseText(''), setActionError(null))}
-                      className="text-[11px] font-semibold text-amber-700 border border-amber-300 px-3 py-1 rounded-lg hover:bg-amber-50"
+                      className="text-xs font-semibold text-amber-700 border border-amber-300 px-3 py-1 rounded-lg hover:bg-amber-50"
                     >
                       {isOpen ? 'Fermer' : 'Décider'}
                     </button>
@@ -233,8 +233,8 @@ export function DeclinedEvidenceSection({ requests, respondToDecline, responding
                 {isOpen && (
                   <div className="mt-3 pt-3 border-t border-amber-200 space-y-2">
                     {actionError && <ErrorAlert message={actionError} />}
-                    <label className="block text-[11px] font-semibold uppercase tracking-wide text-gray-700">
-                      Commentaire <span className="text-gray-400 normal-case font-normal">(obligatoire pour r&eacute;&eacute;mettre)</span>
+                    <label className="block text-xs font-semibold uppercase tracking-wide text-gray-700">
+                      Commentaire <span className="text-gray-600 normal-case font-normal">(obligatoire pour r&eacute;&eacute;mettre)</span>
                     </label>
                     <textarea
                       value={responseText}
@@ -242,27 +242,27 @@ export function DeclinedEvidenceSection({ requests, respondToDecline, responding
                       rows={2}
                       placeholder="Optionnel pour Accepter / Transformer en constat. Obligatoire pour Réémettre&hellip;"
                       disabled={responding}
-                      className="w-full px-3 py-2 border border-gray-200 rounded-lg text-[12px] outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-100 resize-y"
+                      className="w-full px-3 py-2 border border-gray-200 rounded-lg text-[13px] outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-100 resize-y"
                     />
                     <div className="flex flex-wrap gap-2 justify-end">
                       <button
                         onClick={() => decide(r.id, 'accept')}
                         disabled={responding}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-green-600 text-white rounded-lg text-[11.5px] font-semibold hover:bg-green-700 disabled:opacity-50"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-green-600 text-white rounded-lg text-xs font-semibold hover:bg-green-700 disabled:opacity-50"
                       >
                         <Check size={12} /> Accepter la d&eacute;claration
                       </button>
                       <button
                         onClick={() => decide(r.id, 'reissue')}
                         disabled={responding}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-gray-200 text-gray-700 rounded-lg text-[11.5px] font-semibold hover:bg-gray-50 disabled:opacity-50"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-gray-200 text-gray-700 rounded-lg text-xs font-semibold hover:bg-gray-50 disabled:opacity-50"
                       >
                         <RotateCw size={12} /> Insister / r&eacute;&eacute;mettre
                       </button>
                       <button
                         onClick={() => decide(r.id, 'escalate')}
                         disabled={responding}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-red-600 text-white rounded-lg text-[11.5px] font-semibold hover:bg-red-700 disabled:opacity-50"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-red-600 text-white rounded-lg text-xs font-semibold hover:bg-red-700 disabled:opacity-50"
                       >
                         <AlertCircle size={12} /> Transformer en constat
                       </button>

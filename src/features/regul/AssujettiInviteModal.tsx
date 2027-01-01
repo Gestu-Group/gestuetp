@@ -1,11 +1,14 @@
+import { REMOVED_EMAIL } from '../accounts/portalState'
 import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../hooks/useAuth'
 import { ErrorAlert } from '../../components/ui/ErrorAlert'
+import { ResendPortalInvite } from '../client-portal/ResendPortalInvite'
+import { isEmail } from '../../lib/email'
 import { PortalRoleOptions } from '../client-portal/PortalRoleOptions'
 import type { ClientPermission } from '../../types/database.types'
 
-interface EntityContact { id: string; contact_name: string; email: string; job_title: string | null }
+interface EntityContact { id: string; contact_name: string; email: string; job_title: string | null; portal_status: string }
 interface MissionOption {
   id: string
   name: string
@@ -42,8 +45,9 @@ export function AssujettiInviteModal({ entityOrgId, entityName, missions, prefil
     setLoading(true)
     const { data: cData } = await supabase
       .from('client_portal_contacts')
-      .select('id, contact_name, email, job_title')
+      .select('id, contact_name, email, job_title, portal_status')
       .eq('client_org_id', entityOrgId) // RFC 0007 P2 : org auditée unifiée
+      .not('email', 'like', REMOVED_EMAIL)
       .order('created_at')
       .abortSignal(signal ?? new AbortController().signal)
     const missionIds = missions.map((m) => m.id)
@@ -60,6 +64,7 @@ export function AssujettiInviteModal({ entityOrgId, entityName, missions, prefil
   const handleInvite = async (): Promise<void> => {
     if (!profile) return
     if (!name.trim() || !email.trim()) { setError('Nom et email requis'); return }
+    if (!isEmail(email)) { setError('Cette adresse e-mail n’est pas valide. Vérifiez-la.'); return }
     setInviting(true); setError(null)
     const session = await supabase.auth.getSession()
     const token = session.data.session?.access_token
@@ -131,6 +136,7 @@ export function AssujettiInviteModal({ entityOrgId, entityName, missions, prefil
                           <p className="text-xs font-semibold truncate">{c.contact_name}</p>
                           <p className="text-[10px] text-gray-400 truncate">{c.email}{c.job_title ? ` • ${c.job_title}` : ''}</p>
                         </div>
+                        {singleMissionId && accessPerm(c.id) && c.portal_status !== 'active' && <ResendPortalInvite missionId={singleMissionId} email={c.email} name={c.contact_name} className="min-h-8 shrink-0 text-xs font-semibold text-forest-700 underline underline-offset-2 disabled:opacity-60" />}
                         {singleMissionId && accessPerm(c.id) ? (
                           <select
                             value={accessPerm(c.id) ?? 'viewer'}

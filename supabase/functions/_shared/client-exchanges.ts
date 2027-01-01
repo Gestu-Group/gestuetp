@@ -18,6 +18,7 @@ export const frenchDate = (day: string): string =>
 
 export type ExchangeMessage =
   | { kind: 'documents'; count: number; dueDate: string }
+  | { kind: 'documents_reminder'; count: number; dueDate: string | null }
   | { kind: 'reissued'; name: string; comment: string }
   | { kind: 'questionnaire'; dueDate: string | null }
   | { kind: 'interviews_planned'; count: number; from: string }
@@ -47,6 +48,17 @@ function wording(m: ExchangeMessage): Wording {
         mail: many
           ? { subject: `${m.count} documents à envoyer`, title: `${m.count} documents sont demandés`, cta: 'Envoyer les documents' }
           : { subject: 'Un document à envoyer', title: 'Un document est demandé', cta: 'Envoyer le document' },
+      }
+    }
+    case 'documents_reminder': {
+      const many = m.count > 1
+      const late = m.dueDate !== null && m.dueDate < dueIn(0)
+      const due = m.dueDate ? (late ? ` depuis le ${frenchDate(m.dueDate)}` : ` avant le ${frenchDate(m.dueDate)}`) : ''
+      return {
+        title: many ? 'Rappel : documents attendus' : 'Rappel : document attendu',
+        body: `${m.count} document${many ? 's sont attendus' : ' est attendu'}${due}.`,
+        intro: `l'équipe d'audit attend ${m.count} document${many ? 's' : ''}${due}. Si vous n'en disposez pas, signalez-le dans votre espace.`,
+        mail: { subject: many ? 'Rappel : documents attendus' : 'Rappel : document attendu', title: many ? 'Des documents sont attendus' : 'Un document est attendu', cta: many ? 'Envoyer les documents' : 'Envoyer le document' },
       }
     }
     case 'reissued':

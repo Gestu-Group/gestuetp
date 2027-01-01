@@ -175,6 +175,8 @@ export interface User {
   client_org_id: string | null
   is_platform_owner: boolean
   password_changed_at: string | null
+  /** Compte supprimé : seul le nom reste. */
+  deleted_at: string | null
   created_at: string
   updated_at: string
 }
@@ -214,6 +216,19 @@ export interface UserUpdate {
 // Tables portail client
 // ============================================================
 
+export type PortalUserState = 'none' | 'invited' | 'active' | 'suspended'
+/** Ligne de la fonction portal_users. */
+export interface PortalUser {
+  contact_id: string
+  user_id: string | null
+  contact_name: string
+  email: string
+  job_title: string | null
+  state: PortalUserState
+  permission: ClientPermission | null
+  missions: number
+  sole_approver: boolean
+}
 export type PortalStatus = 'pending' | 'invited' | 'active'
 export type ClientPermission = 'contributor' | 'viewer' | 'approver'
 export type ActionPriority = 'critical' | 'high' | 'medium' | 'low'
@@ -290,6 +305,17 @@ export interface PlatformRolePermissions {
   can_create_campaign?: boolean
   can_manage_subsidiaries?: boolean
   can_view_entity_detail?: boolean
+}
+
+/** Section d'un modèle de document (migration 00357). */
+export interface ReportTemplateSection {
+  key: string
+  visible: boolean
+  options?: Record<string, unknown>
+  /** Section libre : contenu rédigé par le cabinet au lieu d'une section du catalogue. */
+  kind?: 'custom'
+  title?: string
+  body?: string
 }
 
 export interface PlatformRole {
@@ -429,6 +455,8 @@ export type EvidenceDeclineReason = 'inexistant' | 'non_applicable' | 'confident
 export interface EvidenceCatalogItem {
   id: string
   control_id: string
+  /** Preuve canonique mutualisée (migration 00275), partagée entre contrôles si identique. */
+  evidence_item_id: string | null
   name: string
   description: string | null
   is_required: boolean
@@ -601,6 +629,81 @@ export interface MissionControlAssignmentInsert {
   created_at?: string
 }
 
+export type NaReason = 'no_activity' | 'outsourced' | 'covered_elsewhere'
+export type EvidenceGapReason = 'seen_on_site' | 'replaced' | 'unavailable'
+
+/** Explication d'une soumission sans une preuve attendue (migration 00424). Interne à l'équipe. */
+export interface AssessmentEvidenceGap {
+  assessment_id: string
+  reason: EvidenceGapReason
+  details: string | null
+  evidence_names: string[]
+  created_by: string | null
+  created_at: string
+}
+
+/** Constat tel qu'il était à la soumission (migration 00425). */
+export interface VersionFinding extends Pick<AssessmentFinding, 'id' | 'classification' | 'description' | 'risk' | 'recommendation' | 'priority' | 'proposed_deadline'> {
+  proof: string | null
+}
+
+/** Évaluation telle que soumise, jamais modifiable (migration 00425). Interne à l'équipe. */
+export interface AssessmentVersion {
+  id: string
+  assessment_id: string
+  version: number
+  validation_id: string | null
+  submitted_by: string | null
+  submitted_at: string
+  conformity_level: string | null
+  override_reason: string | null
+  na_reason: string | null
+  na_details: string | null
+  notes: string | null
+  observations: string | null
+  findings: VersionFinding[]
+  documents: string[]
+  gap: { reason: EvidenceGapReason; details: string | null; names: string[] } | null
+}
+
+/** Accord de l'associé sur l'ensemble des résultats (migration 00425). Lu par le chef de mission et l'associé. */
+export interface MissionReviewAgreement {
+  id: string
+  mission_id: string
+  requested_by: string | null
+  requested_at: string | null
+  given_by: string | null
+  given_at: string | null
+  comment: string | null
+  controls: number | null
+  score: number | null
+  cancelled_by: string | null
+  cancelled_at: string | null
+  created_at: string
+}
+
+/** Contrôle mis de côté en attendant un document demandé au client (migration 00424). */
+export interface AssessmentWait {
+  assessment_id: string
+  request_id: string
+}
+
+/** Une ligne de `assessment_evidence` : preuve d'un contrôle, attendue ou non. */
+export interface AssessmentEvidenceRow {
+  assessment_id: string
+  evidence_catalog_id: string
+  evidence_item_id: string | null
+  name: string
+  description: string | null
+  expected: boolean
+  document_ids: string[]
+  request_id: string | null
+  request_status: EvidenceRequestStatus | null
+  requested_at: string | null
+  due_date: string | null
+  shared_controls: number
+}
+
 export interface ControlAssessment {
   id: string
   mission_id: string
@@ -611,6 +714,9 @@ export interface ControlAssessment {
   observations: string | null
   conformity_level: string | null
   conformity_override_reason: string | null
+  /** Motif d'un contrôle non applicable (migration 00424), lu par le client. */
+  na_reason: NaReason | null
+  na_details: string | null
   cycle_id: string | null
   created_at: string
   updated_at: string
@@ -629,8 +735,8 @@ export interface ControlAssessmentInsert {
 }
 
 export type FindingClassification = 'major_nc' | 'minor_nc' | 'observation' | 'strength'
-/** in_progress : plan accepté, action à réaliser. proof_submitted : preuve à vérifier. Migration 00408. */
-export type CARStatus = 'open' | 'client_responded' | 'in_progress' | 'proof_submitted' | 'verified' | 'closed'
+/** in_progress : plan accepté, action à réaliser. proof_submitted : preuve à vérifier. Migration 00408. delivered : remise sans suivi. Migration 00426. */
+export type CARStatus = 'open' | 'client_responded' | 'in_progress' | 'proof_submitted' | 'verified' | 'closed' | 'delivered'
 export type CARVerification = 'pending' | 'accepted' | 'rejected'
 export type AuditConclusion = 'conformant' | 'partially_conformant' | 'non_conformant'
 
@@ -640,6 +746,48 @@ export interface ControlAssessmentUpdate {
   observations?: string | null
   conformity_level?: string | null
   conformity_override_reason?: string | null
+  na_reason?: NaReason | null
+  na_details?: string | null
+}
+
+export interface CoveredFinding {
+  control_code: string | null
+  control_name: string | null
+  classification: string
+  description: string | null
+  risk: string | null
+  recommendation: string | null
+}
+
+/** Plan d'action d'une mission (migration 00426). Sans ligne : plan suivi, pas encore préparé. */
+export interface MissionActionPlan {
+  /** Actions proposées à partir des écarts ; null tant que personne n'a ouvert le plan. */
+  prepared_at: string | null
+  mission_id: string
+  follow_up: boolean
+  reminders: boolean
+  sent_at: string | null
+  sent_by: string | null
+  sent_by_name: string | null
+  follow_up_opened_at: string | null
+  updated_at: string
+}
+
+export type PlanRemovalReason = 'already_fixed' | 'risk_accepted' | 'other_plan' | 'other'
+
+/** Action en préparation, lue par l'équipe seule (migration 00426). */
+export interface ActionPlanItem {
+  id: string
+  mission_id: string
+  title: string
+  deadline: string | null
+  state: 'kept' | 'optional' | 'removed'
+  removal_reason: PlanRemovalReason | null
+  removal_note: string | null
+  decided_by: string | null
+  action_id: string | null
+  created_at: string
+  updated_at: string
 }
 
 export interface CorrectiveActionRequest {
@@ -654,6 +802,11 @@ export interface CorrectiveActionRequest {
   control_code: string | null
   control_name: string | null
   description: string
+  /** Ce que le client doit faire. Null pour les actions créées avant la migration 00426. */
+  title: string | null
+  /** Écarts couverts, copiés à l'envoi du plan ; vide avant la migration 00426. */
+  covered_findings: CoveredFinding[]
+  last_reminder_at: string | null
   normative_reference: string | null
   deadline: string | null
   client_root_cause: string | null
@@ -980,6 +1133,8 @@ export interface CabinetClient {
   /** Fiche client de démonstration (E4, migration 00235). */
   is_demo: boolean
   demo_owner_id: string | null
+  /** Client archivé : hors des listes, accès au portail fermés. */
+  archived_at: string | null
   created_at: string
   updated_at: string
 }
@@ -1079,6 +1234,8 @@ export interface Document {
   assessment_id: string | null
   control_id: string | null
   evidence_request_id: string | null
+  /** Preuve canonique à laquelle ce document répond (migration 00275). */
+  evidence_item_id: string | null
   uploaded_by: string
   file_name: string
   file_path: string
@@ -1107,6 +1264,7 @@ export interface DocumentInsert {
   assessment_id?: string | null
   control_id?: string | null
   evidence_request_id?: string | null
+  evidence_item_id?: string | null
   uploaded_by: string
   file_name: string
   file_path: string
@@ -1226,6 +1384,9 @@ export interface MissionExclusion {
   control_id: string
   reason: string
   created_at: string
+  excluded_by: string | null
+  /** Exclusion proposée d'après une réponse du client. */
+  from_client_answer: boolean
 }
 
 export interface MissionExclusionInsert {
@@ -1233,6 +1394,134 @@ export interface MissionExclusionInsert {
   mission_id: string
   control_id: string
   reason: string
+  from_client_answer?: boolean
+}
+
+export type ScopeReason = 'management_request' | 'regulatory' | 'certification' | 'follow_up'
+
+/** Ce qui est audité (migration 00417). Écrit par save_mission_scope. */
+export interface MissionScope {
+  mission_id: string
+  reason: ScopeReason | null
+  objectives: string | null
+  criteria: string | null
+  entities: string[]
+  sites: string[]
+  systems: string[]
+  period_start: string | null
+  period_end: string | null
+  out_of_scope: string | null
+  commitments: string | null
+  limits: string | null
+  updated_by: string | null
+  updated_at: string
+}
+
+export interface MissionRiskControl {
+  risk_id: string
+  control_id: string
+  created_by: string | null
+  created_at: string
+}
+
+export type CalendarSlot = 'priority' | 'domain' | 'fieldwork' | 'internal_review' | 'client_review'
+
+/** Dates prévues d'une mission (migration 00421), écrites par set_mission_dates. */
+export interface MissionCalendarEntry {
+  id: string
+  mission_id: string
+  slot: CalendarSlot
+  domain_id: string | null
+  start_date: string
+  end_date: string
+  updated_by: string | null
+  updated_at: string
+}
+
+export interface InterviewControl {
+  interview_id: string
+  control_id: string
+}
+
+export type IndependenceLink = 'advice' | 'employer' | 'personal' | 'financial'
+export type IndependenceDecisionKind = 'reassign' | 'keep' | 'remove'
+
+export interface MissionIndependence {
+  mission_id: string
+  user_id: string
+  requested_at: string | null
+  answer: 'none' | 'link' | null
+  link_kind: IndependenceLink | null
+  details: string | null
+  answered_at: string | null
+}
+
+export interface MissionIndependenceDecision {
+  id: string
+  mission_id: string
+  user_id: string
+  link_kind: IndependenceLink
+  details: string
+  answered_at: string
+  decision: IndependenceDecisionKind
+  reason: string | null
+  replacement_id: string | null
+  control_ids: string[]
+  decided_by: string | null
+  decided_at: string
+}
+
+/** Contenu figé d'une note de cadrage, construit par la base (scoping_note_content). */
+export interface ScopingNoteContent {
+  mission: string
+  reference: string
+  cabinet: string
+  client: string
+  framework: string
+  start_date: string | null
+  end_date: string | null
+  reason: ScopeReason | null
+  objectives: string | null
+  criteria: string | null
+  entities: string[]
+  sites: string[]
+  systems: string[]
+  period_start: string | null
+  period_end: string | null
+  out_of_scope: string | null
+  commitments: string | null
+  limits: string | null
+  /** Plan d'action suivi avec le client, ou simplement remis. Absent des notes partagées avant la migration 00426. */
+  follow_up?: boolean
+  lead_label: string
+  associate_label: string
+  domains: { code: string; name: string; total: number; included: number }[]
+  exclusions: { code: string; name: string; reason: string }[]
+  team: { name: string; job: string | null; role: string }[]
+  contacts: { name: string; job: string | null }[]
+  template: { sections: ReportTemplateSection[] | null; texts: Record<string, string> | null } | null
+}
+
+/** Aperçu : l'empreinte est renvoyée au partage, qui est refusé si le cadrage a changé entre-temps. */
+export type ScopingNotePreview = ScopingNoteContent & { fingerprint: string }
+
+/** Version partagée de la note de cadrage : elle ne change plus. */
+export interface MissionScopingNote {
+  id: string
+  mission_id: string
+  version: number
+  content: ScopingNoteContent
+  change_note: string | null
+  shared_by: string | null
+  shared_at: string
+  approval_requested: boolean
+  requested_from: string | null
+  read_by: string | null
+  read_at: string | null
+  response: 'agreed' | 'correction' | null
+  response_text: string | null
+  responded_by: string | null
+  responded_at: string | null
 }
 
 export interface MissionRisk {
@@ -1248,25 +1537,6 @@ export interface MissionRisk {
   updated_at: string
   /** Horodatage de promotion vers le registre Gëstu Risk de l'org auditée (null = non promu). */
   promoted_at: string | null
-}
-
-export interface MissionRiskInsert {
-  id?: string
-  mission_id: string
-  title: string
-  risk_level?: RiskLevel
-  description?: string | null
-  domain_ids?: string[]
-  source?: string | null
-  created_by: string
-}
-
-export interface MissionRiskUpdate {
-  title?: string
-  risk_level?: RiskLevel
-  description?: string | null
-  domain_ids?: string[]
-  source?: string | null
 }
 
 export interface AuditHistoryEntry {
@@ -1486,6 +1756,15 @@ export interface AssessmentFinding {
   updated_at: string
   /** Horodatage de promotion vers le registre Gëstu Risk de l'org auditée (null = non promu). */
   promoted_at: string | null
+  /** Groupe partagé des répliques d'un constat systémique (null = constat local). Lot 2. */
+  systemic_group_id: string | null
+  /** true sur la réplique d'origine du groupe systémique (porte l'action corrective partagée). */
+  is_systemic_origin: boolean
+  /** Preuve canonique rattachée au constat (migration 00275) ; support de propagation. */
+  evidence_item_id: string | null
+  /** Preuve du constat : un document ou un entretien (migration 00424). */
+  document_id: string | null
+  interview_id: string | null
 }
 
 export interface AssessmentFindingInsert {
@@ -1499,6 +1778,11 @@ export interface AssessmentFindingInsert {
   priority?: FindingPriority | null
   proposed_deadline?: string | null
   ai_generated?: boolean
+  systemic_group_id?: string | null
+  is_systemic_origin?: boolean
+  evidence_item_id?: string | null
+  document_id?: string | null
+  interview_id?: string | null
 }
 
 export interface AssessmentFindingUpdate {
@@ -1509,6 +1793,49 @@ export interface AssessmentFindingUpdate {
   recommendation?: string | null
   priority?: FindingPriority | null
   proposed_deadline?: string | null
+  systemic_group_id?: string | null
+  is_systemic_origin?: boolean
+  evidence_item_id?: string | null
+  document_id?: string | null
+  interview_id?: string | null
+}
+
+// Bibliothèque de constats-types réutilisables (Lot 3, catalogue lié / mémoire du cabinet).
+export type FindingTemplateScope = 'platform' | 'cabinet'
+
+export interface FindingTemplate {
+  id: string
+  scope: FindingTemplateScope
+  org_id: string | null
+  control_id: string
+  classification: FindingClassification
+  description: string
+  risks: string[]
+  recommendations: string[]
+  usage_count: number
+  created_by: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface FindingTemplateInsert {
+  id?: string
+  scope: FindingTemplateScope
+  org_id?: string | null
+  control_id: string
+  classification: FindingClassification
+  description: string
+  risks?: string[]
+  recommendations?: string[]
+  usage_count?: number
+  created_by?: string | null
+}
+
+export interface FindingTemplateUpdate {
+  description?: string
+  risks?: string[]
+  recommendations?: string[]
+  usage_count?: number
 }
 
 // ============================================================
@@ -2192,7 +2519,7 @@ export interface Database {
       documents: {
         Row: Document & Rec
         Insert: DocumentInsert & Rec
-        Update: never & Rec
+        Update: Pick<Partial<Document>, 'evidence_item_id'> & Rec
         Relationships: []
       }
       comments: {
@@ -2251,8 +2578,86 @@ export interface Database {
       }
       mission_risks: {
         Row: MissionRisk & Rec
-        Insert: MissionRiskInsert & Rec
-        Update: MissionRiskUpdate & Rec
+        Insert: never & Rec
+        Update: never & Rec
+        Relationships: []
+      }
+      mission_scope: {
+        Row: MissionScope & Rec
+        Insert: never & Rec
+        Update: never & Rec
+        Relationships: []
+      }
+      assessment_waits: {
+        Row: AssessmentWait & Rec
+        Insert: never & Rec
+        Update: never & Rec
+        Relationships: []
+      }
+      assessment_evidence_gaps: {
+        Row: AssessmentEvidenceGap & Rec
+        Insert: never & Rec
+        Update: never & Rec
+        Relationships: []
+      }
+      assessment_versions: {
+        Row: AssessmentVersion & Rec
+        Insert: never & Rec
+        Update: never & Rec
+        Relationships: []
+      }
+      mission_action_plans: {
+        Row: MissionActionPlan & Rec
+        Insert: never & Rec
+        Update: never & Rec
+        Relationships: []
+      }
+      action_plan_items: {
+        Row: ActionPlanItem & Rec
+        Insert: never & Rec
+        Update: never & Rec
+        Relationships: []
+      }
+      mission_review_agreements: {
+        Row: MissionReviewAgreement & Rec
+        Insert: never & Rec
+        Update: never & Rec
+        Relationships: []
+      }
+      mission_risk_controls: {
+        Row: MissionRiskControl & Rec
+        Insert: never & Rec
+        Update: never & Rec
+        Relationships: []
+      }
+      mission_calendar: {
+        Row: MissionCalendarEntry & Rec
+        Insert: never & Rec
+        Update: never & Rec
+        Relationships: []
+      }
+      interview_controls: {
+        Row: InterviewControl & Rec
+        Insert: never & Rec
+        Update: never & Rec
+        Relationships: []
+      }
+      mission_independence: {
+        Row: MissionIndependence & Rec
+        Insert: never & Rec
+        Update: never & Rec
+        Relationships: []
+      }
+      mission_independence_decisions: {
+        Row: MissionIndependenceDecision & Rec
+        Insert: never & Rec
+        Update: never & Rec
+        Relationships: []
+      }
+      mission_scoping_notes: {
+        Row: MissionScopingNote & Rec
+        Insert: never & Rec
+        Update: never & Rec
         Relationships: []
       }
       audit_history: {
@@ -2271,6 +2676,12 @@ export interface Database {
         Row: AssessmentFinding & Rec
         Insert: AssessmentFindingInsert & Rec
         Update: AssessmentFindingUpdate & Rec
+        Relationships: []
+      }
+      finding_templates: {
+        Row: FindingTemplate & Rec
+        Insert: FindingTemplateInsert & Rec
+        Update: FindingTemplateUpdate & Rec
         Relationships: []
       }
       control_comments: {
@@ -2312,6 +2723,35 @@ export interface Database {
     }
     Views: Record<string, never>
     Functions: {
+      assessment_evidence: { Args: { p_assessments: string[] }; Returns: AssessmentEvidenceRow[] }
+      wait_for_client: { Args: { p_assessment: string }; Returns: string }
+      prepare_action_plan: { Args: { p_mission_id: string }; Returns: string }
+      save_action_plan_item: { Args: { p_item_id: string; p_expected: string; p_title: string; p_deadline: string | null; p_finding_ids: string[] }; Returns: string }
+      decide_action_plan_item: { Args: { p_item_id: string; p_expected: string; p_state: string; p_reason: string | null; p_note: string | null }; Returns: string }
+      set_action_plan_options: { Args: { p_mission_id: string; p_follow_up: boolean | null; p_reminders: boolean | null }; Returns: string }
+      action_reminders_active: { Args: Record<string, never>; Returns: boolean }
+      resume_assessment: { Args: { p_assessment: string }; Returns: string }
+      portal_users: { Args: { p_org?: string; p_mission?: string }; Returns: PortalUser[] }
+      save_mission_scope: { Args: { p_mission_id: string; p_expected: string | null; p_scope: Record<string, unknown> }; Returns: { status: string; updated_at?: string } }
+      add_scope_to_client: { Args: { p_mission_id: string }; Returns: string }
+      save_mission_risk: {
+        Args: { p_mission_id: string; p_risk_id: string | null; p_title: string; p_level: string; p_description: string | null; p_source: string | null; p_control_ids: string[] }
+        Returns: string
+      }
+      preview_scoping_note: { Args: { p_mission_id: string; p_commitments: string | null; p_limits: string | null }; Returns: ScopingNotePreview | null }
+      mark_scoping_note_read: { Args: { p_note_id: string }; Returns: null }
+      respond_scoping_note: { Args: { p_note_id: string; p_agree: boolean; p_text: string | null }; Returns: string }
+      finish_scoping: { Args: { p_mission_id: string }; Returns: string }
+      transition_mission_to_fieldwork: { Args: { p_mission_id: string }; Returns: { ok: boolean; error?: string; current_status?: string } }
+      set_mission_dates: { Args: { p_mission_id: string; p_slot: string; p_domain_id: string | null; p_start: string | null; p_end: string | null }; Returns: string }
+      client_mission_milestones: { Args: { p_mission: string }; Returns: Pick<MissionCalendarEntry, 'slot' | 'start_date' | 'end_date'>[] }
+      set_interview_controls: { Args: { p_interview_id: string; p_control_ids: string[] }; Returns: string }
+      declare_independence: { Args: { p_mission_id: string; p_answer: string; p_kind: string | null; p_details: string | null }; Returns: string }
+      request_independence: { Args: { p_mission_id: string; p_user_id: string | null }; Returns: string }
+      decide_independence: {
+        Args: { p_mission_id: string; p_user_id: string; p_answered_at: string; p_decision: string; p_reason: string | null; p_control_ids: string[]; p_replacement_id: string | null }
+        Returns: string
+      }
       set_mission_end_date: { Args: { p_mission_id: string; p_end_date: string }; Returns: string }
       client_mission_interviews: {
         Args: { p_mission: string }
@@ -2337,6 +2777,8 @@ export interface Database {
           conformity_level: string | null
           findings: SentFinding[]
           observations: SentObservation[]
+          na_reason: NaReason | null
+          na_details: string | null
         }[]
       }
       save_audit_conclusion: { Args: { p_mission_id: string; p_conclusion: string; p_comment: string | null }; Returns: string }

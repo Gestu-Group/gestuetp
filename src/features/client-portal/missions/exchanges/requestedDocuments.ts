@@ -10,7 +10,7 @@ export interface RequestRow {
   declined_at: string | null
   auditor_response: string | null
   auditor_decided_at: string | null
-  evidence_catalog: { name: string; description: string | null; is_required: boolean; control_id: string } | null
+  evidence_catalog: { name: string; description: string | null; is_required: boolean; control_id: string; evidence_item_id: string | null } | null
 }
 
 export interface FileRow {
@@ -18,6 +18,7 @@ export interface FileRow {
   file_name: string
   file_path: string
   description: string | null
+  evidence_item_id: string | null
   evidence_request_id: string | null
   created_at: string
 }
@@ -48,6 +49,7 @@ const latest = (rows: RequestRow[], key: 'declined_at' | 'auditor_decided_at'): 
 
 function toDocument(name: string, rows: RequestRow[], files: FileRow[]): RequestedDocument {
   const awaited = rows.filter((r) => isAwaited(r.status))
+  const items = new Set(rows.map((r) => r.evidence_catalog?.evidence_item_id).filter(Boolean))
   const ids = new Set(rows.map((r) => r.id))
   const declined = latest(rows, 'declined_at')
   const target = awaited.find((r) => r.status === 'reissued') ?? awaited[0] ?? rows.find((r) => r.status === 'uploaded') ?? rows[0]
@@ -58,7 +60,7 @@ function toDocument(name: string, rows: RequestRow[], files: FileRow[]): Request
     controls: new Set(rows.map((r) => r.evidence_catalog?.control_id)).size,
     status: combinedStatus(rows.map((r) => r.status)),
     files: files.filter((f) => (f.evidence_request_id && ids.has(f.evidence_request_id))
-      || f.description?.includes(`[EVIDENCE:${name}]`)),
+      || (f.evidence_item_id && items.has(f.evidence_item_id)) || f.description?.includes(`[EVIDENCE:${name}]`)),
     targetId: target.id,
     awaitedIds: awaited.map((r) => r.id),
     declinedIds: rows.filter((r) => r.status === 'declined_by_client').map((r) => r.id),

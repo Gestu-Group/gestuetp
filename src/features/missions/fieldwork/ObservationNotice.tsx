@@ -26,11 +26,11 @@ export function ObservationNotice({ assessmentId, status }: { assessmentId: stri
     return () => ac.abort()
   }, [assessmentId])
 
-  if (failed) return <p role="alert" className="mx-6 mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-[13px] text-red-700">L’observation du client n’a pas pu être chargée. Rechargez la page.</p>
+  if (failed) return <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-[13px] text-red-700">L’observation du client n’a pas pu être chargée. Rechargez la page.</p>
   if (!notice) return null
   const reopened = notice.decision === 'changed' && status !== 'approved'
   return (
-    <section aria-label="Observation du client" className={`mx-6 mt-4 rounded-lg border bg-white p-4 text-[13px] ${reopened ? 'border-gold-500' : 'border-gray-200'}`}>
+    <section aria-label="Observation du client" className={`rounded-lg border bg-white p-4 text-[13px] ${reopened ? 'border-gold-500' : 'border-gray-200'}`}>
       {reopened && notice.instruction && (
         <div className="mb-3">
           <h3 className="font-bold text-gray-900">À corriger</h3>

@@ -8,10 +8,12 @@ import { TopBar } from './TopBar'
 import { DemoModeBanner } from '../../features/demo/DemoModeBanner'
 import { OnboardingAssistant } from '../../features/support/onboarding/OnboardingAssistant'
 import { OnboardingTours } from '../../features/support/onboarding/OnboardingTours'
+import { useNotifications } from '../../features/notifications/useNotifications'
 
 export function AppLayout() {
   const { profile } = useAuth()
   const vocab = useVocab()
+  const notifications = useNotifications()
   const [sidebarOpen, setSidebarOpen] = useState(false)
   useRecordRecentFile()
 
@@ -25,6 +27,7 @@ export function AppLayout() {
 
       <div className="flex flex-1 flex-col overflow-hidden">
         <TopBar
+          notifications={notifications}
           onMenuToggle={() => setSidebarOpen((prev) => !prev)}
         />
 
@@ -35,7 +38,7 @@ export function AppLayout() {
           </div>
         )}
 
-        <main className="flex-1 overflow-y-auto p-4 lg:p-6">
+        <main className="relative flex-1 overflow-y-auto p-4 lg:p-6">
           <DemoModeBanner />
           <Outlet />
         </main>

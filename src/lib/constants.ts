@@ -218,7 +218,7 @@ export const MEMBER_AUDIT_ACTION_LABELS: Record<string, string> = {
   invited: 'Invitation envoyée',
   role_assigned: 'Rôle attribué',
   role_removed: 'Rôle retiré',
-  deactivated: 'Compte désactivé',
+  deactivated: 'Compte archivé',
   reactivated: 'Compte réactivé',
   invitation_resent: 'Invitation renvoyée',
 } as const
@@ -567,8 +567,21 @@ export const POLICY_EVIDENCE_WEIGHT: Record<PolicyEvidenceStrength, number> = { 
 // Poids du facteur de maturité de gouvernance (Policy) dans le coefficient conservateur.
 export const POLICY_MATURITY_WEIGHT = 0.15
 
+/** Longueur d'un message sur une action, la même côté serveur. */
+export const ACTION_TEXT_MAX = 2000
 /** Délai laissé au client pour répondre à une action corrective, en jours (generate-action-plan accepte 1 à 90). */
 export const ACTION_RESPONSE_DAYS = [7, 10, 15, 21, 30] as const
+/** Échéances proposées, en jours après l'envoi du plan (mêmes valeurs dans send_action_plan). */
+export const ACTION_DEADLINE_DAYS = { major: 30, other: 90 } as const
+
+/** Motifs pour retirer une action du plan. « Autre motif » demande une précision. */
+export const PLAN_REMOVAL_REASONS = [
+  { value: 'already_fixed', label: 'Déjà corrigé avant la clôture' },
+  { value: 'risk_accepted', label: 'Risque accepté par le client' },
+  { value: 'other_plan', label: 'Suivi dans un autre plan' },
+  { value: 'other', label: 'Autre motif' },
+] as const
+
 export const ACTION_RESPONSE_DAYS_DEFAULT = 15
 
 /** Délai laissé au client pour envoyer un document, en jours (request-evidence accepte 1 à 90). */
@@ -584,4 +597,65 @@ export const OBSERVATION_DAYS_OPTIONS = [
   { value: 10, label: '10 jours' },
   { value: 15, label: '15 jours' },
   { value: 30, label: '30 jours' },
+] as const
+
+/** Raison d'un audit (missions, partie « Mission » du cadrage). */
+export const SCOPE_REASONS = [
+  { value: 'management_request', label: 'Demande de la direction' },
+  { value: 'regulatory', label: 'Exigence réglementaire' },
+  { value: 'certification', label: 'Préparation à une certification' },
+  { value: 'follow_up', label: "Suivi d'un audit précédent" },
+] as const
+
+/** Motifs proposés pour exclure un contrôle. « Autre motif » demande une précision. */
+export const EXCLUSION_REASONS = [
+  'Sans objet pour cette organisation',
+  'Couvert par un autre audit',
+  'Hors du périmètre convenu',
+  'Autre motif',
+] as const
+
+/** Niveaux d'un risque de mission, du plus grave au moins grave. */
+export const MISSION_RISK_LEVELS = [
+  { value: 'critical', label: 'Critique', tone: 'bg-red-100 text-red-800' },
+  { value: 'high', label: 'Élevé', tone: 'bg-red-50 text-red-700' },
+  { value: 'medium', label: 'Moyen', tone: 'bg-gold-200 text-gray-900' },
+  { value: 'low', label: 'Faible', tone: 'bg-gray-100 text-gray-700' },
+] as const
+
+/** Nature d'un lien déclaré avec l'organisation auditée (migration 00421). */
+export const INDEPENDENCE_LINKS = [
+  { value: 'advice', label: 'Conseil ou mission passée' },
+  { value: 'employer', label: 'Ancien employeur' },
+  { value: 'personal', label: 'Lien familial ou personnel' },
+  { value: 'financial', label: 'Intérêt financier' },
+] as const
+
+/** Pourquoi un contrôle ne s'applique pas (migration 00424). Lu par l'équipe et par le client. */
+export const NA_REASONS = [
+  { value: 'no_activity', label: 'Activité absente chez le client' },
+  { value: 'outsourced', label: 'Géré par un prestataire hors du périmètre' },
+  { value: 'covered_elsewhere', label: 'Déjà couvert par un autre contrôle' },
+] as const
+
+/** Pourquoi un contrôle est soumis sans une preuve attendue (migration 00424). Lu par l'équipe seule. */
+export const EVIDENCE_GAP_REASONS = [
+  { value: 'seen_on_site', label: 'Vérifiée sur place, sans copie' },
+  { value: 'replaced', label: 'Un autre document la remplace' },
+  { value: 'unavailable', label: 'Le client ne peut pas la fournir' },
+] as const
+
+/** Types de constat. La priorité est proposée d'office et reste modifiable. */
+export const FINDING_TYPES = [
+  { value: 'minor_nc', label: 'Non-conformité mineure', priority: 'medium', tone: 'bg-gold-200 text-gray-900' },
+  { value: 'major_nc', label: 'Non-conformité majeure', priority: 'high', tone: 'bg-red-50 text-red-800' },
+  { value: 'observation', label: 'Point d’attention', priority: 'low', tone: 'bg-gray-100 text-gray-800' },
+  { value: 'strength', label: 'Point fort', priority: null, tone: 'bg-green-50 text-green-800' },
+] as const
+
+export const FINDING_PRIORITIES = [
+  { value: 'critical', label: 'Critique' },
+  { value: 'high', label: 'Haute' },
+  { value: 'medium', label: 'Moyenne' },
+  { value: 'low', label: 'Basse' },
 ] as const

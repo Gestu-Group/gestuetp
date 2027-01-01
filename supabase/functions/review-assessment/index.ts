@@ -1,9 +1,11 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { corsHeaders } from '../_shared/cors.ts'
-import { CHANGED_MEANWHILE, MISSION_CLOSED, refuse } from '../_shared/mission-steps.ts'
+import { CHANGED_MEANWHILE, CHECK_FAILED, MISSION_CLOSED, SCOPING_OPEN, isScoping, refuse } from '../_shared/mission-steps.ts'
 import { mfaRefusal } from '../_shared/mfa.ts'
 import { logActivity } from '../_shared/audit-log.ts'
+import { notify } from '../_shared/notify.ts'
 import { ALL_ROLES, informContacts } from '../_shared/client-approvers.ts'
+import { handleAgreement } from './agreement.ts'
 import { decideObservation } from './observation.ts'
 
 Deno.serve(async (req) => {
@@ -53,6 +55,7 @@ Deno.serve(async (req) => {
     // 2. Parser le payload
     const payload = await req.json() as Record<string, unknown>
     if (payload.observation_id !== undefined) return await decideObservation(supabaseAdmin, callerProfile.id, payload)
+    if (payload.agreement !== undefined) return await handleAgreement(supabaseAdmin, callerProfile.id, payload)
     const { assessment_id, decision, comment } = payload as {
       assessment_id: string
       decision: 'approved' | 'rejected'
@@ -111,7 +114,7 @@ Deno.serve(async (req) => {
       )
     }
 
-    // 4b. Check if the reviewer is the one who submitted — prevent self-review
+    // 4b. Check if the reviewer is the one who submitted - prevent self-review
     if (assessment.auditor_id === callerProfile.id) {
       return new Response(
         JSON.stringify({ error: 'Vous ne pouvez pas valider une \u00e9valuation que vous avez vous-m\u00eame r\u00e9alis\u00e9e.' }),
@@ -121,14 +124,21 @@ Deno.serve(async (req) => {
 
     // 5. Verifier l'étape de la mission et la coherence du statut
     if (mission.status === 'closure') return refuse(MISSION_CLOSED, 409)
+    if (isScoping(mission.status)) return refuse(SCOPING_OPEN, 409)
     let stage: 'lead_review' | 'associate_review'
     let newStatus: string
 
     if (isLead && assessment.status === 'submitted') {
-      // Lead reviews auditor's work (not his own — checked above)
+      // Lead reviews auditor's work (not his own - checked above)
       stage = 'lead_review'
       if (decision === 'approved') {
-        newStatus = mission.associate_id ? 'in_review' : 'approved'
+        // L'associé relit les écarts, les contrôles reliés à un risque et les corrections faites après la transmission (00425).
+        const { data: needed, error: neededError } = await supabaseAdmin.rpc('needs_associate_review', { p_assessment: assessment_id })
+        if (neededError || typeof needed !== 'boolean') {
+          console.error('review-assessment needs associate:', neededError?.message)
+          return refuse(CHECK_FAILED, 500)
+        }
+        newStatus = needed ? 'in_review' : 'approved'
       } else {
         newStatus = 'rejected'
       }
@@ -195,7 +205,7 @@ Deno.serve(async (req) => {
         .from('missions')
         .update({ status: 'fieldwork' })
         .eq('id', assessment.mission_id)
-        .in('status', ['initialization', 'scoping', 'planning'])
+        .in('status', ['planning'])
       if (phaseError) console.error('review-assessment phase:', phaseError.message)
 
       const { data: remaining, error: remainingError } = await supabaseAdmin
@@ -221,6 +231,18 @@ Deno.serve(async (req) => {
       organizationId: callerProfile.organization_id, actorUserId: callerProfile.id,
       action: `assessment.${decision}`, targetType: 'assessment', targetId: assessment_id,
       summary: decision === 'approved' ? 'Évaluation approuvée' : 'Évaluation rejetée',
+    })
+
+    // 9. Notifier l'auditeur de la décision (in-app, fail-soft)
+    await notify(supabaseAdmin, {
+      userId: assessment.auditor_id ?? '',
+      type: decision === 'approved' ? 'approval' : 'rejection',
+      title: decision === 'approved' ? 'Évaluation validée' : 'Évaluation à revoir',
+      body: decision === 'approved'
+        ? 'Une de vos évaluations a été validée par le relecteur.'
+        : `Une de vos évaluations a été rejetée${comment ? ` : ${comment}` : '.'}`,
+      link: `/missions/${assessment.mission_id}?tab=fieldwork&assessment=${assessment_id}`,
+      metadata: { mission_id: assessment.mission_id, assessment_id },
     })
 
     // Contrôle rouvert après une observation : le client lit la nouvelle version.

@@ -1,6 +1,6 @@
 import { useState, useRef } from 'react'
 import { createPortal } from 'react-dom'
-import { MoreVertical, Shield, UserX, UserCheck, Send, Eye, KeyRound } from 'lucide-react'
+import { MoreVertical, Shield, UserX, UserCheck, Eye, KeyRound, Trash2 } from 'lucide-react'
 import { Badge } from '../../components/ui/Badge'
 import { PermissionBadges } from './PermissionBadges'
 import type { MemberWithRoles } from './types'
@@ -10,7 +10,7 @@ interface MemberRowProps {
   canManageMembers: boolean
   canManageRoles: boolean
   onAssignRole: (member: MemberWithRoles) => void
-  onToggleStatus: (member: MemberWithRoles) => void
+  onAccountAction: (member: MemberWithRoles, action: 'suspend' | 'reactivate' | 'delete') => void
   onResendInvite: (member: MemberWithRoles) => void
   onViewProfile: (member: MemberWithRoles) => void
   onResetPassword: (member: MemberWithRoles) => void
@@ -21,20 +21,32 @@ export function MemberRow({
   canManageMembers,
   canManageRoles,
   onAssignRole,
-  onToggleStatus,
+  onAccountAction,
   onResendInvite,
   onViewProfile,
   onResetPassword,
 }: MemberRowProps) {
   const [menuOpen, setMenuOpen] = useState(false)
-  const [menuPos, setMenuPos] = useState<{ top: number; right: number } | null>(null)
+  const [menuPos, setMenuPos] = useState<{ top?: number; bottom?: number; right: number } | null>(null)
   const [showPerms, setShowPerms] = useState(false)
   const btnRef = useRef<HTMLButtonElement>(null)
+
+  // Jamais connecté et sans mot de passe : l'invitation attend encore.
+  const invited = member.is_active && !member.last_sign_in_at && !member.password_changed_at
 
   const toggleMenu = (): void => {
     if (!menuOpen && btnRef.current) {
       const r = btnRef.current.getBoundingClientRect()
-      setMenuPos({ top: r.bottom + 4, right: window.innerWidth - r.right })
+      const right = window.innerWidth - r.right
+      // Rabattre le menu vers le HAUT quand l'espace sous le bouton est insuffisant
+      // (dernières lignes) : évite le débordement hors écran et le chevauchement avec
+      // le widget flottant en bas à droite.
+      const EST_HEIGHT = 240
+      if (window.innerHeight - r.bottom < EST_HEIGHT) {
+        setMenuPos({ bottom: window.innerHeight - r.top + 4, right })
+      } else {
+        setMenuPos({ top: r.bottom + 4, right })
+      }
     }
     setMenuOpen((v) => !v)
   }
@@ -84,9 +96,14 @@ export function MemberRow({
       </td>
       <td className="px-4 py-3">
         <Badge
-          label={member.is_active ? 'Actif' : 'Inactif'}
-          variant={member.is_active ? 'green' : 'gray'}
+          label={invited ? 'Invitation en attente' : member.is_active ? 'Actif' : 'Archivé'}
+          variant={invited ? 'gold' : member.is_active ? 'green' : 'gray'}
         />
+        {invited && canManageMembers && (
+          <button type="button" className="mt-1 block min-h-8 text-[13px] font-semibold text-forest-700 underline underline-offset-2" aria-label={`Renvoyer l’invitation à ${member.first_name} ${member.last_name}`} onClick={() => onResendInvite(member)}>
+            Renvoyer l&rsquo;invitation
+          </button>
+        )}
       </td>
       <td className="px-4 py-3">
         <button
@@ -102,7 +119,7 @@ export function MemberRow({
           <>
             <div onClick={() => setMenuOpen(false)} className="fixed inset-0 z-[60]" />
             <div
-              style={{ position: 'fixed', top: menuPos.top, right: menuPos.right }}
+              style={{ position: 'fixed', top: menuPos.top, bottom: menuPos.bottom, right: menuPos.right }}
               className="w-52 rounded-lg border border-gray-200 bg-white shadow-lg py-1 z-[70]"
             >
               <MenuButton
@@ -120,11 +137,6 @@ export function MemberRow({
               {canManageMembers && (
                 <>
                   <MenuButton
-                    icon={<Send size={14} />}
-                    label="Renvoyer l&rsquo;invitation"
-                    onClick={() => { onResendInvite(member); setMenuOpen(false) }}
-                  />
-                  <MenuButton
                     icon={<KeyRound size={14} />}
                     label="Modifier le mot de passe"
                     onClick={() => { onResetPassword(member); setMenuOpen(false) }}
@@ -132,9 +144,14 @@ export function MemberRow({
                   <hr className="my-1 border-gray-100" />
                   <MenuButton
                     icon={member.is_active ? <UserX size={14} /> : <UserCheck size={14} />}
-                    label={member.is_active ? 'D\u00e9sactiver' : 'R\u00e9activer'}
-                    onClick={() => { onToggleStatus(member); setMenuOpen(false) }}
-                    danger={member.is_active}
+                    label={member.is_active ? 'Archiver' : 'Réactiver'}
+                    onClick={() => { onAccountAction(member, member.is_active ? 'suspend' : 'reactivate'); setMenuOpen(false) }}
+                  />
+                  <MenuButton
+                    icon={<Trash2 size={14} />}
+                    label="Supprimer"
+                    onClick={() => { onAccountAction(member, 'delete'); setMenuOpen(false) }}
+                    danger
                   />
                 </>
               )}

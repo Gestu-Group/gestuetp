@@ -1,3 +1,4 @@
+import { REMOVED_EMAIL } from '../accounts/portalState'
 import { supabase } from '../../lib/supabase'
 import { EMPTY_ENGAGEMENT_CONTEXT } from '../clients/engagementContext'
 import { fetchClientIdentity } from '../clients/clientNodeIdentity'
@@ -118,6 +119,7 @@ export async function loadAuditReportData(mission: MissionDetail): Promise<Audit
       .from('client_portal_contacts')
       .select('id, contact_name, email, job_title, portal_status')
       .eq('client_org_id', mission.client_id) // RFC 0007 P2 : org auditée unifiée
+      .not('email', 'like', REMOVED_EMAIL)
       .order('created_at')
     if (contactsErr) console.error('[loadAuditReportData] contacts:', contactsErr.message)
     clientContacts = ((contactRows ?? []) as unknown as ClientContact[])
@@ -152,7 +154,7 @@ export async function loadAuditReportData(mission: MissionDetail): Promise<Audit
   // 8. Documents (preuves examinées) — annexe B
   const { data: docRows, error: docsErr } = await supabase
     .from('documents')
-    .select('id, file_name, document_type, created_at')
+    .select('id, file_name, document_type:mime_type, created_at')
     .eq('mission_id', mission.id)
     .order('created_at', { ascending: false })
     .limit(200)

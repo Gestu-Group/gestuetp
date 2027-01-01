@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { supabase } from '../../../../lib/supabase'
 import type {
   AssessmentFinding,
@@ -19,20 +19,36 @@ export interface UseAssessmentFindingsReturn {
   findings: AssessmentFinding[]
   loading: boolean
   error: string | null
+  /** La liste des constats est inconnue : ne pas la traiter comme vide. */
+  loadFailed: boolean
   addFinding: (input?: NewFindingInput) => Promise<AssessmentFinding | null>
   updateFinding: (id: string, patch: FindingPatch) => Promise<boolean>
+  /** Saisie au fil de l'eau : affichée tout de suite, enregistrée après une courte pause. */
+  editFinding: (id: string, patch: FindingPatch) => void
+  /** Enregistre maintenant la saisie en attente. */
+  flush: () => Promise<boolean>
+  textStatus: 'idle' | 'saving' | 'saved' | 'error'
+  lastSavedAt: number | null
   deleteFinding: (id: string) => Promise<boolean>
+  deleteAll: () => Promise<boolean>
   moveFinding: (id: string, direction: 'up' | 'down') => Promise<boolean>
   bulkInsertFromAi: (drafts: NewFindingInput[]) => Promise<number>
   refetch: () => Promise<void>
 }
 
+// Casts « as never » des mises à jour : le client typé refuse un correctif partiel, dont les champs sont fixés par FindingPatch.
 const TABLE = 'assessment_findings'
 
 export function useAssessmentFindings(assessmentId: string | null): UseAssessmentFindingsReturn {
   const [findings, setFindings] = useState<AssessmentFinding[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [textStatus, setTextStatus] = useState<UseAssessmentFindingsReturn['textStatus']>('idle')
+  const [lastSavedAt, setLastSavedAt] = useState<number | null>(null)
+  const pending = useRef(new Map<string, FindingPatch>())
+  const timer = useRef<number | undefined>(undefined)
+  const running = useRef<Promise<boolean>>(Promise.resolve(true))
 
   const refetch = useCallback(async (signal?: AbortSignal): Promise<void> => {
     if (!assessmentId) {
@@ -52,15 +68,19 @@ export function useAssessmentFindings(assessmentId: string | null): UseAssessmen
       if (signal?.aborted) return
       if (result.error) {
         console.error('[useAssessmentFindings] fetch:', result.error.message)
-        setError('Erreur de chargement des constats')
+        setError('Vos constats ne se chargent pas. Réessayez dans un instant.')
+        setLoadFailed(true)
         setLoading(false)
         return
       }
-      setFindings(result.data ?? [])
+      // Une saisie pas encore enregistrée reste affichée.
+      setFindings((result.data ?? []).map((f) => ({ ...f, ...pending.current.get(f.id) })))
+      setLoadFailed(false)
       setLoading(false)
     } catch {
       if (signal?.aborted) return
-      setError('Erreur de chargement des constats')
+      setError('Vos constats ne se chargent pas. Réessayez dans un instant.')
+      setLoadFailed(true)
       setLoading(false)
     }
   }, [assessmentId])
@@ -84,6 +104,7 @@ export function useAssessmentFindings(assessmentId: string | null): UseAssessmen
       priority: input?.priority ?? null,
       proposed_deadline: input?.proposed_deadline ?? null,
       ai_generated: input?.ai_generated ?? false,
+      evidence_item_id: input?.evidence_item_id ?? null,
     }
     const result = await supabase.from(TABLE)
       .insert(payload)
@@ -91,20 +112,54 @@ export function useAssessmentFindings(assessmentId: string | null): UseAssessmen
       .single<AssessmentFinding>()
     if (result.error || !result.data) {
       console.error('[useAssessmentFindings] add:', result.error?.message)
-      setError("Erreur d'ajout du constat")
+      setError('Le constat n’a pas été ajouté. Réessayez dans un instant.')
       return null
     }
+    setError(null)
     const newFinding = result.data
     setFindings((prev) => [...prev, newFinding].sort((a, b) => a.ord - b.ord))
     return newFinding
   }, [assessmentId, findings])
+
+  const flush = useCallback((): Promise<boolean> => {
+    window.clearTimeout(timer.current)
+    running.current = running.current.then(async () => {
+      const batch = [...pending.current]
+      if (batch.length === 0) return true
+      pending.current = new Map()
+      setTextStatus('saving')
+      const saved = await Promise.all(batch.map(async ([id, patch]) => {
+        const { data, error: failure } = await supabase.from(TABLE).update(patch as never).eq('id', id).select('id')
+        if (!failure && (data ?? []).length > 0) return true
+        console.error('[useAssessmentFindings] edit:', failure?.message ?? 'constat non modifiable')
+        // Rien n'est perdu : la saisie repart au prochain essai, sous ce qui a été tapé depuis.
+        pending.current.set(id, { ...patch, ...pending.current.get(id) })
+        return false
+      }))
+      const ok = saved.every(Boolean)
+      setTextStatus(ok ? 'saved' : 'error')
+      if (ok) setLastSavedAt(Date.now())
+      return ok
+    })
+    return running.current
+  }, [])
+
+  const editFinding = useCallback((id: string, patch: FindingPatch): void => {
+    setFindings((prev) => prev.map((f) => (f.id === id ? { ...f, ...patch } : f)))
+    pending.current.set(id, { ...pending.current.get(id), ...patch })
+    window.clearTimeout(timer.current)
+    timer.current = window.setTimeout(() => { void flush() }, 700)
+  }, [flush])
+
+  // En quittant le contrôle, enregistrer ce qui vient d'être tapé.
+  useEffect(() => () => { void flush() }, [flush])
 
   const updateFinding = useCallback(async (id: string, patch: FindingPatch): Promise<boolean> => {
     setFindings((prev) => prev.map((f) => (f.id === id ? { ...f, ...patch } : f)))
     const result = await supabase.from(TABLE).update(patch as never).eq('id', id)
     if (result.error) {
       console.error('[useAssessmentFindings] update:', result.error.message)
-      setError('Erreur de sauvegarde du constat')
+      setError('Le constat n’a pas été enregistré. Réessayez dans un instant.')
       void refetch()
       return false
     }
@@ -113,16 +168,32 @@ export function useAssessmentFindings(assessmentId: string | null): UseAssessmen
 
   const deleteFinding = useCallback(async (id: string): Promise<boolean> => {
     const previous = findings
+    pending.current.delete(id)
     setFindings((prev) => prev.filter((f) => f.id !== id))
     const result = await supabase.from(TABLE).delete().eq('id', id)
     if (result.error) {
       console.error('[useAssessmentFindings] delete:', result.error.message)
-      setError('Erreur de suppression du constat')
+      setError('Le constat n’a pas été supprimé. Réessayez dans un instant.')
       setFindings(previous)
       return false
     }
     return true
   }, [findings])
+
+  const deleteAll = useCallback(async (): Promise<boolean> => {
+    if (!assessmentId) return false
+    window.clearTimeout(timer.current)
+    pending.current.clear()
+    const { error: failure } = await supabase.from(TABLE).delete().eq('assessment_id', assessmentId)
+    if (failure) {
+      console.error('[useAssessmentFindings] delete all:', failure.message)
+      setError('Vos constats n’ont pas été supprimés. Réessayez dans un instant.')
+      return false
+    }
+    setError(null)
+    setFindings([])
+    return true
+  }, [assessmentId])
 
   const moveFinding = useCallback(async (id: string, direction: 'up' | 'down'): Promise<boolean> => {
     const idx = findings.findIndex((f) => f.id === id)
@@ -164,9 +235,10 @@ export function useAssessmentFindings(assessmentId: string | null): UseAssessmen
     const result = await supabase.from(TABLE).insert(payload).select().returns<AssessmentFinding[]>()
     if (result.error || !result.data) {
       console.error('[useAssessmentFindings] bulk insert:', result.error?.message)
-      setError("Erreur d'application des suggestions IA")
+      setError('Les constats n’ont pas été ajoutés. Réessayez dans un instant.')
       return 0
     }
+    setError(null)
     const inserted = result.data
     setFindings((prev) => [...prev, ...inserted].sort((a, b) => a.ord - b.ord))
     return inserted.length
@@ -176,9 +248,15 @@ export function useAssessmentFindings(assessmentId: string | null): UseAssessmen
     findings,
     loading,
     error,
+    loadFailed,
     addFinding,
     updateFinding,
+    editFinding,
+    flush,
+    textStatus,
+    lastSavedAt,
     deleteFinding,
+    deleteAll,
     moveFinding,
     bulkInsertFromAi,
     refetch,

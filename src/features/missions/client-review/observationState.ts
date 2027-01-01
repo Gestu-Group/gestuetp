@@ -1,4 +1,4 @@
-import type { AssessmentStatus, MissionClosureRequest, Report, ResultContest, SentFinding } from '../../../types/database.types'
+import type { AssessmentStatus, MissionClosureRequest, MissionReviewAgreement, Report, ResultContest, SentFinding } from '../../../types/database.types'
 
 export interface MissionObservation extends Pick<ResultContest,
   'id' | 'assessment_id' | 'kind' | 'reason' | 'contested_at' | 'shown_level' | 'decision' | 'instruction' | 'response' | 'response_at' | 'file_path' | 'file_name'> {
@@ -24,6 +24,10 @@ export interface ObservationCounts { total: number; toExamine: number; correctin
 export interface MissionFollowUp {
   observations: MissionObservation[]
   request: MissionClosureRequest | null
+  /** Accord de l'associé demandé ou donné ; null s'il ne l'est pas encore. */
+  agreement: MissionReviewAgreement | null
+  /** Dernier accord annulé par un renvoi, tant qu'aucun autre n'est donné. */
+  cancelled: MissionReviewAgreement | null
   report: Pick<Report, 'id' | 'file_path' | 'saved_at' | 'delivered_at'> | null
 }
 

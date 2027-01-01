@@ -24,10 +24,10 @@ export function useRequestedDocuments(missionId: string | undefined): RequestedD
       setState((s) => ({ ...s, error: false }))
       const [requests, documents] = await Promise.all([
         supabase.from('mission_evidence_requests')
-          .select('id, status, due_date, decline_reason, decline_justification, declined_at, auditor_response, auditor_decided_at, evidence_catalog(name, description, is_required, control_id)')
+          .select('id, status, due_date, decline_reason, decline_justification, declined_at, auditor_response, auditor_decided_at, evidence_catalog(name, description, is_required, control_id, evidence_item_id)')
           .eq('mission_id', missionId).abortSignal(ac.signal),
         supabase.from('documents')
-          .select('id, file_name, file_path, description, evidence_request_id, created_at')
+          .select('id, file_name, file_path, description, evidence_item_id, evidence_request_id, created_at')
           .eq('mission_id', missionId).order('created_at', { ascending: false }).abortSignal(ac.signal),
       ])
       if (ac.signal.aborted) return

@@ -1,7 +1,10 @@
+import { REMOVED_EMAIL } from '../../accounts/portalState'
 import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '../../../lib/supabase'
 import { useAuth } from '../../../hooks/useAuth'
 import { ErrorAlert } from '../../../components/ui/ErrorAlert'
+import { ResendPortalInvite } from '../../client-portal/ResendPortalInvite'
+import { isEmail } from '../../../lib/email'
 import { PERMISSION_LABELS } from '../../client-portal/client-constants'
 import type { ClientPortalContact, ClientPermission } from '../../../types/database.types'
 
@@ -59,7 +62,7 @@ export function PortalInviteModal({ missionId, cabinetId, clientOrgId, prefill, 
     if (!ficheId) { setFicheMissing(true); setLoading(false); return }
 
     const { data: contactsData } = await supabase
-      .from('client_portal_contacts').select('*').eq('client_org_id', clientOrgId).order('created_at').abortSignal(sig)
+      .from('client_portal_contacts').select('*').eq('client_org_id', clientOrgId).not('email', 'like', REMOVED_EMAIL).order('created_at').abortSignal(sig)
     const { data: accessData } = await supabase
       .from('client_mission_access').select('contact_id, permission').eq('mission_id', missionId).abortSignal(sig)
     if (sig.aborted) return
@@ -126,6 +129,7 @@ export function PortalInviteModal({ missionId, cabinetId, clientOrgId, prefill, 
       setError('Nom et email requis')
       return
     }
+    if (!isEmail(email)) { setError('Cette adresse e-mail n’est pas valide. Vérifiez-la.'); return }
     const ok = await handleInvite('', name.trim(), email.trim())
     if (!ok) return
     // R\u00e9percute le nouveau contact dans la liste des \u00ab Acteurs \u00bb de la mission.
@@ -156,7 +160,7 @@ export function PortalInviteModal({ missionId, cabinetId, clientOrgId, prefill, 
       <div className="bg-white rounded-2xl w-full max-w-lg max-h-[80vh] overflow-y-auto shadow-xl" onClick={(e) => e.stopPropagation()}>
         <div className="p-5 border-b border-gray-200">
           <h3 className="text-base font-bold">Acc{'\u00e8'}s portail client</h3>
-          <p className="text-xs text-gray-400 mt-1">Invitez des contacts {'\u00e0'} acc{'\u00e9'}der au portail pour cette mission</p>
+          <p className="text-xs text-gray-600 mt-1">Invitez des contacts {'\u00e0'} acc{'\u00e9'}der au portail pour cette mission</p>
         </div>
 
         <div className="p-5">
@@ -168,7 +172,7 @@ export function PortalInviteModal({ missionId, cabinetId, clientOrgId, prefill, 
           )}
           {/* Existing contacts */}
           {loading ? (
-            <p className="text-xs text-gray-400 text-center py-8">Chargement...</p>
+            <p className="text-xs text-gray-600 text-center py-8">Chargement...</p>
           ) : ficheMissing ? (
             <div className="p-3 bg-gold-50 border border-gold-200 rounded-lg text-xs text-gold-800">
               Fiche client introuvable pour cette mission. Vérifiez que ce client dispose d&apos;une fiche (menu Clients) avant d&apos;inviter un contact au portail.
@@ -177,19 +181,20 @@ export function PortalInviteModal({ missionId, cabinetId, clientOrgId, prefill, 
             <>
               {contacts.length > 0 && (
                 <div className="mb-4">
-                  <p className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 mb-2">Contacts existants</p>
+                  <p className="text-xs font-semibold uppercase tracking-wider text-gray-600 mb-2">Contacts existants</p>
                   <div className="space-y-2">
                     {contacts.map((c) => {
                       const alreadyInvited = hasAccess(c.id)
                       return (
                         <div key={c.id} className="flex items-center gap-3 p-3 border border-gray-200 rounded-lg">
-                          <div className="w-8 h-8 rounded-full bg-forest-100 text-forest-700 flex items-center justify-center text-[10px] font-bold shrink-0">
+                          <div className="w-8 h-8 rounded-full bg-forest-100 text-forest-700 flex items-center justify-center text-xs font-bold shrink-0">
                             {c.contact_name.split(' ').map((n: string) => n[0]).join('').slice(0, 2).toUpperCase()}
                           </div>
                           <div className="flex-1 min-w-0">
                             <p className="text-xs font-semibold truncate">{c.contact_name}</p>
-                            <p className="text-[10px] text-gray-300 truncate">{c.email}{c.job_title ? ` \u2022 ${c.job_title}` : ''}</p>
+                            <p className="text-xs text-gray-600 truncate">{c.email}{c.job_title ? ` \u2022 ${c.job_title}` : ''}</p>
                           </div>
+                          {alreadyInvited && c.portal_status !== 'active' && <ResendPortalInvite missionId={missionId} email={c.email} name={c.contact_name} className="min-h-8 shrink-0 text-xs font-semibold text-forest-700 underline underline-offset-2 disabled:opacity-60" />}
                           {alreadyInvited ? (
                             <select
                               value={permFor(c.id)}
@@ -207,7 +212,7 @@ export function PortalInviteModal({ missionId, cabinetId, clientOrgId, prefill, 
                             <button
                               onClick={() => handleInvite(c.id, c.contact_name, c.email)}
                               disabled={inviting}
-                              className="text-[11px] font-medium text-forest-700 bg-forest-50 px-3 py-1.5 rounded-lg hover:bg-forest-100 transition-colors shrink-0 disabled:opacity-50"
+                              className="text-xs font-medium text-forest-700 bg-forest-50 px-3 py-1.5 rounded-lg hover:bg-forest-100 transition-colors shrink-0 disabled:opacity-50"
                             >
                               Inviter
                             </button>
@@ -221,7 +226,7 @@ export function PortalInviteModal({ missionId, cabinetId, clientOrgId, prefill, 
 
               {/* New contact form */}
               {showForm ? (
-                <div className="border border-forest-200 rounded-xl p-4 bg-forest-50">
+                <div className="border border-forest-300 rounded-xl p-4 bg-forest-50">
                   <p className="text-xs font-semibold mb-3">Nouveau contact</p>
                   <div className="grid grid-cols-2 gap-2 mb-2">
                     <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Nom complet *"
@@ -249,7 +254,7 @@ export function PortalInviteModal({ missionId, cabinetId, clientOrgId, prefill, 
                 </div>
               ) : (
                 <button onClick={() => setShowForm(true)}
-                  className="w-full py-2.5 border-2 border-dashed border-gray-200 rounded-xl text-xs text-gray-400 hover:border-forest-300 hover:text-forest-700 transition-colors">
+                  className="w-full py-2.5 border-2 border-dashed border-gray-200 rounded-xl text-xs text-gray-600 hover:border-forest-300 hover:text-forest-700 transition-colors">
                   + Ajouter un nouveau contact
                 </button>
               )}

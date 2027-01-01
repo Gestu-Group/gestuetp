@@ -56,6 +56,7 @@ export function useMissionEvidenceRequests(missionId: string | undefined): UseMi
           console.error('useMissionEvidenceRequests:', queryError.message)
           setError('Impossible de charger les demandes de preuves.')
         } else {
+          setError(null)
           setRequests(data ?? [])
         }
         setLoading(false)

@@ -1,58 +1,75 @@
-import { useEffect, useState, useCallback } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '../../../lib/supabase'
-import type { MissionExclusion, MissionRisk } from '../../../types/database.types'
+import type { MissionExclusion, MissionRisk, MissionScope, MissionScopingNote } from '../../../types/database.types'
 
-// Helper: Supabase generated types resolve to `never` for new tables
-type QueryResult = { data: unknown[] | null; error: { message: string } | null }
+interface Person { first_name: string; last_name: string }
+export type ScopeExclusion = MissionExclusion & { excluder: Person | null }
+export type ScopingRisk = MissionRisk & { control_ids: string[] }
+export type SharedNote = MissionScopingNote & { sharer: Person | null }
 
-function queryTable(name: string) {
-  return supabase.from(name as 'missions')
+export interface ScopingData {
+  exclusions: ScopeExclusion[]
+  risks: ScopingRisk[]
+  scope: MissionScope | null
+  /** De la plus récente à la plus ancienne. */
+  notes: SharedNote[]
 }
 
-interface UseScopingDataResult {
-  exclusions: MissionExclusion[]
-  risks: MissionRisk[]
+const EMPTY: ScopingData = { exclusions: [], risks: [], scope: null, notes: [] }
+
+async function readScoping(missionId: string, signal: AbortSignal): Promise<ScopingData> {
+  const [exclusions, risks, scope, notes] = await Promise.all([
+    supabase.from('mission_exclusions').select('*, excluder:users!mission_exclusions_excluded_by_fkey(first_name, last_name)').eq('mission_id', missionId).order('created_at').abortSignal(signal),
+    supabase.from('mission_risks').select('*, links:mission_risk_controls(control_id)').eq('mission_id', missionId).order('created_at').abortSignal(signal),
+    supabase.from('mission_scope').select('*').eq('mission_id', missionId).abortSignal(signal).maybeSingle(),
+    supabase.from('mission_scoping_notes').select('*, sharer:users!mission_scoping_notes_shared_by_fkey(first_name, last_name)').eq('mission_id', missionId).order('version', { ascending: false }).abortSignal(signal),
+  ])
+  const failure = exclusions.error ?? risks.error ?? scope.error ?? notes.error
+  if (failure) throw new Error(failure.message)
+  // Casts : relations imbriquées, dont la forme est fixée par les select ci-dessus.
+  const withLinks = (risks.data ?? []) as unknown as (MissionRisk & { links: { control_id: string }[] })[]
+  return {
+    exclusions: (exclusions.data ?? []) as unknown as ScopeExclusion[],
+    risks: withLinks.map(({ links, ...r }) => ({ ...r, control_ids: links.map((l) => l.control_id) })),
+    scope: scope.data,
+    notes: (notes.data ?? []) as unknown as SharedNote[],
+  }
+}
+
+export interface UseScopingDataResult extends ScopingData {
+  /** Première lecture seulement : une actualisation garde l'écran en place. */
   loading: boolean
+  /** Des données ont déjà été lues : une panne ensuite ne ferme pas l'écran, ni la saisie en cours. */
+  loaded: boolean
   error: string | null
   refetch: () => void
 }
 
 export function useScopingData(missionId: string | undefined): UseScopingDataResult {
-  const [exclusions, setExclusions] = useState<MissionExclusion[]>([])
-  const [risks, setRisks] = useState<MissionRisk[]>([])
+  const [data, setData] = useState<ScopingData>(EMPTY)
   const [loading, setLoading] = useState(true)
+  const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [refreshKey, setRefreshKey] = useState(0)
-
   const refetch = useCallback(() => setRefreshKey((k) => k + 1), [])
 
   useEffect(() => {
     if (!missionId) { setLoading(false); return }
-
     const ac = new AbortController()
-    setLoading(true)
-    setError(null)
-
-    const fetchAll = async () => {
-      const exRes = await queryTable('mission_exclusions').select('*').eq('mission_id', missionId).abortSignal(ac.signal) as unknown as QueryResult
-      const riskRes = await queryTable('mission_risks').select('*').eq('mission_id', missionId).order('created_at').abortSignal(ac.signal) as unknown as QueryResult
-
+    readScoping(missionId, ac.signal).then((next) => {
       if (ac.signal.aborted) return
-
-      if (exRes.error) console.error('useScopingData exclusions:', exRes.error.message)
-      if (riskRes.error) console.error('useScopingData risks:', riskRes.error.message)
-
-      setExclusions((exRes.data ?? []) as unknown as MissionExclusion[])
-      setRisks((riskRes.data ?? []) as unknown as MissionRisk[])
+      setData(next)
+      setLoaded(true)
+      setError(null)
       setLoading(false)
-    }
-
-    fetchAll().catch(() => {
-      // Abort au démontage : rejet attendu, on l'ignore
-      if (!ac.signal.aborted) setLoading(false)
+    }).catch((err: unknown) => {
+      if (ac.signal.aborted) return
+      console.error('useScopingData:', err instanceof Error ? err.message : err)
+      setError('Le cadrage ne se charge pas. Réessayez dans un instant.')
+      setLoading(false)
     })
     return () => ac.abort()
   }, [missionId, refreshKey])
 
-  return { exclusions, risks, loading, error, refetch }
+  return { ...data, loading, loaded, error, refetch }
 }

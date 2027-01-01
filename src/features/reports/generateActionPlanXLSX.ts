@@ -1,4 +1,6 @@
 import { actionDueDate } from '../missions/action-plan/actionState'
+import { isDelivered } from '../missions/action-plan/actionState'
+import { actionTitle, coveredBy } from '../missions/action-plan/planModel'
 import { actionStatus } from '../missions/action-plan/actionStatus'
 import type { AssessmentFinding, CorrectiveActionRequest, FindingClassification } from '../../types/database.types'
 
@@ -14,7 +16,8 @@ export interface ActionPlanCAR extends CorrectiveActionRequest {
  * fallback pour les CARs creees avant le backfill 00100 ou si la jointure echoue.
  */
 export function getEffectiveClassification(car: ActionPlanCAR): FindingClassification | null {
-  if (car.finding) return car.finding.classification
+  // Un plan envoyé garde la classification qu'il avait à l'envoi.
+  if (car.finding && !car.covered_findings?.length) return car.finding.classification
   const legacy = car.finding_classification
   if (legacy === 'major_nc' || legacy === 'minor_nc' || legacy === 'observation' || legacy === 'strength') {
     return legacy
@@ -64,16 +67,20 @@ export async function generateActionPlanXLSX(data: ActionPlanXLSXData): Promise<
   const primary = hexToArgb(data.brandPrimary)
   const accent = hexToArgb(data.brandAccent)
 
+  const delivered = data.cars.length > 0 && data.cars.every(isDelivered)
+  // Un plan remis sans suivi n'a ni réponse, ni statut.
+  const lastColumn = delivered ? 'H' : 'L'
+
   // En-tête mission
-  ws.mergeCells('A1:J1')
+  ws.mergeCells(`A1:${lastColumn}1`)
   const titleCell = ws.getCell('A1')
-  titleCell.value = `Plan d'action — ${data.missionName}`
+  titleCell.value = `Plan d'action : ${data.missionName}`
   titleCell.font = { name: 'Calibri', size: 14, bold: true, color: { argb: 'FFFFFFFF' } }
   titleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: primary } }
   titleCell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 }
   ws.getRow(1).height = 26
 
-  ws.mergeCells('A2:J2')
+  ws.mergeCells(`A2:${lastColumn}2`)
   const subCell = ws.getCell('A2')
   subCell.value = `${data.clientName} · ${data.frameworkLabel} · Édité le ${data.reportDate}`
   subCell.font = { name: 'Calibri', size: 10, italic: true, color: { argb: 'FF555555' } }
@@ -88,12 +95,10 @@ export async function generateActionPlanXLSX(data: ActionPlanXLSXData): Promise<
     'Domaine',
     'Contrôle',
     'Type',
-    'Description du constat',
-    'Cause racine (client)',
-    'Action prévue (client)',
-    'Date à tenir',
-    'Statut',
-    'Dernier message de l\'équipe d\'audit',
+    'À faire',
+    'Constat',
+    delivered ? 'Échéance conseillée' : 'Date à tenir',
+    ...(delivered ? ['Recommandation'] : ['Statut', 'Cause (client)', 'Action prévue (client)', 'Recommandation', 'Dernier message de l\'équipe d\'audit']),
   ]
   const headerRow = ws.addRow(headers)
   headerRow.eachCell((cell) => {
@@ -111,28 +116,26 @@ export async function generateActionPlanXLSX(data: ActionPlanXLSXData): Promise<
 
   // Lignes
   for (const car of data.cars) {
-    const ctrl = car.control_code && car.control_name
-      ? `${car.control_code} — ${car.control_name}`
-      : (car.control_code ?? car.control_name ?? '')
+    const covered = coveredBy(car)
+    const ctrl = covered.map((f) => [f.control_code, f.control_name].filter(Boolean).join(' : ')).join('\n')
+    const advice = [...new Set(covered.map((f) => f.recommendation?.trim()).filter(Boolean))].join('\n')
     const classKey = getEffectiveClassification(car) ?? car.finding_classification
     const row = ws.addRow([
       car.code,
       car.domain_name ?? '',
       ctrl,
       CLASS_LABEL[classKey] ?? classKey,
-      car.description ?? '',
-      car.client_root_cause ?? '',
-      car.client_action ?? '',
+      actionTitle(car),
+      covered.map((f) => f.description?.trim()).filter(Boolean).join('\n'),
       formatDate(actionDueDate(car)),
-      actionStatus(car.status).label,
-      car.verification_comment ?? '',
+      ...(delivered ? [advice] : [car.status === 'closed' ? 'Terminée sans preuve' : actionStatus(car.status).label, car.client_root_cause ?? '', car.client_action ?? '', advice, car.verification_comment ?? '']),
     ])
 
     row.eachCell((cell, colNumber) => {
       cell.font = { name: 'Calibri', size: 10 }
       cell.alignment = {
         vertical: 'top',
-        horizontal: colNumber === 1 || colNumber === 4 || colNumber === 8 || colNumber === 9 ? 'center' : 'left',
+        horizontal: colNumber === 1 || colNumber === 4 || colNumber === 7 || (!delivered && colNumber === 8) ? 'center' : 'left',
         wrapText: true,
       }
       cell.border = {
@@ -161,11 +164,11 @@ export async function generateActionPlanXLSX(data: ActionPlanXLSXData): Promise<
   }
 
   // Largeurs de colonnes
-  const widths = [12, 24, 32, 14, 50, 36, 36, 14, 20, 40]
+  const widths = delivered ? [12, 24, 32, 14, 40, 50, 16, 50] : [12, 24, 32, 14, 40, 50, 14, 22, 36, 36, 44, 40]
   widths.forEach((w, i) => { ws.getColumn(i + 1).width = w })
 
   // Filtres auto sur la ligne d'en-tête
-  ws.autoFilter = { from: { row: 4, column: 1 }, to: { row: 4, column: 10 } }
+  ws.autoFilter = { from: { row: 4, column: 1 }, to: { row: 4, column: headers.length } }
 
   // Téléchargement
   const buf = await wb.xlsx.writeBuffer()

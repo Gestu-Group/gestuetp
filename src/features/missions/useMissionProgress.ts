@@ -1,10 +1,12 @@
 import { useMemo } from 'react'
 import { useAuth } from '../../hooks/useAuth'
 import { conformityOf, countControls, countDomains, scopeDomains, type ControlCounts, type DomainCounts } from './frame/missionCounts'
+import { hasClientReviewPhase } from './mission-constants'
 import { buildMissionSteps, canPrepareClosure, type MissionStep } from './frame/missionSteps'
 import { computeNextAction, type MissionAction, type MyWork, type NextActionInput } from './frame/nextAction'
 import { countObservations, type MissionFollowUp } from './client-review/observationState'
-import { isActionable, resolveReviewStage } from './review/reviewQueue'
+import { planState, type PlanData } from './action-plan/planModel'
+import { canDecide } from './review/reviewModel'
 import type { ControlAssignmentRow, MissionDetail } from './useMissionDetail'
 import type { MissionUserRole } from './useMissionUserRole'
 import type { AssessmentWithControl } from './useAuditorAssessments'
@@ -32,10 +34,11 @@ interface ProgressInput {
   /** Évaluations chargées. */
   known: boolean
   followUp: MissionFollowUp | null
+  plan: PlanData | null
 }
 
 /** Calcul unique de l'avancement : en-tête, étapes et vue d'ensemble lisent les mêmes nombres. */
-export function useMissionProgress({ mission, assessments, assignments, domains, excluded, role, known, followUp }: ProgressInput): MissionProgress | null {
+export function useMissionProgress({ mission, assessments, assignments, domains, excluded, role, known, followUp, plan: planData }: ProgressInput): MissionProgress | null {
   const { profile } = useAuth()
   const userId = profile?.id
 
@@ -56,30 +59,38 @@ export function useMissionProgress({ mission, assessments, assignments, domains,
     // Une observation retenue rouvre le contrôle en brouillon : il est à corriger, pas à évaluer.
     const returned = rows.filter((a) => a.status === 'rejected' || (mission.status === 'client_review' && a.status === 'draft'))
     const myReturned = returned.filter((a) => mySet.has(a.control_id)).length
-    const stage = resolveReviewStage(userId, mission.lead_auditor_id, mission.associate_id)
     const mine: MyWork = {
       assigned: myIds.length,
       returned: myReturned,
       toEvaluate: countControls(myIds, rows).toEvaluate - myReturned,
       // Personne ne valide sa propre évaluation (même règle côté serveur).
-      toDecide: stage ? rows.filter((a) => a.auditor_id !== userId && isActionable(a, stage, mission)).length : 0,
+      toDecide: rows.filter((a) => a.auditor_id !== userId && canDecide(a.status, role, mission.status)).length,
     }
 
     // Même condition que le serveur à la clôture : toutes les évaluations validées.
     const allApproved = known && assessments.length > 0 && assessments.every((a) => a.status === 'approved')
-    const base = { mission, allApproved, isPrivileged: role.isPrivileged }
+    const agreed = Boolean(followUp?.agreement?.given_at)
+    const base = { mission, allApproved, agreed, isPrivileged: role.isPrivileged }
     const canClose = canPrepareClosure(base)
     const observations = followUp && countObservations(followUp.observations)
     const report = followUp?.report ? (followUp.report.delivered_at || (followUp.report.file_path && mission.client_id === mission.cabinet_id) ? 'delivered' : followUp.report.file_path ? 'saved' : 'missing') : 'none'
+    const plan = planData && planState(planData)
     const unassigned = ids.filter((id) => !assigned.has(id)).length
 
     return {
-      steps: buildMissionSteps({ ...base, counts, known, observations }),
+      steps: buildMissionSteps({ ...base, counts, known, observations, unassigned, plan }),
       counts, mine, unassigned, canClose,
       domains: countDomains(scoped, rows),
       conformity: conformityOf(rows),
       nextAction: (scoping) => computeNextAction({
-        mission, counts, mine, unassigned, canClose, scoping,
+        mission, counts, mine, unassigned, canClose, scoping, plan,
+        review: {
+          associateName: mission.associate_user ? `${mission.associate_user.first_name} ${mission.associate_user.last_name}` : null,
+          withClient: hasClientReviewPhase(mission),
+          toAssociate: rows.filter((a) => a.status === 'in_review').length,
+          agreement: !followUp ? 'unknown' : agreed ? 'given' : followUp.agreement ? 'requested' : 'none',
+          cancelled: Boolean(followUp?.cancelled),
+        },
         followUp: followUp && observations && { observations, report, requested: Boolean(followUp.request?.requested_at), returned: Boolean(followUp.request?.returned_at) },
         returned: returned.length,
         role: role.isAssociate ? 'associate' : role.isLead ? 'lead' : 'auditor',
@@ -87,5 +98,5 @@ export function useMissionProgress({ mission, assessments, assignments, domains,
         clientName: mission.client?.name ?? 'l’organisation auditée',
       }),
     }
-  }, [mission, assessments, assignments, domains, excluded, role.loading, role.isPrivileged, role.isAssociate, role.isLead, role.assignedControlIds, known, followUp, userId])
+  }, [mission, assessments, assignments, domains, excluded, role.loading, role.isPrivileged, role.isAssociate, role.isLead, role.assignedControlIds, known, followUp, planData, userId])
 }

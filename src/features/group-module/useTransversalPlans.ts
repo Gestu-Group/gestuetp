@@ -82,6 +82,7 @@ export function useTransversalPlans(): UseTransversalPlansResult {
         .from('corrective_action_requests')
         .select('*')
         .in('mission_id', missionIds)
+        .neq('status', 'delivered')
         .order('code', { ascending: true })
         .abortSignal(ac.signal)
       if (ac.signal.aborted) return

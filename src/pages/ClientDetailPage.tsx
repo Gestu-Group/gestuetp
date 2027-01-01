@@ -8,6 +8,9 @@ import { ClientInfoSection } from '../features/clients/ClientInfoSection'
 import { ExigencesSection } from '../features/clients/ExigencesSection'
 import { ClientBrandingSection } from '../features/clients/ClientBrandingSection'
 import { ClientAiConsentSection } from '../features/clients/ClientAiConsentSection'
+import { ClientLifecycle } from '../features/clients/ClientLifecycle'
+import { PortalUsersSection } from '../features/accounts/PortalUsersSection'
+import { useCabinetPermissions } from '../hooks/useCabinetPermissions'
 import { SplitForm } from '../components/ui/SplitForm'
 import { SplitFormSection } from '../components/ui/SplitFormSection'
 import { LoadingSpinner } from '../components/ui/LoadingSpinner'
@@ -17,6 +20,7 @@ import type { ExigenceReglementaire } from '../types/database.types'
 export function ClientDetailPage() {
   const { id } = useParams<{ id: string }>()
   const { client, loading, error, refetch } = useCabinetClientDetail(id)
+  const { canManageClients, canManageMembers } = useCabinetPermissions()
   const { updateClient, updating, error: updateError } = useUpdateCabinetClient(refetch)
 
   const [clientName, setClientName] = useState('')
@@ -106,8 +110,16 @@ export function ClientDetailPage() {
         &larr; Retour aux clients
       </Link>
 
-      <h2 className="mt-4 text-xl font-semibold text-gray-900">{client.client_name}</h2>
-      <p className="mt-1 text-[13px] text-gray-500">Fiche client interne au cabinet.</p>
+      <div className="mt-4 flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="text-xl font-semibold text-gray-900 [overflow-wrap:anywhere]">{client.client_name}</h2>
+          <p className="mt-1 text-[13px] text-gray-600">Fiche client interne au cabinet.</p>
+        </div>
+        {canManageClients && <ClientLifecycle client={client} onChanged={refetch} />}
+      </div>
+      {client.archived_at && (
+        <p className="mt-4 rounded-lg border border-gold-400 bg-gold-50 p-3 text-[13px] text-gray-900">Ce client est archivé. Ses utilisateurs n&rsquo;ont plus accès au portail et vous ne pouvez pas lui créer de mission.</p>
+      )}
 
       {updateError && <div className="mt-4"><ErrorAlert message={updateError} /></div>}
       {success && (
@@ -154,13 +166,15 @@ export function ClientDetailPage() {
             />
           </SplitFormSection>
 
-          <SplitFormSection title="Confidentialit&eacute; IA" description="Consentement du client &agrave; l'analyse IA de ses donn&eacute;es">
-            <ClientAiConsentSection
-              aiConsent={aiConsent}
-              consentAt={client.ai_consent_at ?? null}
-              disabled={updating}
-              onChange={setAiConsent}
-            />
+          <SplitFormSection title="Confidentialit&eacute; IA" description="Consentement et anonymisation des donn&eacute;es envoy&eacute;es &agrave; l'IA">
+            <div className="space-y-6">
+              <ClientAiConsentSection
+                aiConsent={aiConsent}
+                consentAt={client.ai_consent_at ?? null}
+                disabled={updating}
+                onChange={setAiConsent}
+              />
+            </div>
           </SplitFormSection>
 
           <SplitFormSection title="Exigences" description="Cadre l&eacute;gal et normatif">
@@ -179,6 +193,8 @@ export function ClientDetailPage() {
           </SplitFormSection>
         </SplitForm>
       </div>
+
+      {client.client_org_id && <div className="mt-6"><PortalUsersSection key={client.archived_at ?? 'actif'} orgId={client.client_org_id} canManage={canManageMembers} closed={client.archived_at !== null} /></div>}
     </div>
   )
 }

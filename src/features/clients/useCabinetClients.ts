@@ -12,7 +12,8 @@ interface UseCabinetClientsResult {
   refetch: () => void
 }
 
-export function useCabinetClients(): UseCabinetClientsResult {
+/** Clients du cabinet ; les archivés ne viennent que si on les demande. */
+export function useCabinetClients(withArchived = false): UseCabinetClientsResult {
   const { profile } = useAuth()
   const [clients, setClients] = useState<CabinetClient[]>([])
   const [loading, setLoading] = useState(true)
@@ -33,13 +34,13 @@ export function useCabinetClients(): UseCabinetClientsResult {
 
     const cabinetId = profile.organization_id
     void (async () => {
-      const { data, error: queryError } = await supabase
+      const query = supabase
         .from('cabinet_clients')
         .select('*')
         .eq('cabinet_id', cabinetId)
         // Démo par utilisateur : réel OU fiche de démo qui m'appartient.
         .or(`is_demo.eq.false,demo_owner_id.eq.${profile.id}`)
-        .abortSignal(abortController.signal)
+      const { data, error: queryError } = await (withArchived ? query : query.is('archived_at', null)).abortSignal(abortController.signal)
       if (abortController.signal.aborted) return
       if (queryError || !data) {
         console.error('useCabinetClients:', queryError?.message)
@@ -65,7 +66,7 @@ export function useCabinetClients(): UseCabinetClientsResult {
     })()
 
     return () => abortController.abort()
-  }, [profile?.organization_id, profile?.id, refreshKey])
+  }, [profile?.organization_id, profile?.id, refreshKey, withArchived])
 
   return { clients, loading, error, refetch }
 }

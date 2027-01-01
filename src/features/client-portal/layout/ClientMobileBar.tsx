@@ -1,5 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { Menu, X } from 'lucide-react'
+import { NotificationBell } from '../../notifications/NotificationBell'
+import type { UseNotificationsResult } from '../../notifications/useNotifications'
 import { ClientBrand } from './ClientBrand'
 import { ClientMenu } from './ClientMenu'
 import { useClientSurface } from './useClientSurface'
@@ -10,7 +12,7 @@ const DESKTOP = '(min-width: 768px)'
  * Barre du haut et menu du portail sur téléphone. L'élément natif `dialog` garde le focus dans
  * le menu, se ferme avec Échap et rend le focus au bouton.
  */
-export function ClientMobileBar(): JSX.Element {
+export function ClientMobileBar({ notifications }: { notifications: UseNotificationsResult }): JSX.Element {
   const surface = useClientSurface()
   const menuRef = useRef<HTMLDialogElement>(null)
   const close = (): void => menuRef.current?.close()
@@ -28,9 +30,12 @@ export function ClientMobileBar(): JSX.Element {
   return (
     <header className={`flex shrink-0 items-center justify-between gap-3 px-4 py-2 md:hidden ${surface.background.className}`} style={surface.background.style}>
       <ClientBrand />
-      <button type="button" onClick={() => menuRef.current?.showModal()} aria-label="Ouvrir le menu" aria-haspopup="dialog" className={button}>
-        <Menu size={20} />
-      </button>
+      <div className="flex shrink-0 items-center">
+        <NotificationBell notifications={notifications} allPath="/client/notifications" buttonClass={surface.idle} />
+        <button type="button" onClick={() => menuRef.current?.showModal()} aria-label="Ouvrir le menu" aria-haspopup="dialog" className={button}>
+          <Menu size={20} />
+        </button>
+      </div>
 
       <dialog
         ref={menuRef}

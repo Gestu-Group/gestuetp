@@ -8,6 +8,8 @@ import { inviterName } from '../_shared/inviter.ts'
 import { buildEmailFrom, loadCabinetEmailBranding } from '../_shared/email-branding.ts'
 import { resolveCabinetSiteUrl } from '../_shared/cabinet-site-url.ts'
 import { createSetupToken, buildSetupLink } from '../_shared/setup-token.ts'
+import { emailRefusal, normalizeEmail, sameEmail } from '../_shared/email-address.ts'
+import { findAccount, resendPortalInvite, SUSPENDED, TEAM_ACCOUNT } from '../_shared/portal-account.ts'
 import { authenticateCaller } from '../_shared/auth.ts'
 import { hasCabinetPerm } from '../_shared/cabinet-permissions.ts'
 
@@ -24,6 +26,8 @@ interface InvitePayload {
   job_title?: string
   mission_id: string
   permission?: 'contributor' | 'viewer' | 'approver'
+  /** Renvoie le lien d'activation : seules la mission et l'adresse sont lues. */
+  resend?: boolean
 }
 
 const GROUP_PERM_KEYS = [
@@ -72,7 +76,12 @@ Deno.serve(async (req) => {
     }
 
     const body = (await req.json()) as InvitePayload
-    const { assujetti_org_id, contact_name, email, phone, job_title, mission_id } = body
+    if (body.resend === true) {
+      const result = await resendPortalInvite(admin, caller, 'assujetti', body)
+      return json(result.body, result.status)
+    }
+    const email = normalizeEmail(body.email)
+    const { assujetti_org_id, contact_name, phone, job_title, mission_id } = body
     const permission = body.permission ?? 'viewer'
 
     if (!assujetti_org_id || !contact_name || !email || !mission_id) {
@@ -100,12 +109,19 @@ Deno.serve(async (req) => {
       return json({ error: 'Mission invalide pour cet assujetti' }, 403)
     }
 
+    const refusal = await emailRefusal(email)
+    if (refusal) return json({ error: refusal }, 400)
+    // Un compte d'équipe n'ouvre pas le portail : l'invitation ne mènerait nulle part.
+    const account = await findAccount(admin, email)
+    if (account && account.role !== 'client') return json({ error: TEAM_ACCOUNT }, 409)
+    if (account && !account.is_active) return json({ error: SUSPENDED }, 409)
+
     // Contact existant ? (chemin entity_org_id)
     const { data: existingContacts } = await admin
       .from('client_portal_contacts')
       .select('id, user_id')
       .eq('client_org_id', assujetti_org_id)
-      .eq('email', email)
+      .ilike('email', sameEmail(email))
       .limit(1)
 
     let contactId: string
@@ -142,14 +158,8 @@ Deno.serve(async (req) => {
     }
 
     if (isNewUser) {
-      // Compte Auth existant (même email) ?
-      const { data: existingAuthUsers } = await admin.auth.admin.listUsers()
-      const existingAuth = existingAuthUsers?.users?.find((u) => u.email === email)
-      if (existingAuth) {
-        const { data: existingProfile } = await admin
-          .from('users').select('id').eq('auth_id', existingAuth.id).single()
-        if (existingProfile) userId = existingProfile.id
-      }
+      // Compte client déjà ouvert : il est réutilisé.
+      userId = account?.id ?? null
 
       if (!userId) {
         const tempPassword = crypto.randomUUID()
@@ -198,7 +208,7 @@ Deno.serve(async (req) => {
 
       await admin
         .from('client_portal_contacts')
-        .update({ user_id: userId, portal_status: 'invited', invited_at: new Date().toISOString() })
+        .update({ user_id: userId, portal_status: account?.activated ? 'active' : 'invited', invited_at: new Date().toISOString() })
         .eq('id', contactId)
     }
 

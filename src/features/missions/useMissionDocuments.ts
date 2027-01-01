@@ -12,7 +12,7 @@ interface UseMissionDocumentsResult {
   error: string | null
   uploading: boolean
   uploadError: string | null
-  uploadDocument: (file: File, description: string) => Promise<boolean>
+  uploadDocument: (file: File, description: string, evidenceItemId?: string | null) => Promise<boolean>
   deleteDocument: (docId: string, filePath: string) => Promise<boolean>
   refetch: () => void
 }
@@ -59,6 +59,7 @@ export function useMissionDocuments(missionId: string | undefined, controlId?: s
           setError('Impossible de charger les documents.')
         } else {
           setDocuments(data ?? [])
+          setError(null)
         }
         setLoading(false)
       }, () => {
@@ -69,7 +70,7 @@ export function useMissionDocuments(missionId: string | undefined, controlId?: s
     return () => abortController.abort()
   }, [missionId, controlId, refreshKey])
 
-  const uploadDocument = useCallback(async (file: File, description: string): Promise<boolean> => {
+  const uploadDocument = useCallback(async (file: File, description: string, evidenceItemId?: string | null): Promise<boolean> => {
     if (!missionId || !profile) return false
 
     setUploading(true)
@@ -96,6 +97,7 @@ export function useMissionDocuments(missionId: string | undefined, controlId?: s
         .insert({
           mission_id: missionId,
           control_id: controlId || null,
+          evidence_item_id: evidenceItemId ?? null,
           uploaded_by: profile.id,
           file_name: file.name,
           file_path: filePath,
@@ -121,7 +123,7 @@ export function useMissionDocuments(missionId: string | undefined, controlId?: s
 
     const promise = upload()
     toast.promise(promise, {
-      loading: `Envoi de ${file.name}\u2026`,
+      loading: `Envoi de ${file.name}...`,
       success: (name) => `${name} ajout\u00e9 \u00b7 indexation IA en cours`,
       error: 'Impossible d\'envoyer le document',
     })

@@ -1,6 +1,6 @@
 const variants = {
   forest: 'bg-forest-100 text-forest-700',
-  gold: 'bg-gold-200 text-gold-600',
+  gold: 'bg-gold-200 text-gray-900',
   green: 'bg-emerald-100 text-emerald-700',
   red: 'bg-red-100 text-red-700',
   gray: 'bg-gray-100 text-gray-600',

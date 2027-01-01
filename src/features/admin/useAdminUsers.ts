@@ -38,6 +38,7 @@ export function useAdminUsers(): Result {
       const { data, error: queryError } = await supabase
         .from('users')
         .select('id, auth_id, email, first_name, last_name, role, is_active, is_platform_owner, last_sign_in_at, organization_id')
+        .is('deleted_at', null)
         .order('last_sign_in_at', { ascending: false, nullsFirst: false })
         .limit(500)
         .abortSignal(abort.signal)

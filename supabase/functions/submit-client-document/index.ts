@@ -18,6 +18,7 @@ interface RequestRow {
   id: string
   status: string
   requested_by: string | null
+  evidence_item_id: string | null
   evidence_catalog: { name: string; control_id: string }
 }
 
@@ -79,7 +80,7 @@ Deno.serve(async (req) => {
     let request: RequestRow | null = null
     if (typeof evidence_request_id === 'string' && evidence_request_id) {
       const { data, error } = await admin.from('mission_evidence_requests')
-        .select('id, status, requested_by, evidence_catalog!inner(name, control_id)')
+        .select('id, status, requested_by, evidence_item_id, evidence_catalog!inner(name, control_id)')
         .eq('id', evidence_request_id).eq('mission_id', mission.id).maybeSingle()
       if (error) { console.error('submit-client-document demande:', error.message); return refuse(CHECK_FAILED, 500) }
       // Relation imbriquée non typée : forme fixée par le select ci-dessus.
@@ -112,6 +113,7 @@ Deno.serve(async (req) => {
       uploaded_by: caller.id,
       control_id: request?.evidence_catalog.control_id ?? null,
       evidence_request_id: request?.id ?? null,
+      evidence_item_id: request?.evidence_item_id ?? null,
       description: request ? `[EVIDENCE:${request.evidence_catalog.name}]` : null,
     })))
     if (insertError) { console.error('submit-client-document:', insertError.message); return refuse("Votre document n'a pas pu être enregistré.", 500) }

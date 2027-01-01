@@ -4,10 +4,10 @@ import { useMissionDetail } from '../features/missions/useMissionDetail'
 import { useAllAssessments } from '../features/missions/useAllAssessments'
 import { useMissionProgress } from '../features/missions/useMissionProgress'
 import { useMissionUserRole } from '../features/missions/useMissionUserRole'
-import { parseScopingTab, type MissionTab, type ScopingTab } from '../features/missions/missionTab'
+import { parsePlanningTab, parseScopingTab, type MissionTab, type ScopingTab } from '../features/missions/missionTab'
 import { useMissionFollowUp } from '../features/missions/client-review/useMissionFollowUp'
+import { useActionPlan } from '../features/missions/action-plan/useActionPlan'
 import { useMissionTab } from '../features/missions/useMissionTab'
-import { useCabinetClientOf } from '../features/missions/useCabinetClientOf'
 import { useMissionExclusions } from '../features/missions/planning/useMissionExclusions'
 import { MissionDateDialog } from '../features/missions/frame/MissionDateDialog'
 import { MissionHeader } from '../features/missions/frame/MissionHeader'
@@ -35,18 +35,18 @@ export function MissionDetailPage(): JSX.Element {
   const { assessments: allAssessments, loading: allLoading, failed, refetch: refetchAllAssessments } = useAllAssessments(id, activeTab)
   const followUp = useMissionFollowUp(mission, userRole.isPrivileged, activeTab)
   const { refetch: refetchFollowUp } = followUp
+  const plan = useActionPlan(mission?.id, mission?.status === 'closure', activeTab)
   const refetch = useCallback(() => { refetchMission(); refetchAllAssessments(); refetchFollowUp() }, [refetchMission, refetchAllAssessments, refetchFollowUp])
   const controlToOpen = allAssessments.find((a) => a.id === assessmentId)?.control_id
   const targetLoading = choosing || (Boolean(assessmentId) && allLoading && allAssessments.length === 0)
   const [params] = useSearchParams()
   const [scopingSubTab, setScopingSubTab] = useState<ScopingTab | undefined>(undefined)
-  const cabinetClient = useCabinetClientOf(mission?.cabinet_id, mission?.client_id)
   const [editingDate, setEditingDate] = useState(false)
   const frame = useFrameHeight()
   // Les exclusions se modifient dans le cadrage : on les relit en changeant d'écran.
   const excluded = useMissionExclusions(id, activeTab)
   const progress = useMissionProgress({
-    mission, assignments, domains, excluded, assessments: allAssessments, role: userRole, followUp: followUp.data,
+    mission, assignments, domains, excluded, assessments: allAssessments, role: userRole, followUp: followUp.data, plan: plan.data,
     known: !failed && !(allLoading && allAssessments.length === 0),
   })
 
@@ -79,19 +79,21 @@ export function MissionDetailPage(): JSX.Element {
           <MissionAuditedRisksTab missionId={mission.id} />
         )}
         {activeTab === 'scoping' && userRole.isPrivileged && (
-          <MissionScopingTab key={params.get('sub') ?? 'cadrage'} mission={mission} members={members} domains={domains} client={cabinetClient} onRefetch={refetch} initialSubTab={scopingSubTab ?? parseScopingTab(params.get('sub'))} />
+          <MissionScopingTab key={params.get('sub') ?? 'cadrage'} mission={mission} members={members} domains={domains} onRefetch={refetch} initialSubTab={parseScopingTab(params.get('sub')) ?? scopingSubTab} onFinished={() => { refetch(); goTo('planning') }} onEditDate={editDate} />
         )}
         {activeTab === 'planning' && userRole.isPrivileged && (
-          <MissionPlanningTab key={params.get('sub') === 'entretiens' ? 'entretiens' : 'programme'} openInterviews={params.get('sub') === 'entretiens'} mission={mission} domains={domains} members={members} assignments={assignments} onRefetch={refetch} />
+          <MissionPlanningTab key={params.get('sub') ?? 'programme'} initialTab={parsePlanningTab(params.get('sub'))} mission={mission} domains={domains} excluded={excluded} members={members} assignments={assignments} submitted={new Set(allAssessments.filter((a) => a.status !== 'draft' && a.status !== 'rejected').map((a) => a.control_id))}
+            onRefetch={refetch} onStarted={() => { refetch(); goTo('fieldwork') }} onGo={goTo} />
         )}
         {activeTab === 'fieldwork' && (
-          <MissionFieldworkTab key={visitKey} mission={mission} domains={domains} members={members} assignments={assignments} onRefetch={refetch} initialControlId={controlToOpen} />
+          <MissionFieldworkTab key={visitKey} mission={mission} domains={domains} assignments={assignments} excluded={excluded} onRefetch={refetch} onOpenPlanning={() => goTo('planning')} initialControlId={controlToOpen} />
         )}
         {activeTab === 'review' && userRole.isPrivileged && (
-          <MissionReviewTab mission={mission} />
+          <MissionReviewTab mission={mission} domains={domains} assignments={assignments} excluded={excluded} role={userRole} onRefetch={refetch} onOverview={() => goTo('internal_review')} />
         )}
         {activeTab === 'internal_review' && userRole.isPrivileged && (
-          <MissionInternalReviewTab mission={mission} onStatusChange={refetch} onOpenValidations={() => goTo('review')} />
+          <MissionInternalReviewTab mission={mission} domains={domains} assignments={assignments} assessments={allAssessments} excluded={excluded}
+            progress={progress} role={userRole} failed={failed} followUp={followUp} onRefetch={refetch} onGo={goTo} />
         )}
         {activeTab === 'client_review' && userRole.isPrivileged && (
           <MissionClientReviewTab key={observedId ?? 'observations'} mission={mission} followUp={followUp} next={progress.nextAction(null)} initialAssessmentId={observedId ?? undefined}
@@ -102,7 +104,7 @@ export function MissionDetailPage(): JSX.Element {
             followUp={followUp} onRefetch={refetch} onGo={goTo} />
         )}
         {activeTab === 'action_plan' && (
-          <MissionActionPlanTab mission={mission} />
+          <MissionActionPlanTab mission={mission} role={userRole} api={plan} next={progress.nextAction(null)} onGo={(t) => goTo(t.tab, t.sub)} />
         )}
       </div>
       {editingDate && <MissionDateDialog mission={mission} onClose={() => setEditingDate(false)} onSaved={refetchMission} />}

@@ -1,9 +1,8 @@
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
 import { EmptyState } from '../../../components/ui/EmptyState'
 import { ErrorAlert } from '../../../components/ui/ErrorAlert'
 import { LoadingSpinner } from '../../../components/ui/LoadingSpinner'
 import { SECONDARY_BUTTON } from '../../../components/ui/buttonStyles'
-import { useToast } from '../../../hooks/useToast'
 import type { DomainWithControls } from '../../frameworks/useFrameworkDetail'
 import type { MissionFollowUpApi } from '../client-review/useMissionFollowUp'
 import { countObservations } from '../client-review/observationState'
@@ -22,6 +21,7 @@ import { suggestConclusion } from './auditConclusion'
 import { closureResults } from './closureResults'
 import { useClosureActions } from './useClosureActions'
 import { useConclusion } from './useConclusion'
+import { useDraftReport } from './useDraftReport'
 
 interface MissionClosureTabProps {
   mission: MissionDetail
@@ -37,10 +37,9 @@ interface MissionClosureTabProps {
 
 /** Fin de mission : le chef prépare la conclusion, l'associé clôture, puis le rapport est conservé et remis. */
 export function MissionClosureTab({ mission, domains, assessments, excluded, progress, role, followUp, onRefetch, onGo }: MissionClosureTabProps): JSX.Element {
-  const toast = useToast()
+  const report = useDraftReport()
   const conclusion = useConclusion(mission, followUp.data?.request ?? null)
   const actions = useClosureActions(mission.id)
-  const [previewing, setPreviewing] = useState(false)
   const results = useMemo(() => closureResults(domains, assessments, excluded, role.isPrivileged ? undefined : role.assignedControlIds), [domains, assessments, excluded, role])
   const closed = mission.status === 'closure'
 
@@ -51,20 +50,7 @@ export function MissionClosureTab({ mission, domains, assessments, excluded, pro
   if (role.isPrivileged && followUp.failed) return <div className="space-y-3"><ErrorAlert message="L’état de la clôture n’a pas pu être chargé." /><button type="button" className={SECONDARY_BUTTON} onClick={followUp.refetch}>Réessayer</button></div>
 
   const observations = countObservations(followUp.data?.observations ?? [])
-  const preview = async (): Promise<void> => {
-    setPreviewing(true)
-    try {
-      // Le moteur PDF ne se charge qu'ici.
-      const [{ loadAuditReportData }, { runAuditReportPdfInWorker }] = await Promise.all([
-        import('../../reports/loadAuditReportData'), import('../../reports/runAuditReportPdfInWorker'),
-      ])
-      await runAuditReportPdfInWorker(await loadAuditReportData({ ...mission, audit_conclusion: conclusion.conclusion, audit_conclusion_comment: conclusion.comment }))
-    } catch (err) {
-      toast.error('Le rapport n’a pas pu être préparé. Réessayez dans un instant.', err)
-    } finally {
-      setPreviewing(false)
-    }
-  }
+  const preview = (): Promise<void> => report.preview({ ...mission, audit_conclusion: conclusion.conclusion, audit_conclusion_comment: conclusion.comment })
   const canWrite = role.isPrivileged && !(closed && mission.audit_conclusion)
   const suggestion = suggestConclusion(results.score, results.levels)
 
@@ -76,16 +62,16 @@ export function MissionClosureTab({ mission, domains, assessments, excluded, pro
         {role.isPrivileged && !followUp.data && <LoadingSpinner />}
         {role.isPrivileged && followUp.data && (!closed || !mission.audit_conclusion) && (
           <ClosureActionsCard mission={mission} role={role} conclusion={conclusion} actions={actions} request={followUp.data.request}
-            ready={progress.counts.total > 0 && progress.counts.approved === progress.counts.total} sent={mission.status === 'client_review' || !closureRows.needsSending(mission)}
-            unexamined={(followUp.data.observations).filter((o) => o.decision === null).map((o) => o.id)} previewing={previewing} onPreview={() => void preview()} onRefetch={onRefetch} />
+            ready={progress.counts.total > 0 && progress.counts.approved === progress.counts.total} agreed={mission.status !== 'internal_review' || Boolean(followUp.data.agreement?.given_at)} sent={mission.status === 'client_review' || !closureRows.needsSending(mission)}
+            unexamined={(followUp.data.observations).filter((o) => o.decision === null).map((o) => o.id)} previewing={report.previewing} onPreview={() => void preview()} onRefetch={onRefetch} />
         )}
         {role.isPrivileged && followUp.data && closed && mission.audit_conclusion && (
-          <FinalReportCard mission={mission} report={followUp.data.report} isAssociate={role.isAssociate} actions={actions} previewing={previewing} onPreview={() => void preview()} onRefetch={onRefetch} />
+          <FinalReportCard mission={mission} report={followUp.data.report} isAssociate={role.isAssociate} actions={actions} previewing={report.previewing} onPreview={() => void preview()} onRefetch={onRefetch} />
         )}
       </div>
       <div className="space-y-5">
         {role.isPrivileged && !closed && (
-          <ChecklistCard title="Avant de clôturer" rows={closureRows.build({ mission, counts: progress.counts, observations, hasConclusion: Boolean(conclusion.conclusion) && !conclusion.dirty, onGo })} />
+          <ChecklistCard title="Avant de clôturer" rows={closureRows.build({ mission, counts: progress.counts, agreed: Boolean(followUp.data?.agreement?.given_at), observations, hasConclusion: Boolean(conclusion.conclusion) && !conclusion.dirty, onGo })} />
         )}
         <ResultsCard title={!role.isPrivileged ? 'Vos contrôles' : closed ? 'Résultats figés' : 'Ce qui sera figé'} {...results} />
       </div>
