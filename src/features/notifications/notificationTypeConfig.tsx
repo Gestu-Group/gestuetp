@@ -10,7 +10,7 @@ export const NOTIF_TONE: Record<Tone, string> = {
   green: 'bg-green-50 text-green-700',
   red: 'bg-red-50 text-red-700',
   amber: 'bg-amber-50 text-amber-700',
-  gold: 'bg-gold-50 text-gold-600',
+  gold: 'bg-gold-200 text-gray-900',
   forest: 'bg-forest-50 text-forest-700',
   gray: 'bg-gray-100 text-gray-500',
 }

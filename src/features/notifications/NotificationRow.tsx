@@ -1,18 +1,7 @@
 import { ChevronRight } from 'lucide-react'
 import type { Notification } from '../../types/database.types'
 import { notifConfig, NOTIF_TONE } from './notificationTypeConfig'
-
-function timeAgo(dateStr: string): string {
-  const minutes = Math.floor((Date.now() - new Date(dateStr).getTime()) / 60000)
-  if (minutes < 1) return 'À l’instant'
-  if (minutes < 60) return `Il y a ${minutes} min`
-  const hours = Math.floor(minutes / 60)
-  if (hours < 24) return `Il y a ${hours} h`
-  const days = Math.floor(hours / 24)
-  if (days === 1) return 'Hier'
-  if (days < 7) return `Il y a ${days} jours`
-  return new Date(dateStr).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })
-}
+import { timeAgo } from './timeAgo'
 
 interface NotificationRowProps {
   notif: Notification
@@ -36,7 +25,7 @@ export function NotificationRow({ notif: n, onOpen }: NotificationRowProps): JSX
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
           <span className={`text-[14px] ${n.is_read ? 'font-semibold text-gray-700' : 'font-bold text-gray-900'}`}>{n.title}</span>
-          <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${NOTIF_TONE[cfg.tone]}`}>{cfg.label}</span>
+          <span className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-bold ${NOTIF_TONE[cfg.tone]}`}>{cfg.label}</span>
         </div>
         {n.body && <p className={`mt-0.5 line-clamp-2 text-[13px] ${n.is_read ? 'text-gray-500' : 'text-gray-600'}`}>{n.body}</p>}
         <div className="mt-1 text-[11.5px] text-gray-500">{timeAgo(n.created_at)}</div>

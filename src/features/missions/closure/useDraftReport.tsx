@@ -3,6 +3,7 @@ import { lazyPart } from '../../../lib/lazyLoad'
 import { useToast } from '../../../hooks/useToast'
 import type { AuditReportData } from '../../reports/generateAuditReportPDF'
 import { loadAuditReportData } from '../../reports/loadAuditReportData'
+import { reportFailure } from '../../reports/reportFailure'
 import type { MissionDetail } from '../useMissionDetail'
 
 // Aperçu react-pdf chargé à la demande : hors du chargement initial.
@@ -18,7 +19,7 @@ export function useDraftReport(): { previewing: boolean; preview: (mission: Miss
     try {
       setDraft(await loadAuditReportData(mission))
     } catch (err) {
-      toast.error('Le rapport n’a pas pu être préparé. Réessayez dans un instant.', err)
+      toast.error(reportFailure('read', err).message)
     } finally {
       setPreviewing(false)
     }
