@@ -3,13 +3,13 @@ import { FilterBar } from '../../../../components/filters/FilterBar'
 import { useFilters, type FilterDef } from '../../../../components/filters/useFilters'
 import { getEffectiveClassification, type ActionPlanCAR } from '../../../reports/generateActionPlanXLSX'
 import { ActionRow } from './ActionRow'
-import { actionRequest, byUrgency, CLASSIFICATIONS, viewOf, type countPlan, type PlanView } from './clientPlan'
+import { actionRequest, actionTitle, byUrgency, CLASSIFICATIONS, viewOf, type countPlan, type PlanView } from './clientPlan'
 
 const FILTERS: FilterDef[] = [{ key: 'classification', label: 'Type', type: 'select', options: CLASSIFICATIONS }]
 
 const VIEWS: { key: PlanView; label: string; empty: string }[] = [
   { key: 'a-repondre', label: 'À répondre', empty: 'Aucune action n\'attend votre réponse.' },
-  { key: 'a-realiser', label: 'À réaliser', empty: 'Aucune action n\'est à réaliser. Une action arrive ici quand l\'équipe d\'audit a accepté votre plan.' },
+  { key: 'a-realiser', label: 'À réaliser', empty: 'Aucune action n\'est à réaliser. Une action arrive ici quand l\'équipe d\'audit a accepté votre réponse.' },
   { key: 'en-examen', label: 'En cours d\'examen', empty: 'Aucun envoi n\'est en cours d\'examen.' },
   { key: 'terminees', label: 'Terminées', empty: 'Aucune action n\'est encore terminée.' },
 ]
@@ -29,7 +29,7 @@ export function ActionsList({ cars, counts, view, canContribute, onView, onOpen 
   const q = search.trim().toLowerCase()
   const shown = cars.filter((c) => viewOf(c) === view
     && (!filters.values.classification || getEffectiveClassification(c) === filters.values.classification)
-    && (!q || `${c.code} ${c.control_code ?? ''} ${c.control_name ?? ''} ${actionRequest(c)}`.toLowerCase().includes(q))).sort(byUrgency)
+    && (!q || `${c.code} ${c.control_code ?? ''} ${c.control_name ?? ''} ${actionTitle(c)} ${actionRequest(c)}`.toLowerCase().includes(q))).sort(byUrgency)
 
   return (
     <div className="space-y-4">

@@ -5,6 +5,7 @@ import { hasClientReviewPhase } from './mission-constants'
 import { buildMissionSteps, canPrepareClosure, type MissionStep } from './frame/missionSteps'
 import { computeNextAction, type MissionAction, type MyWork, type NextActionInput } from './frame/nextAction'
 import { countObservations, type MissionFollowUp } from './client-review/observationState'
+import { planState, type PlanData } from './action-plan/planModel'
 import { canDecide } from './review/reviewModel'
 import type { ControlAssignmentRow, MissionDetail } from './useMissionDetail'
 import type { MissionUserRole } from './useMissionUserRole'
@@ -33,10 +34,11 @@ interface ProgressInput {
   /** Évaluations chargées. */
   known: boolean
   followUp: MissionFollowUp | null
+  plan: PlanData | null
 }
 
 /** Calcul unique de l'avancement : en-tête, étapes et vue d'ensemble lisent les mêmes nombres. */
-export function useMissionProgress({ mission, assessments, assignments, domains, excluded, role, known, followUp }: ProgressInput): MissionProgress | null {
+export function useMissionProgress({ mission, assessments, assignments, domains, excluded, role, known, followUp, plan: planData }: ProgressInput): MissionProgress | null {
   const { profile } = useAuth()
   const userId = profile?.id
 
@@ -72,15 +74,16 @@ export function useMissionProgress({ mission, assessments, assignments, domains,
     const canClose = canPrepareClosure(base)
     const observations = followUp && countObservations(followUp.observations)
     const report = followUp?.report ? (followUp.report.delivered_at || (followUp.report.file_path && mission.client_id === mission.cabinet_id) ? 'delivered' : followUp.report.file_path ? 'saved' : 'missing') : 'none'
+    const plan = planData && planState(planData)
     const unassigned = ids.filter((id) => !assigned.has(id)).length
 
     return {
-      steps: buildMissionSteps({ ...base, counts, known, observations, unassigned }),
+      steps: buildMissionSteps({ ...base, counts, known, observations, unassigned, plan }),
       counts, mine, unassigned, canClose,
       domains: countDomains(scoped, rows),
       conformity: conformityOf(rows),
       nextAction: (scoping) => computeNextAction({
-        mission, counts, mine, unassigned, canClose, scoping,
+        mission, counts, mine, unassigned, canClose, scoping, plan,
         review: {
           associateName: mission.associate_user ? `${mission.associate_user.first_name} ${mission.associate_user.last_name}` : null,
           withClient: hasClientReviewPhase(mission),
@@ -95,5 +98,5 @@ export function useMissionProgress({ mission, assessments, assignments, domains,
         clientName: mission.client?.name ?? 'l’organisation auditée',
       }),
     }
-  }, [mission, assessments, assignments, domains, excluded, role.loading, role.isPrivileged, role.isAssociate, role.isLead, role.assignedControlIds, known, followUp, userId])
+  }, [mission, assessments, assignments, domains, excluded, role.loading, role.isPrivileged, role.isAssociate, role.isLead, role.assignedControlIds, known, followUp, planData, userId])
 }

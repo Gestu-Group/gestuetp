@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { PENDING_ACTION_STATUSES } from '../missions/action-plan/actionStatus'
 import { supabase } from '../../lib/supabase'
 import { fetchAssessmentCounts } from '../../lib/missionStats'
 import type { SupervisionCycle } from '../../types/database.types'
@@ -141,8 +142,7 @@ export function useSubsidiaryDetail(subsidiaryId: string | undefined): UseSubsid
             .from('corrective_action_requests')
             .select('mission_id, status, deadline, client_target_date')
             .in('mission_id', missionIds)
-            .neq('status', 'verified')
-            .neq('status', 'closed')
+            .in('status', PENDING_ACTION_STATUSES)
             .abortSignal(ac.signal)
         : { data: [], error: null }) as { data: Array<{ mission_id: string; status: string; deadline: string | null; client_target_date: string | null }>; error: { message: string } | null }
       if (ac.signal.aborted) return

@@ -11,10 +11,8 @@ const lead: Partial<Persona> = {
   team: true, perms: ['*'], mail: 'ok', row: { name: 'Audit 2026' }, tables: { corrective_action_requests: car, client_mission_access: contact },
 }
 const decide = (action: string, comment?: string): Call => ({ body: { car_id: 'x', action, comment, seen_at: '2026-12-28T10:00:00Z' } })
-const generate = (more: Record<string, unknown> = {}): Call => ({ body: { mission_id: 'm', ...more } })
-const findings: Partial<Persona> = {
-  ...lead, tables: { ...lead.tables, corrective_action_requests: { ...car, finding_id: 'autre' }, assessment_findings: { id: 'f1', assessment_id: 'x', classification: 'minor_nc', description: 'Constat interne', proposed_deadline: '2098-01-01', systemic_group_id: null } },
-}
+const plan = (action: string, more: Record<string, unknown> = {}): Call => ({ body: { mission_id: 'm', action, seen_at: '2026-12-28T10:00:00Z', car_id: 'x', ...more } })
+const waiting = (more: Record<string, unknown> = {}): Partial<Persona> => ({ ...lead, tables: { ...lead.tables, corrective_action_requests: { ...car, status: 'open', response_due_date: '2098-01-14', ...more } } })
 
 const file = { path: 'x/x/u/a.pdf', name: 'Procès-verbal.pdf' }
 const prover: Partial<Persona> = { ...client, tables: { corrective_action_requests: { ...car, status: 'in_progress' } }, received: [{ name: 'a.pdf', metadata: { size: 10 } }] }
@@ -70,7 +68,22 @@ export const ACTION_PLAN: Scenario[] = [
   { fn: 'submit-car-proof', label: 'plan pas encore accepté', persona: { ...prover, tables: { corrective_action_requests: { ...car, status: 'client_responded' } } }, call: prove(), want: 'conflit' },
   { fn: 'submit-car-proof', label: 'déjà envoyée par une autre personne', persona: { ...prover, changed: true }, call: prove(), want: 'conflit' },
   { fn: 'submit-car-proof', label: 'action saisie par le régulateur, sans mission', persona: { ...prover, tables: { corrective_action_requests: { ...car, mission_id: null } } }, call: prove(), want: 'refusé' },
-  { fn: 'generate-action-plan', label: 'contacts prévenus sans le constat', persona: findings, call: generate(), want: 'fait', stores: '"type":"car"', leaves: ['awa@example.test', 'onglet=plan-action'], stays: ['Constat interne'] },
-  { fn: 'generate-action-plan', label: 'date limite de réponse enregistrée', persona: findings, call: generate({ response_days: 30 }), want: 'fait', stores: `"response_due_date":"${new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10)}"` },
-  { fn: 'generate-action-plan', label: 'délai de réponse hors limites', persona: findings, call: generate({ response_days: 0 }), want: 'invalide' },
+  { fn: 'generate-action-plan', label: 'plan suivi, contacts prévenus sans le constat', persona: lead, call: plan('send'), want: 'fait', text: '"informed":1', stores: '"type":"car"', leaves: ['awa@example.test', 'onglet=plan-action', 'Répondre aux actions'], stays: ['Constat interne'] },
+  { fn: 'generate-action-plan', label: 'délai de réponse et version relue transmis', persona: lead, call: plan('send', { response_days: 30 }), want: 'fait', stores: '"p_response_days":30,"p_seen":"2026-12-28T10:00:00Z"' },
+  { fn: 'generate-action-plan', label: 'inscrit dans la piste d’audit', persona: lead, call: plan('send'), want: 'fait', stores: '"action":"action_plan.sent"' },
+  { fn: 'generate-action-plan', label: 'plan remis sans suivi, aucune réponse demandée', persona: { ...lead, changed: true }, call: plan('send'), want: 'fait', leaves: ['Lire le plan'], stays: ['Répondre aux actions'] },
+  { fn: 'generate-action-plan', label: 'plan modifié depuis la relecture', persona: { ...lead, blocker: 'changed' }, call: plan('send'), want: 'conflit', stays: ['example.test'] },
+  { fn: 'generate-action-plan', label: 'plan déjà envoyé', persona: { ...lead, blocker: 'sent' }, call: plan('send'), want: 'conflit', stays: ['example.test'] },
+  { fn: 'generate-action-plan', label: 'sans la version relue', persona: lead, call: plan('send', { seen_at: null }), want: 'conflit' },
+  { fn: 'generate-action-plan', label: 'délai de réponse hors limites', persona: lead, call: plan('send', { response_days: 0 }), want: 'invalide' },
+  { fn: 'generate-action-plan', label: 'ancien écran encore ouvert', persona: lead, call: { body: { mission_id: 'm', response_days: 15 } }, want: 'invalide' },
+  { fn: 'generate-action-plan', label: 'envoi par un simple membre', persona: { ...lead, row: { lead_auditor_id: 'autre', associate_id: 'autre' } }, call: plan('send'), want: 'refusé' },
+  { fn: 'generate-action-plan', label: 'suivi ouvert, client prévenu', persona: lead, call: plan('open_follow_up'), want: 'fait', stores: '"action":"action_plan.follow_up_opened"', leaves: ['awa@example.test'] },
+  { fn: 'generate-action-plan', label: 'suivi déjà ouvert', persona: { ...lead, changed: true }, call: plan('open_follow_up'), want: 'conflit', stays: ['example.test'] },
+  { fn: 'generate-action-plan', label: 'rappel d’une réponse', persona: waiting(), call: plan('remind'), want: 'fait', stores: 'last_reminder_at', leaves: ['awa@example.test', '14 janvier 2098'], stays: ['Constat interne'] },
+  { fn: 'generate-action-plan', label: 'rappel sans interlocuteur : la relance reste possible', persona: { ...waiting(), tables: { ...waiting().tables, client_mission_access: null } }, call: plan('remind'), want: 'conflit', stays: ['example.test'] },
+  { fn: 'generate-action-plan', label: 'rappel d’une action terminée', persona: waiting({ status: 'verified' }), call: plan('remind'), want: 'conflit', stays: ['example.test'] },
+  { fn: 'generate-action-plan', label: 'rappel d’une action remise sans suivi', persona: waiting({ status: 'delivered' }), call: plan('remind'), want: 'conflit', stays: ['example.test'] },
+  { fn: 'respond-car', label: 'action remise sans suivi', persona: { ...client, changed: true, tables: { corrective_action_requests: { ...car, status: 'delivered' } } }, call: answer(), want: 'conflit' },
+  { fn: 'submit-car-proof', label: 'preuve sur une action remise sans suivi', persona: { ...prover, tables: { corrective_action_requests: { ...car, status: 'delivered' } } }, call: prove(), want: 'conflit' },
 ]

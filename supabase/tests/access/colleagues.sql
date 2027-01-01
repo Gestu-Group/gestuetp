@@ -226,6 +226,12 @@ begin
       insert into storage.objects (bucket_id, name) values ('action-proofs', 'test/preuve.pdf'), ('action-proofs', 'test/jamais-envoyee.pdf');
     end if;
   end loop;
+  -- Plan d'action en préparation, puis plan envoyé d'une autre mission du même client.
+  insert into public.assessment_findings (assessment_id, ord, classification, description) values (a[1], 90, 'minor_nc', 'Écart du plan') returning id into v_ver;
+  insert into public.mission_action_plans (mission_id) values (m.id) on conflict (mission_id) do update set sent_at = null;
+  insert into public.action_plan_items (mission_id, title, state) values (m.id, 'Brouillon', 'kept') returning id into v_id;
+  insert into ids values ('plan_action', v_id);
+  insert into public.action_plan_item_findings (finding_id, item_id) values (v_ver, v_id);
   insert into public.client_action_items (mission_id, title, due_date, created_by) values (m.id, 'Test', current_date, pg_temp.id('chef')) returning id into v_id;
   insert into ids values ('recommandation', v_id);
   insert into public.interview_schedules (mission_id, auditor_id, title, scheduled_date, scheduled_time, notes)
@@ -705,6 +711,26 @@ insert into essais (qui, quoi, attendu, sql) values
   ('chef', 'rendre une preuve facultative', 'permis', $q$insert into public.mission_evidence_overrides (mission_id, evidence_name, is_essential, created_by) values (pg_temp.id('mission'), 'x', false, pg_temp.id('chef'))$q$),
   ('chef', 'rendre une preuve facultative au nom d''un collègue', 'refus', $q$insert into public.mission_evidence_overrides (mission_id, evidence_name, is_essential, created_by) values (pg_temp.id('mission'), 'x', false, pg_temp.id('auditeur'))$q$),
   ('partant', 'lister les preuves du contrôle d''un collègue', 'refus', $q$select 1 from public.assessment_evidence(array[pg_temp.id('brouillon'), pg_temp.id('soumis')])$q$),
+  -- Plan d'action (00426) : préparé par l'équipe, invisible du client avant l'envoi
+  ('auditeur', 'lire le plan en préparation', 'permis', $q$select 1 from public.action_plan_items where id = pg_temp.id('plan_action')$q$),
+  ('auditeur', 'lire les écarts d''une action en préparation', 'permis', $q$select 1 from public.action_plan_item_findings where item_id = pg_temp.id('plan_action')$q$),
+  ('approbateur', 'lire le plan en préparation', 'refus', $q$select 1 from public.action_plan_items$q$),
+  ('approbateur', 'lire les écarts en préparation', 'refus', $q$select 1 from public.action_plan_item_findings$q$),
+  ('approbateur', 'savoir qu''un plan se prépare', 'refus', $q$select 1 from public.mission_action_plans where mission_id = pg_temp.id('mission')$q$),
+  ('seul', 'lire le plan en préparation d''un autre cabinet', 'refus', $q$select 1 from public.action_plan_items$q$),
+  ('seul', 'lire les écarts en préparation d''un autre cabinet', 'refus', $q$select 1 from public.action_plan_item_findings$q$),
+  ('seul', 'lire l''envoi du plan d''un autre cabinet', 'refus', $q$select 1 from public.mission_action_plans where mission_id = pg_temp.id('mission')$q$),
+  ('archive', 'lire le plan en préparation', 'refus', $q$select 1 from public.action_plan_items$q$),
+  ('chef', 'modifier le plan sans passer par la fonction', 'refus', $q$update public.action_plan_items set title = 'x' where id = pg_temp.id('plan_action')$q$),
+  ('chef', 'marquer le plan comme envoyé', 'refus', $q$update public.mission_action_plans set sent_at = now() where mission_id = pg_temp.id('mission')$q$),
+  ('chef', 'envoyer le plan sans passer par le serveur', 'refus', $q$select public.send_action_plan(pg_temp.id('mission'), pg_temp.id('chef'), 'x', 15, now())$q$),
+  ('chef', 'ouvrir le suivi sans passer par le serveur', 'refus', $q$select public.open_action_plan_follow_up(pg_temp.id('mission'), pg_temp.id('chef'), 15)$q$),
+  ('chef', 'choisir un plan simplement remis', 'permis', $q$select 1 where public.set_action_plan_options(pg_temp.id('mission'), false, null) in ('ok', 'always')$q$),
+  ('auditeur', 'choisir un plan simplement remis', 'refus', $q$select 1 where public.set_action_plan_options(pg_temp.id('mission'), false, null) in ('ok', 'always')$q$),
+  ('auditeur', 'retirer une action du plan', 'refus', $q$select 1 where public.decide_action_plan_item(pg_temp.id('plan_action'), (select updated_at from public.action_plan_items where id = pg_temp.id('plan_action')), 'removed', 'risk_accepted', null) <> 'forbidden'$q$),
+  ('approbateur', 'retirer une action du plan', 'refus', $q$select 1 where public.decide_action_plan_item(pg_temp.id('plan_action'), (select updated_at from public.action_plan_items where id = pg_temp.id('plan_action')), 'removed', 'risk_accepted', null) <> 'forbidden'$q$),
+  ('seul', 'modifier une action d''un autre cabinet', 'refus', $q$select 1 where public.save_action_plan_item(pg_temp.id('plan_action'), now(), 'x', null, '{}') <> 'forbidden'$q$),
+  ('auditeur', 'préparer le plan', 'refus', $q$select 1 where public.prepare_action_plan(pg_temp.id('mission')) <> 'forbidden'$q$),
   -- Archivage et suppression : réservés au serveur ; la liste du portail suit le périmètre.
   ('chef', 'supprimer un compte sans passer par le serveur', 'refus', $q$select public.close_account(pg_temp.id('partant'))$q$),
   ('approbateur', 'supprimer un compte', 'refus', $q$select public.close_account(pg_temp.id('partant'))$q$),

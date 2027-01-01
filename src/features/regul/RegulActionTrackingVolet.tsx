@@ -18,7 +18,8 @@ import { EmptyState } from '../../components/ui/EmptyState'
 import { ACTION_CLASSIFICATION_OPTIONS } from '../../lib/constants'
 
 const PAGE_SIZE = 12
-const STATUS_OPTIONS = ACTION_STATUSES.map(({ value, label }) => ({ value, label }))
+// Le plan d'un régulateur est toujours suivi : une action simplement remise n'existe pas ici.
+const STATUS_OPTIONS = ACTION_STATUSES.filter((s) => s.value !== 'delivered').map(({ value, label }) => ({ value, label }))
 
 export function RegulActionTrackingVolet(): JSX.Element {
   const navigate = useNavigate()

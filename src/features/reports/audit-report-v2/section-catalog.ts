@@ -25,7 +25,7 @@ export const SECTION_CATALOG: SectionCatalogEntry[] = [
     ],
   },
   {
-    key: 'action_plan', title: 'Plan d’action', lead: 'Récapitulatif des actions correctives, suivies sur la plateforme',
+    key: 'action_plan', title: 'Plan d’action', lead: 'Récapitulatif des actions correctives proposées',
     options: [{ key: 'maxRows', label: 'Lignes max du tableau', type: 'number', default: 40, min: 10, max: 100 }],
   },
   { key: 'client_reserves', title: 'Réserves exprimées par l’entité auditée', lead: 'Désaccords exprimés sur les résultats transmis', required: true },

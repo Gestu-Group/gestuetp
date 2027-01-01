@@ -18,6 +18,15 @@ const request = (dueInDays: number, more: Record<string, unknown> = {}): Record<
 const evidence = (req: Record<string, unknown>, more: Partial<Persona> = {}): Partial<Persona> => ({
   team: true, mail: 'ok', tables: { mission_evidence_requests: req, client_mission_access: contact(), feature_flags: null }, ...more,
 })
+const action = (more: Record<string, unknown> = {}, plan: Record<string, unknown> | null = { reminders: true }, rest: Partial<Persona> = {}): Partial<Persona> => ({
+  team: true, mail: 'ok', ...rest, tables: {
+    mission_evidence_requests: null, client_mission_access: contact(), feature_flags: null,
+    corrective_action_requests: {
+      id: 'act', status: 'in_progress', title: 'Fermer les comptes', deadline: inDays(-3), client_target_date: null, response_due_date: inDays(-40),
+      mission: { name: 'Audit 2026', client_id: 'ent', cabinet_id: 'org', lead_auditor_id: 'chef', associate_id: 'associe', mission_action_plans: plan }, ...more,
+    },
+  },
+})
 const review = (nextReview: number, more: Partial<Persona> = {}): Partial<Persona> => ({
   mail: 'ok',
   tables: {
@@ -40,6 +49,18 @@ export const REMINDERS: Scenario[] = [
   { fn, label: 'messagerie en panne, à réessayer', persona: evidence(request(-3), { mail: 'panne' }), call: cron(), want: 'fait', text: '"failed":1', deletes: 'email_log' },
   { fn, label: "journal d'envoi en panne", persona: evidence(request(-3), { broken: ['email_log'] }), call: cron(), want: 'fait', text: '"failed":1', stays: ['example.test'] },
   { fn, label: 'essai sans envoi', persona: evidence(request(-3), { tables: { mission_evidence_requests: request(-3), client_mission_access: contact(), email_log: null } }), call: cron({ dry_run: true }), want: 'essai', text: '"sent":1', stays: ['example.test'] },
+  { fn, label: 'action en retard, client et équipe prévenus sans son contenu', persona: action(), call: cron(), want: 'fait', text: '"sent":1', stores: `action_team_late_${inDays(-3)}`, leaves: ['awa@example.test', 'action en retard', 'onglet=plan-action'], stays: ['Fermer les comptes'] },
+  { fn, label: 'personne n’a accès à la mission : seule l’équipe est prévenue', persona: (() => { const p = action(); return { ...p, tables: { ...p.tables, client_mission_access: null, users: { ...person, organization_id: 'ent' } } } })(), call: cron(), want: 'fait', stores: `action_team_late_${inDays(-3)}`, stays: ['example.test', 'action_work_'] },
+  { fn, label: 'deuxième semaine de retard', persona: action({ deadline: inDays(-8) }), call: cron(), want: 'fait', stores: `action_work_${inDays(-8)}_late1` },
+  { fn, label: 'échéance d’action dans 7 jours', persona: action({ deadline: inDays(7) }), call: cron(), want: 'fait', stores: `action_work_${inDays(7)}_before` },
+  { fn, label: 'échéance d’action dans 8 jours', persona: action({ deadline: inDays(8) }), call: cron(), want: 'fait', text: NONE, stays: ['example.test'] },
+  { fn, label: 'date acceptée plus tardive', persona: action({ client_target_date: inDays(30) }), call: cron(), want: 'fait', text: NONE, stays: ['example.test'] },
+  { fn, label: 'réponse en retard', persona: action({ status: 'open', response_due_date: inDays(-1), deadline: inDays(60) }), call: cron(), want: 'fait', stores: `action_answer_${inDays(-1)}_late0`, leaves: ['réponse en retard'] },
+  { fn, label: 'réponse chez l’équipe d’audit', persona: action({ status: 'client_responded' }), call: cron(), want: 'fait', text: NONE, stays: ['example.test'] },
+  { fn, label: 'action remise sans suivi', persona: action({ status: 'delivered' }), call: cron(), want: 'fait', text: NONE, stays: ['example.test'] },
+  { fn, label: 'rappels coupés sur la mission', persona: action({}, { reminders: false }), call: cron(), want: 'fait', text: NONE, stays: ['example.test'] },
+  { fn, label: 'rappel d’action déjà envoyé', persona: action({}, null, { duplicates: ['email_log'] }), call: cron(), want: 'fait', text: NONE, stays: ['example.test'] },
+  { fn, label: 'rappel d’action, messagerie en panne', persona: action({}, null, { mail: 'panne' }), call: cron(), want: 'fait', text: '"failed":1', deletes: 'email_log' },
   { fn: 'review-reminders', label: 'échéance dans 5 jours', persona: review(5), call: cron(), want: 'fait', text: '"sent":1', stores: `"review_j7_${inDays(5)}"`, leaves: ['awa@example.test'] },
   { fn: 'review-reminders', label: 'déjà prévenu pour cette échéance', persona: review(5, { duplicates: ['email_log'] }), call: cron(), want: 'fait', text: NONE, stays: ['example.test'] },
   { fn: 'review-reminders', label: 'messagerie en panne, à réessayer', persona: review(5, { mail: 'panne' }), call: cron(), want: 'fait', text: '"failed":1', deletes: 'email_log' },

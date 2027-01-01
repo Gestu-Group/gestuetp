@@ -9,6 +9,7 @@ import type { MissionPartProps } from './MissionPart'
 import { ScopeListField } from './ScopeListField'
 import { missingFromClient, periodError, SCOPE_LISTS, scopeDraftOf, type ClientLists } from './scopeDraft'
 import { ScopeSourceNotice } from './ScopeSourceNotice'
+import { AfterAuditSection } from './AfterAuditSection'
 import { useScopeForm } from './useScopeForm'
 
 interface MissionScopeFormProps extends MissionPartProps { lists: ClientLists; unread: boolean; onClientUpdated: () => void }
@@ -79,6 +80,7 @@ export function MissionScopeForm({ mission, visible, scope, lists, unread, onSav
         </div>
       </section>
       </fieldset>
+      <AfterAuditSection mission={mission} visible={visible} />
 
       <section className={`${CARD} space-y-3`}>
         {refusal && <ErrorAlert message={refusal} />}

@@ -107,7 +107,7 @@ function row(p: Persona, table: string, isCaller: boolean): Record<string, unkno
   }
 }
 
-function answer(p: Persona, url: URL, body: string): unknown[] | Record<string, unknown> | boolean | null {
+function answer(p: Persona, url: URL, body: string): unknown[] | Record<string, unknown> | boolean | number | null {
   const path = url.pathname
   if (path.includes('/auth/v1/user')) return { id: AUTH_ID, email: 'test@example.test', factors: [{ id: 'f', status: 'verified', factor_type: 'totp' }] }
   if (path.includes('/rpc/user_has_cabinet_permission')) {
@@ -126,6 +126,8 @@ function answer(p: Persona, url: URL, body: string): unknown[] | Record<string, 
   if (path.includes('/rpc/needs_associate_review')) return p.changed !== true
   if (path.includes('/rpc/close_mission')) return p.changed ? 'changed' : 'ok'
   if (path.includes('/rpc/share_scoping_note')) return p.changed ? { status: 'incomplete' } : { status: 'ok', id: 'n', version: 2, approval: true }
+  if (path.includes('/rpc/send_action_plan')) return { status: p.blocker ?? 'ok', count: 2, major: 1, follow_up: p.changed !== true }
+  if (path.includes('/rpc/open_action_plan_follow_up')) return p.changed ? 0 : 2
   if (path.includes('/rpc/mission_closure_blocker')) return p.blocker ?? null
   if (path.includes('/rpc/portal_account_shared') || path.includes('/rpc/org_followed_elsewhere')) return p.changed === true
   if (path.includes('/rpc/open_mission_leads')) return p.blocker ? [{ id: 'm', name: p.blocker }] : []
@@ -210,7 +212,7 @@ function fakeSupabase(p: Persona, writes: string[], stored: string[], sent: stri
       writes.push(`${req.method} ${path.split('/').pop()}`)
       stored.push(body)
     }
-    if (/\/rpc\/(decide_observation|respond_to_action|decide_action|submit_action_proof|add_client_observation|close_mission|share_scoping_note|close_account|set_account_active|revoke_portal_access|archive_client|delete_client|return_controls|request_review_agreement|give_review_agreement|send_mission_results)$/.test(path)) stored.push(body)
+    if (/\/rpc\/(decide_observation|respond_to_action|decide_action|submit_action_proof|add_client_observation|close_mission|share_scoping_note|close_account|set_account_active|revoke_portal_access|archive_client|delete_client|return_controls|send_action_plan|request_review_agreement|give_review_agreement|send_mission_results)$/.test(path)) stored.push(body)
     if (path.startsWith('/auth/v1/admin/')) writes.push(`${req.method} ${path}`)
     if (p.broken?.includes(path.split('/').pop() ?? '')) return Response.json({ message: 'panne' }, { status: 500 })
     if (req.method === 'POST' && p.duplicates?.includes(path.split('/').pop() ?? '')) return Response.json({ code: '23505', message: 'doublon' }, { status: 409 })

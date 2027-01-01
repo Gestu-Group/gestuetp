@@ -5,6 +5,7 @@ import type { MissionDetail } from '../useMissionDetail'
 import type { ControlCounts } from './missionCounts'
 import { longDate } from './missionDates'
 import type { ObservationCounts } from '../client-review/observationState'
+import type { PlanState } from '../action-plan/planModel'
 
 /** `sub` : partie de l'onglet, ou boîte de dialogue à ouvrir dans la revue interne. */
 export interface ActionTarget { label: string; tab: MissionTab; sub?: string }
@@ -49,6 +50,8 @@ export interface NextActionInput {
   clientName: string
   /** Suites de la transmission ; null si elles ne sont pas chargées. */
   followUp?: { observations: ObservationCounts; requested: boolean; returned: boolean; report: 'none' | 'missing' | 'saved' | 'delivered' } | null
+  /** État du plan d'action ; null s'il n'est pas chargé. */
+  plan?: PlanState | null
   /** Première partie du cadrage encore à faire. */
   scoping?: { title: string; target: ActionTarget } | null
 }
@@ -141,6 +144,28 @@ function reviewAction(input: NextActionInput): MissionAction {
   return agreementAction(input)
 }
 
+/** Mission clôturée : préparer le plan, puis suivre les réponses, ou rien s'il a été remis. */
+function planAction({ plan, clientName }: NextActionInput): MissionAction {
+  const target = (label: string): ActionTarget => ({ label, tab: 'action_plan' })
+  if (!plan) return idle('La mission est clôturée', 'Ouvrez le plan d’action pour voir où il en est.', target('Ouvrir le plan'))
+  const { draft, counts } = plan
+  if (plan.phase === 'draft') {
+    const verb = plan.followUp ? 'envoyez-le' : 'remettez-le'
+    if (!plan.prepared) return act(`Préparez le plan d’action, puis ${verb} au client`, 'Les actions sont proposées à partir des écarts de la mission.', target('Ouvrir le plan'))
+    if (plan.empty) return idle('Aucun écart à corriger', 'La mission est terminée : il n’y a pas de plan d’action à envoyer.')
+    if (draft.kept === 0) return idle('Le plan ne contient aucune action', 'Retenez un point d’attention ou remettez une action retirée pour l’envoyer.', target('Ouvrir le plan'))
+    return act(`Relisez le plan, puis ${verb} au client`, `${plural(draft.kept, 'action', 'actions')} pour ${plural(draft.findings, 'écart', 'écarts')}. Le client ne voit rien avant ${plan.followUp ? 'l’envoi' : 'la remise'}.`, target(plan.followUp ? 'Envoyer le plan' : 'Remettre le plan'))
+  }
+  if (plan.phase === 'delivered') return idle('La mission est terminée', `Le plan d’action a été remis à ${clientName}${plan.sentAt ? ` le ${longDate(plan.sentAt)}` : ''}, sans suivi.`, target('Voir le plan'))
+  if (counts.toExamine > 0) {
+    const parts = [counts.proofs > 0 && plural(counts.proofs, 'preuve à vérifier', 'preuves à vérifier'), counts.answers > 0 && plural(counts.answers, 'réponse à examiner', 'réponses à examiner')].filter(Boolean)
+    return act(`${plural(counts.toExamine, 'action attend', 'actions attendent')} votre décision`, `${parts.join(' et ')}.`, target('Commencer'))
+  }
+  if (counts.done === counts.total) return idle('Toutes les actions sont terminées', 'Le plan d’action est complet.', target('Voir le plan'))
+  if (counts.late > 0) return act(`${plural(counts.late, 'action est', 'actions sont')} en retard chez le client`, 'Vous pouvez relancer les personnes concernées.', target('Voir les retards'))
+  return idle(`${plural(counts.withClient, 'action est', 'actions sont')} chez le client`, 'Vous serez prévenu à chaque réponse et à chaque preuve.', target('Voir les actions'))
+}
+
 export function computeNextAction(input: NextActionInput): MissionAction {
   const { mission, role, scoping, unassigned } = input
   if (role === 'auditor') return auditorAction(input)
@@ -160,7 +185,7 @@ export function computeNextAction(input: NextActionInput): MissionAction {
       if (!mission.audit_conclusion) return act('Rédigez la conclusion d’audit', 'Elle manque au rapport de cette mission.', { label: 'Rédiger', tab: 'closure' })
       if (role === 'associate' && input.followUp?.report === 'missing') return act('Enregistrez le rapport final', 'Il est conservé avec la mission et ne change plus ensuite.', { label: 'Ouvrir la clôture', tab: 'closure' })
       if (role === 'associate' && input.followUp?.report === 'saved') return act(`Remettez le rapport à ${input.clientName}`, 'Le rapport final est enregistré.', { label: 'Ouvrir la clôture', tab: 'closure' })
-      return act('Suivez le plan d’action', 'Les écarts relevés y sont suivis jusqu’à leur correction.', { label: 'Ouvrir le plan', tab: 'action_plan' })
+      return planAction(input)
     default:
       return reviewAction(input)
   }

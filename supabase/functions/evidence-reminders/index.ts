@@ -6,18 +6,19 @@ import { buildEmailFrom, loadCabinetEmailBranding } from '../_shared/email-brand
 import { resolveOrgVocab } from '../_shared/vocab.ts'
 import { claimReminder, isCronCall, recordResendId, releaseReminder } from '../_shared/reminders.ts'
 import { dueReminder, highestPalier, type DueReminder, type EvidenceRequest } from './plan.ts'
+import { readPages } from './pages.ts'
 import { findRecipients, type Recipient } from './recipients.ts'
+import { remindActions } from './actions.ts'
 
 /**
  * Relances graduées (J+3, J+7, J+14) des preuves attendues du client.
  * Un seul message par personne et par mission, qui liste tous les documents concernés.
+ * Rappelle aussi les actions correctives (voir actions.ts).
  *
  * Appel réservé à la tâche planifiée (x-cron-secret). Corps facultatif, pour un essai :
  *   { "dry_run": true }      compte les messages sans rien envoyer ni enregistrer
  *   { "mission_id": "..." }  se limite à une mission
  */
-const PAGE = 1000
-
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
   const json = (body: unknown, status = 200): Response =>
@@ -54,6 +55,8 @@ Deno.serve(async (req) => {
         failed++
       }
     }
+    const plan = await remindActions(admin, now, dryRun, options.mission_id)
+    sent += plan.sent; skipped += plan.skipped; failed += plan.failed
     console.log(`[evidence-reminders] dry_run=${dryRun} sent=${sent} skipped=${skipped} failed=${failed}`)
     return json({ dry_run: dryRun, sent, skipped, failed })
   } catch (err) {
@@ -63,10 +66,9 @@ Deno.serve(async (req) => {
 })
 
 /** Demandes en attente des missions réelles, actives et non clôturées. */
-async function loadRequests(admin: SupabaseClient, missionId?: string): Promise<EvidenceRequest[]> {
-  const rows: EvidenceRequest[] = []
-  for (;;) {
-    let query = admin
+function loadRequests(admin: SupabaseClient, missionId?: string): Promise<EvidenceRequest[]> {
+  return readPages<EvidenceRequest>('demandes', (from, to) => {
+    const query = admin
       .from('mission_evidence_requests')
       .select(`
         id, mission_id, status, due_date, created_at, auditor_decided_at,
@@ -78,14 +80,9 @@ async function loadRequests(admin: SupabaseClient, missionId?: string): Promise<
       .eq('mission.is_active', true)
       .neq('mission.status', 'closure')
       .order('id')
-      .range(rows.length, rows.length + PAGE - 1)
-    if (missionId) query = query.eq('mission_id', missionId)
-    const { data, error, count } = await query
-    if (error) throw new Error(`demandes: ${error.message}`)
-    // Relations imbriquées non typées : forme fixée par le select ci-dessus.
-    rows.push(...((data ?? []) as unknown as EvidenceRequest[]))
-    if (!data?.length || rows.length >= (count ?? 0)) return rows
-  }
+      .range(from, to)
+    return missionId ? query.eq('mission_id', missionId) : query
+  })
 }
 
 async function remind(admin: SupabaseClient, person: Recipient, items: DueReminder[], dryRun: boolean): Promise<'sent' | 'skipped' | 'failed'> {

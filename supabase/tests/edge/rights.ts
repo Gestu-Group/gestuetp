@@ -96,7 +96,7 @@ export const RULES: Record<string, Rule> = {
   'declare-incident': { access: 'user', insider: 'refused', client: 'allowed', why: "l'entité déclare ses propres incidents", call: { body: { action: 'declare', entity_id: 'ent', title: 't', category: 'autre', severity: 'faible' } } },
   'decline-evidence-request': portal({ evidence_request_id: 'e', action: 'decline', reason: 'inexistant', justification: 'motif suffisant' }),
   'delete-mission': right(),
-  'generate-action-plan': right(),
+  'generate-action-plan': right({ mission_id: 'm', action: 'send', seen_at: '2026-12-28T10:00:00Z' }),
   'invite-assujetti': right({ assujetti_org_id: 'ent', mission_id: 'm', contact_name: 'n', email: 'a@example.test' }),
   'invite-client': right({ cabinet_client_id: 'x', contact_name: 'n', email: 'a@example.test', mission_id: 'm', permission: 'viewer' }),
   'invite-member': right({ email: 'a@example.test', first_name: 'a', last_name: 'b', role_id: 'r', organization_id: 'org' }, { foreign: { body: { email: 'a@example.test', first_name: 'a', last_name: 'b', role_id: 'r', organization_id: 'autre' } } }),

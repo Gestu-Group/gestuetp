@@ -41,6 +41,9 @@ const MUTATIONS: Mutation[] = [
   { label: 'non applicable sans motif', file: '_shared/assessment-submission.ts', from: 'if (!NA_REASONS.includes(na_reason) || !na_details)', to: 'if (false)', fns: 'submit-assessment,submit-assessments-bulk', expect: 'non applicable sans motif' },
   { label: 'contrôle prioritaire dans un lot', file: 'submit-assessments-bulk/index.ts', from: 'if (priority.has(', to: 'if (false && priority.has(', fns: 'submit-assessments-bulk', expect: 'à examiner en premier' },
   { label: 'relance par un simple membre', file: 'remind-client/awaited.ts', from: '![assessment.auditor_id, mission.lead_auditor_id, mission.associate_id].includes(callerId)', to: 'false', fns: 'remind-client', expect: 'membre sans ce contrôle' },
+  { label: 'plan envoyé par un simple membre', file: 'generate-action-plan/index.ts', from: 'mission.lead_auditor_id !== caller.id && mission.associate_id !== caller.id', to: 'false', fns: 'generate-action-plan', expect: 'simple membre' },
+  { label: 'rappel à un compte sans accès à la mission', file: 'evidence-reminders/actions.ts', from: 'mission.client_id, false)', to: 'mission.client_id)', fns: 'evidence-reminders', expect: 'seule l’équipe est prévenue' },
+  { label: 'rappel d’une action remise sans suivi', file: 'evidence-reminders/actionPlan.ts', from: "if (action.status !== 'open' && action.status !== 'in_progress') return null", to: '', fns: 'evidence-reminders', expect: 'remise sans suivi' },
   { label: 'fonction non déclarée', file: 'nouvelle-fonction/index.ts', from: '', to: '', fns: 'fx-rate,issue-measure', expect: 'absente du registre' },
 ]
 

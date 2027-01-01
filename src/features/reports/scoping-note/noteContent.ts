@@ -3,6 +3,10 @@ import { plural } from '../../../lib/plural'
 import type { MissionScopingNote, ScopingNoteContent } from '../../../types/database.types'
 import { periodLabel } from '../../missions/frame/missionDates'
 
+export const followUpText = (c: Pick<ScopingNoteContent, 'follow_up'>): string => c.follow_up === false
+  ? 'Le plan d’action est remis en fin de mission, sans suivi.'
+  : 'Le plan d’action est suivi : vous répondez à chaque action, puis vous envoyez une preuve.'
+
 export interface NoteRow { label: string; lines: string[] }
 
 export const reasonLabel = (reason: string | null): string | null => SCOPE_REASONS.find((r) => r.value === reason)?.label ?? null
@@ -35,6 +39,8 @@ export function noteRows(c: ScopingNoteContent): NoteRow[] {
     { label: 'Calendrier', lines: dated(c.start_date, c.end_date) },
     { label: 'Équipe d’audit', lines: c.team.map((p) => `${p.name}, ${roleLabel(c, p.role)}`) },
     { label: 'Vos interlocuteurs', lines: c.contacts.map((p) => (p.job ? `${p.name}, ${p.job}` : p.name)) },
+    // Une note plus ancienne ne le précisait pas.
+    { label: 'Après l’audit', lines: c.follow_up === undefined ? [] : [followUpText(c)] },
     { label: 'Ce que vous vous engagez à fournir', lines: linesOf(c.commitments) },
     { label: 'Limites de l’audit', lines: linesOf(c.limits) },
     // Rubriques propres au cabinet.
@@ -49,4 +55,4 @@ const COMPARED = ['mission', 'framework', 'start_date', 'end_date', 'reason', 'o
 
 /** Le cadrage a changé depuis la version partagée. */
 export const contentChanged = (shared: ScopingNoteContent, current: ScopingNoteContent): boolean =>
-  COMPARED.some((k) => JSON.stringify(shared[k]) !== JSON.stringify(current[k]))
+  (shared.follow_up ?? true) !== (current.follow_up ?? true) || COMPARED.some((k) => JSON.stringify(shared[k]) !== JSON.stringify(current[k]))

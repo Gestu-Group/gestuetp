@@ -4,7 +4,7 @@ import type { ScopingNoteContent } from '../../../types/database.types'
 import { longDate, periodLabel } from '../../missions/frame/missionDates'
 import { Field, H3, PdfTable, Prose, SectionBanner } from '../report-kit/components'
 import type { ReportTheme } from '../report-kit/theme'
-import { includedControls, linesOf, reasonLabel, roleLabel, type NoteAgreement } from './noteContent'
+import { followUpText, includedControls, linesOf, reasonLabel, roleLabel, type NoteAgreement } from './noteContent'
 
 export interface NoteSectionProps {
   content: ScopingNoteContent
@@ -82,7 +82,7 @@ function Equipe(p: NoteSectionProps): JSX.Element {
 }
 
 const Planning = (p: NoteSectionProps): JSX.Element => (
-  <Section {...p}><Field label="Dates prévues" text={periodLabel(p.content.start_date, p.content.end_date) ?? EMPTY} /></Section>
+  <Section {...p}><Field label="Dates prévues" text={periodLabel(p.content.start_date, p.content.end_date) ?? EMPTY} />{p.content.follow_up !== undefined && <Field label="Après l'audit" text={followUpText(p.content)} />}</Section>
 )
 
 function Engagements(p: NoteSectionProps): JSX.Element {
