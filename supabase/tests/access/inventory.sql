@@ -67,7 +67,10 @@ constats (niveau, controle, objet) as (
     where d.defaclnamespace = 'public'::regnamespace and d.defaclobjtype = 'f' and d.defaclrole = 'postgres'::regrole
       and x.grantee in ('anon'::regrole, 'authenticated'::regrole)
   union all
-  select 'À SUIVRE', 'Fonctions à droits élevés joignables sans compte', count(*)::text from fonctions where anon having count(*) > 0
+  -- Sans compte : seulement les fonctions appelées par les règles d'accès, qui ne rendent alors rien.
+  select 'ÉCHEC', 'Fonction à droits élevés joignable sans compte', nom from fonctions
+    where anon and nom not in ('can_access_risk_directive_file', 'can_access_vendor_evidence_file')
+      and not exists (select 1 from pg_policies where coalesce(qual, '') || ' ' || coalesce(with_check, '') ~ ('\m' || nom || '\M'))
 )
 select niveau, controle, objet from constats
 union all
