@@ -13,7 +13,7 @@ interface UseAuditorAssessmentsResult {
   error: string | null
   refetch: () => void
   /** Reporte dans la liste chargée des valeurs déjà enregistrées en base. */
-  patchLocal: (id: string, values: Pick<ControlAssessment, 'evidence_notes' | 'observations' | 'conformity_level'>) => void
+  patchLocal: (id: string, values: Pick<ControlAssessment, 'evidence_notes' | 'observations' | 'conformity_level' | 'na_reason' | 'na_details'>) => void
 }
 
 export function useAuditorAssessments(missionId: string | undefined): UseAuditorAssessmentsResult {

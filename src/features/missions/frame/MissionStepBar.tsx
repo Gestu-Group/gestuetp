@@ -37,7 +37,7 @@ function StepText({ step }: { step: MissionStep }): JSX.Element {
 export function MissionStepBar({ steps, activeTab, onOpen }: MissionStepBarProps): JSX.Element {
   const [listOpen, setListOpen] = useState(false)
   const active = stepOfTab(activeTab)
-  const currentIndex = Math.max(0, steps.findIndex((s) => s.state === 'current' || (s.key === 'closure' && s.state === 'done')))
+  const currentIndex = Math.max(0, steps.findIndex((s) => s.state === 'current' || s.key === 'action_plan'))
   const current = steps[currentIndex]
   const open = (tab: MissionTab): void => { setListOpen(false); onOpen(tab) }
   const isOverview = active === 'overview'

@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { useTransversalPlans } from './useTransversalPlans'
 import { LoadingSpinner } from '../../components/ui/LoadingSpinner'
 import { EmptyState } from '../../components/ui/EmptyState'
-import { ActionPlanFilters, applyFilters, type ActionPlanFilterState } from '../missions/action-plan/ActionPlanFilters'
+import { ActionPlanFilters, applyFilters, type ActionPlanFilterState } from './ActionPlanFilters'
 import { actionDueDate, isActionLate } from '../missions/action-plan/actionState'
 import { actionStatus } from '../missions/action-plan/actionStatus'
 

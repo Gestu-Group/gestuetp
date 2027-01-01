@@ -62,13 +62,13 @@ export function ResponseCommentThread({ questionCode, hook, onClose, variant = '
         : 'mt-2 bg-info-50 border border-info-200 rounded-lg overflow-hidden'
     } style={isPopover ? undefined : { background: '#EFF6FF', borderColor: '#BFDBFE' }}>
       <div className="flex items-center justify-between px-3 py-2 border-b border-gray-200 bg-[#FAFAF8]">
-        <div className="flex items-center gap-1.5 text-[11px] font-bold text-gray-700">
+        <div className="flex items-center gap-1.5 text-xs font-bold text-gray-700">
           <MessageSquare size={11} />
           <span>Discussion · {questionCode}</span>
-          <span className="text-gray-400 font-normal">· {filtered.length}</span>
+          <span className="text-gray-600 font-normal">· {filtered.length}</span>
         </div>
         {onClose && (
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-700 p-0.5" aria-label="Fermer">
+          <button onClick={onClose} className="text-gray-600 hover:text-gray-700 p-0.5" aria-label="Fermer">
             <X size={12} />
           </button>
         )}
@@ -76,10 +76,10 @@ export function ResponseCommentThread({ questionCode, hook, onClose, variant = '
 
       <div className="max-h-[280px] overflow-y-auto p-3 space-y-2">
         {error && (
-          <div className="text-[10px] text-red-600 bg-red-50 border border-red-200 rounded p-1.5">{error}</div>
+          <div className="text-xs text-red-600 bg-red-50 border border-red-200 rounded p-1.5">{error}</div>
         )}
         {filtered.length === 0 ? (
-          <p className="text-[11px] text-gray-400 italic text-center py-4">
+          <p className="text-xs text-gray-600 italic text-center py-4">
             Aucun commentaire. Lancez la discussion ci-dessous.
           </p>
         ) : (
@@ -87,17 +87,17 @@ export function ResponseCommentThread({ questionCode, hook, onClose, variant = '
             const isOwn = c.author_id === profile?.id
             return (
               <div key={c.id} className="flex items-start gap-2">
-                <div className={`w-6 h-6 rounded-full flex items-center justify-center text-[9px] font-semibold text-white shrink-0 ${
+                <div className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-semibold text-white shrink-0 ${
                   isOwn ? 'bg-forest-500' : 'bg-forest-700'
                 }`}>
                   {authorInitials(c)}
                 </div>
                 <div className="flex-1 min-w-0">
                   <div className="flex items-baseline gap-1.5 flex-wrap">
-                    <span className="text-[11px] font-semibold text-gray-900">{authorName(c)}</span>
-                    <span className="text-[9px] text-gray-400">{relativeTime(c.created_at)}</span>
+                    <span className="text-xs font-semibold text-gray-900">{authorName(c)}</span>
+                    <span className="text-xs text-gray-600">{relativeTime(c.created_at)}</span>
                   </div>
-                  <p className="text-[11px] text-gray-700 leading-relaxed whitespace-pre-wrap mt-0.5">{c.text}</p>
+                  <p className="text-xs text-gray-700 leading-relaxed whitespace-pre-wrap mt-0.5">{c.text}</p>
                 </div>
               </div>
             )
@@ -111,15 +111,15 @@ export function ResponseCommentThread({ questionCode, hook, onClose, variant = '
           onChange={(e) => setDraft(e.target.value)}
           placeholder="Votre commentaire..."
           rows={2}
-          className="w-full px-2 py-1.5 border border-gray-200 rounded text-[11px] outline-none focus:border-forest-500 focus:ring-1 focus:ring-forest-200 resize-y"
+          className="w-full px-2 py-1.5 border border-gray-200 rounded text-xs outline-none focus:border-forest-500 focus:ring-1 focus:ring-forest-200 resize-y"
         />
         <div className="flex items-center justify-between mt-1.5">
-          <span className="text-[10px] text-gray-400">{draft.length} / 5000</span>
+          <span className="text-xs text-gray-600">{draft.length} / 5000</span>
           <button
             type="button"
             onClick={() => void handlePost()}
             disabled={posting || draft.trim().length === 0}
-            className="text-[10px] font-semibold text-white bg-forest-700 px-2.5 py-1 rounded hover:bg-forest-900 disabled:opacity-50 inline-flex items-center gap-1"
+            className="text-xs font-semibold text-white bg-forest-700 px-2.5 py-1 rounded hover:bg-forest-900 disabled:opacity-50 inline-flex items-center gap-1"
           >
             <Send size={10} /> Publier
           </button>

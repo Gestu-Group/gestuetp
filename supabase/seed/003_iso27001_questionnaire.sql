@@ -35,6 +35,6 @@ insert into public.questions (template_id, code, text, question_type, is_require
 
 -- Mise a jour des options pour Q02
 update public.questions
-set options = '["Moins de 50", "50 a 250", "250 a 1000", "1000 a 5000", "Plus de 5000"]'
+set options = '["Moins de 50", "50 à 250", "250 à 1000", "1000 à 5000", "Plus de 5000"]'
 where template_id = '00000000-0000-0000-0000-000000000020'
   and code = 'Q02';

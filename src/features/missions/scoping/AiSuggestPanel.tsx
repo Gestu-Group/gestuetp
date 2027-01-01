@@ -104,9 +104,9 @@ export function AiSuggestPanel({ missionId, frameworkId, sections, existingCodes
           <Sparkles size={16} className="text-forest-700" />
           <div className="flex-1">
             <p className="text-[14px] font-bold text-forest-900">Suggérer des questions avec l&apos;IA</p>
-            <p className="text-[11px] text-forest-700 mt-0.5">Décrivez ce que vous voulez creuser, l&apos;IA propose des questions adaptées au référentiel et au client.</p>
+            <p className="text-xs text-forest-700 mt-0.5">Décrivez ce que vous voulez creuser, l&apos;IA propose des questions adaptées au référentiel et au client.</p>
           </div>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-600 p-1" aria-label="Fermer">
+          <button onClick={onClose} className="text-gray-600 hover:text-gray-600 p-1" aria-label="Fermer">
             <X size={16} />
           </button>
         </div>
@@ -116,7 +116,7 @@ export function AiSuggestPanel({ missionId, frameworkId, sections, existingCodes
           {aiSkip && <div className="mb-3"><AiPreflightPanel reason={aiSkip} onDismiss={() => setAiSkip(null)} /></div>}
 
           <div className="mb-4">
-            <label className="text-[11px] font-bold text-gray-700 uppercase tracking-wide block mb-1.5">
+            <label className="text-xs font-bold text-gray-700 uppercase tracking-wide block mb-1.5">
               Que voulez-vous creuser ?
             </label>
             <textarea
@@ -128,11 +128,11 @@ export function AiSuggestPanel({ missionId, frameworkId, sections, existingCodes
               className="w-full px-3 py-2 border border-gray-200 rounded-lg text-[13px] outline-none focus:border-forest-500 resize-y"
             />
             <div className="flex items-center justify-between mt-2">
-              <span className="text-[10px] text-gray-400">{prompt.length} / 2000</span>
+              <span className="text-xs text-gray-600">{prompt.length} / 2000</span>
               <button
                 onClick={() => void handleGenerate()}
                 disabled={loading || prompt.trim().length === 0}
-                className="bg-forest-700 text-white px-4 py-1.5 rounded-lg text-[12px] font-semibold hover:bg-forest-900 disabled:opacity-50 inline-flex items-center gap-1.5"
+                className="bg-forest-700 text-white px-4 py-1.5 rounded-lg text-[13px] font-semibold hover:bg-forest-900 disabled:opacity-50 inline-flex items-center gap-1.5"
               >
                 {loading ? <><Loader2 size={12} className="animate-spin" /> Génération...</> : <><Sparkles size={12} /> Générer</>}
               </button>
@@ -141,7 +141,7 @@ export function AiSuggestPanel({ missionId, frameworkId, sections, existingCodes
 
           {suggestions.length > 0 && (
             <div className="space-y-2">
-              <p className="text-[11px] font-bold text-gray-700 uppercase tracking-wide">
+              <p className="text-xs font-bold text-gray-700 uppercase tracking-wide">
                 {suggestions.length} suggestion{suggestions.length > 1 ? 's' : ''} &middot; {picked.size} sélectionnée{picked.size > 1 ? 's' : ''}
               </p>
               {suggestions.map((s) => {
@@ -165,12 +165,12 @@ export function AiSuggestPanel({ missionId, frameworkId, sections, existingCodes
                       </button>
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2 flex-wrap mb-1.5">
-                          <span className="font-mono text-[10px] font-bold text-forest-700 bg-forest-100 px-1.5 py-0.5 rounded">{s.code}</span>
+                          <span className="font-mono text-xs font-bold text-forest-700 bg-forest-100 px-1.5 py-0.5 rounded">{s.code}</span>
                           <select
                             value={section ?? ''}
                             onChange={(e) => updateEdit(s.code, { section: e.target.value === '' ? null : e.target.value })}
                             disabled={!isPicked}
-                            className="text-[10px] px-1.5 py-0.5 border border-gray-200 rounded outline-none focus:border-forest-500 disabled:opacity-50"
+                            className="text-xs px-1.5 py-0.5 border border-gray-200 rounded outline-none focus:border-forest-500 disabled:opacity-50"
                           >
                             <option value="">Hors section</option>
                             {sections.map((sec) => (
@@ -181,7 +181,7 @@ export function AiSuggestPanel({ missionId, frameworkId, sections, existingCodes
                             value={qtype}
                             onChange={(e) => updateEdit(s.code, { question_type: e.target.value as AiQuestionType })}
                             disabled={!isPicked}
-                            className="text-[10px] px-1.5 py-0.5 border border-gray-200 rounded outline-none focus:border-forest-500 disabled:opacity-50"
+                            className="text-xs px-1.5 py-0.5 border border-gray-200 rounded outline-none focus:border-forest-500 disabled:opacity-50"
                           >
                             {(Object.keys(TYPE_LABELS) as AiQuestionType[]).map((t) => (
                               <option key={t} value={t}>{TYPE_LABELS[t]}</option>
@@ -193,10 +193,10 @@ export function AiSuggestPanel({ missionId, frameworkId, sections, existingCodes
                           onChange={(e) => updateEdit(s.code, { text: e.target.value })}
                           disabled={!isPicked}
                           rows={2}
-                          className="w-full px-2 py-1 border border-gray-200 rounded text-[12px] text-gray-700 outline-none focus:border-forest-500 resize-y disabled:opacity-50 disabled:bg-gray-50"
+                          className="w-full px-2 py-1 border border-gray-200 rounded text-[13px] text-gray-700 outline-none focus:border-forest-500 resize-y disabled:opacity-50 disabled:bg-gray-50"
                         />
                         {s.rationale && (
-                          <p className="text-[11px] text-gray-500 italic mt-1.5">&laquo; {s.rationale} &raquo;</p>
+                          <p className="text-xs text-gray-500 italic mt-1.5">&laquo; {s.rationale} &raquo;</p>
                         )}
                       </div>
                     </div>
@@ -207,20 +207,20 @@ export function AiSuggestPanel({ missionId, frameworkId, sections, existingCodes
           )}
 
           {!loading && suggestions.length === 0 && !error && (
-            <div className="text-center py-8 text-[12px] text-gray-400">
+            <div className="text-center py-8 text-[13px] text-gray-600">
               Aucune suggestion pour l&apos;instant. Décrivez votre besoin ci-dessus puis cliquez sur G&eacute;n&eacute;rer.
             </div>
           )}
         </div>
 
         <div className="px-5 py-3 border-t border-gray-200 bg-[#FAFAFA] flex items-center gap-2">
-          <button onClick={onClose} className="text-[12px] text-gray-500 hover:text-gray-700 px-3 py-2">
+          <button onClick={onClose} className="text-[13px] text-gray-500 hover:text-gray-700 px-3 py-2">
             Annuler
           </button>
           <button
             onClick={handleConfirm}
             disabled={picked.size === 0}
-            className="ml-auto bg-gold-500 text-forest-900 px-4 py-2 rounded-lg text-[12px] font-semibold hover:bg-gold-600 disabled:opacity-50 inline-flex items-center gap-1.5"
+            className="ml-auto bg-gold-500 text-forest-900 px-4 py-2 rounded-lg text-[13px] font-semibold hover:bg-gold-600 disabled:opacity-50 inline-flex items-center gap-1.5"
           >
             <Plus size={12} /> Ajouter {picked.size > 0 ? `(${picked.size})` : ''}
           </button>

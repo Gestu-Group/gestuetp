@@ -1,0 +1,146 @@
+/**
+ * Registre des droits attendus pour chaque Edge Function.
+ *
+ * Toute nouvelle fonction doit y figurer : sans déclaration, le test échoue. Chaque entrée
+ * dit qui peut appeler la fonction, et fournit un appel assez complet pour atteindre
+ * ses contrôles de droits.
+ */
+import type { Call, Persona } from './harness.ts'
+
+export type Rule =
+  /** Super-administration Gëstu. */
+  | { access: 'platform'; call?: Call }
+  /**
+   * Compte connecté. `insider` : ce que peut faire un collègue sans permission et hors équipe.
+   * `self` : n'agit que sur les données de l'appelant ou de son cabinet, sans rien viser d'autre.
+   * `foreign` : appel visant une autre organisation, s'il diffère de `call`. `setup` : état des données.
+   * `usedBy` : fonction du portail client.
+   * `itemized` : répond 200 avec un refus par ligne, donc jugée sur l'absence d'écriture.
+   */
+  | { access: 'user'; insider: 'refused' | 'allowed'; client: 'refused' | 'allowed'; call?: Call; why?: string; self?: true; usedBy?: 'client'; itemized?: true; foreign?: Call; setup?: Partial<Persona> }
+  /** Tâche planifiée, protégée par un secret. */
+  | { access: 'cron' }
+  /** Sans connexion : la raison est obligatoire. */
+  | { access: 'public'; why: string }
+
+const platform: Rule = { access: 'platform' }
+const cron: Rule = { access: 'cron' }
+const pub = (why: string): Rule => ({ access: 'public', why })
+/** Exige une permission ou l'appartenance à l'équipe ; jamais un contact client. */
+const right = (body?: Record<string, unknown>, more: { self?: true; foreign?: Call; setup?: Partial<Persona> } = {}): Rule =>
+  ({ access: 'user', insider: 'refused', client: 'refused', call: body && { body }, ...more })
+const OWN = { self: true } as const
+/** Portail : seulement le contact client habilité sur la mission. */
+const portal = (body: Record<string, unknown>): Rule & { access: 'user' } => ({ access: 'user', insider: 'refused', client: 'refused', usedBy: 'client', call: { body } })
+/** Ouvert à tout membre du cabinet, avec la raison. */
+const member = (why: string, call?: Call): Rule => ({ access: 'user', insider: 'allowed', client: 'refused', why, call })
+/** N'agit que sur ce que l'appelant a créé. */
+const own = (why: string): Rule => ({ access: 'user', insider: 'allowed', client: 'refused', self: true, why })
+
+const orgChart = new FormData()
+orgChart.append('mission_id', 'm')
+
+export const RULES: Record<string, Rule> = {
+  'ai-file-cleanup': cron,
+  'admin-add-member': platform,
+  'admin-cabinet': platform,
+  'admin-cabinet-branding': platform,
+  'admin-cabinet-domain': platform,
+  'admin-create-cabinet': platform,
+  'admin-delete-cabinet': platform,
+  'admin-entitlement': platform,
+  'admin-feature-flag-overrides': platform,
+  'admin-feature-flags': platform,
+  'admin-framework': platform,
+  'admin-framework-ai-draft': platform,
+  'admin-mapping-ai': platform,
+  'admin-monitoring-stats': platform,
+  'admin-plans': platform,
+  'admin-question-controls': platform,
+  'admin-reset-mfa': platform,
+  'admin-set-org-engine': platform,
+  'admin-stats': platform,
+  'admin-update-organization': platform,
+  'admin-user': platform,
+  'admin-view-user': platform,
+  'classify-controls': platform,
+  'dispatch-draft-pr': platform,
+  'dispatch-feasibility': platform,
+  'dispatch-impact': platform,
+  'run-agent': platform,
+  'upload-cabinet-logo': platform,
+
+  'connector-dispatch': cron,
+  'evidence-reminders': cron,
+  'review-reminders': cron,
+
+  'csp-report': pub('le navigateur envoie ses rapports de sécurité sans session'),
+  'email-preferences': pub('lien de désinscription, protégé par un jeton signé'),
+  'feasibility-callback': pub('retour de GitHub Actions, protégé par un secret'),
+  'request-password-reset': pub('mot de passe oublié : la réponse ne dit pas si le compte existe'),
+  'resolve-tenant-by-hostname': pub('marque affichée avant la connexion'),
+  'set-password-with-token': pub('premier mot de passe, protégé par un jeton à usage unique'),
+  'fx-rate': pub('taux de change, aucune donnée de client'),
+
+  'ai-policy-draft': right({ title: 't' }, OWN),
+  'assign-controls': right({ mission_id: 'm', assignments: [{ control_id: 'k', auditor_id: 'v' }] }),
+  'assign-role': right({ user_id: 'v', role_id: 'r' }),
+  'client-review-assessment': { ...portal({ step: 'submit', assessment_id: 'a', kind: 'reconsider', text: 'Preuve oubliée' }), setup: { missionEntity: 'org', row: { status: 'client_review', client_org_id: 'org' } } },
+  'close-cycle': right({ cycle_id: 'c' }),
+  'close-mission': right({ mission_id: 'm', action: 'request' }, { setup: { row: { status: 'client_review' } } }),
+  'connector-github': right({ action: 'x' }, OWN),
+  'connector-tenable': right({ action: 'x' }, OWN),
+  'create-client': right({}, OWN),
+  'create-mission': right({ name: 'n', cabinet_client_id: 'x', framework_id: 'f', lead_auditor_id: 'v', associate_id: 'w', start_date: '2026-01-01', end_date: '2026-02-01', member_ids: [] }),
+  'create-vendor': right({}, OWN),
+  'declare-incident': { access: 'user', insider: 'refused', client: 'allowed', why: "l'entité déclare ses propres incidents", call: { body: { action: 'declare', entity_id: 'ent', title: 't', category: 'autre', severity: 'faible' } } },
+  'decline-evidence-request': portal({ evidence_request_id: 'e', action: 'decline', reason: 'inexistant', justification: 'motif suffisant' }),
+  'delete-mission': right(),
+  'generate-action-plan': right({ mission_id: 'm', action: 'send', seen_at: '2026-12-28T10:00:00Z' }),
+  'invite-assujetti': right({ assujetti_org_id: 'ent', mission_id: 'm', contact_name: 'n', email: 'a@example.test' }),
+  'invite-client': right({ cabinet_client_id: 'x', contact_name: 'n', email: 'a@example.test', mission_id: 'm', permission: 'viewer' }),
+  'invite-member': right({ email: 'a@example.test', first_name: 'a', last_name: 'b', role_id: 'r', organization_id: 'org' }, { foreign: { body: { email: 'a@example.test', first_name: 'a', last_name: 'b', role_id: 'r', organization_id: 'autre' } } }),
+  'invite-vendor-candidate': right({ relationship_id: 'x', contact_name: 'n', email: 'a@example.test' }),
+  'issue-measure': right({ action: 'issue', entity_id: 'ent', measure_type: 'sanction', title: 't' }),
+  'launch-questionnaire': right(),
+  'launch-review': right(),
+  'manage-campaign': right({ action: 'delete', campaign_id: '00000000-0000-4000-8000-000000000001' }),
+  'manage-entity': right({ action: 'update', entity_id: 'ent', name: 'n' }),
+  'manage-manual-action': right({ action: 'set-status', car_id: 'c', status: 'closed' }),
+  'manage-member': right({ action: 'suspend', target_user_id: 'v' }, { setup: { tables: { users: { is_platform_owner: false, deleted_at: null } } } }),
+  'manage-org-vocab': right({ action: 'x' }, OWN),
+  'manage-team': right(),
+  'notify-interview': right({ interview_id: 'i', event: 'scheduled' }),
+  'probative-log': right({ action: 'verify' }, OWN),
+  'probative-seal': right({ action: 'verify-seal', seq: 1, head_hash: 'h' }, OWN),
+  'remind-client': right(),
+  'request-evidence': right({ mission_id: 'm', evidence_catalog_ids: ['c'] }),
+  'reset-user-password': right({ user_id: 'v', new_password: 'a' }),
+  'request-interview-change': { ...portal({ interview_id: 'i', message: 'Jeudi matin' }), setup: { tables: { interview_schedules: { id: 'i', mission_id: 'm', title: 'Accès', status: 'scheduled', scheduled_date: '2098-06-30' } } } },
+  'respond-evidence-decline': right({ evidence_request_id: 'e', action: 'accept' }),
+  'respond-car': portal({ car_id: 'c', action: 'Former les équipes', target_date: '2099-01-31', delay_reason: 'Budget' }),
+  'return-to-fieldwork': right({ mission_id: 'm', returns: [{ assessment_id: 'a', comment: 'Revoir' }] }),
+  'review-assessment': right({ assessment_id: 'a', decision: 'approved' }, { setup: { row: { auditor_id: 'autre' } } }),
+  'send-to-client-review': right({ mission_id: 'm' }, { setup: { row: { kind: 'audit' } } }),
+  'set-review-cadence': right({ organization_id: 'ent', framework_id: 'f' }),
+  'submit-assessment': right(),
+  'submit-car-proof': { ...portal({ step: 'submit', car_id: 'c', files: [{ path: 'x/x/u/a.pdf', name: 'a.pdf' }] }), setup: { tables: { corrective_action_requests: { status: 'in_progress' } }, received: [{ name: 'a.pdf', metadata: { size: 10 } }] } },
+  'submit-client-document': { ...portal({ step: 'submit', mission_id: 'm', files: [{ path: 'missions/x/client/u/a.pdf', name: 'a.pdf' }] }), setup: { tables: { documents: null }, received: [{ name: 'a.pdf', metadata: { size: 10 } }] } },
+  'submit-assessments-bulk': { access: 'user', insider: 'refused', client: 'refused', itemized: true, call: { body: { assessment_ids: ['a'] } } },
+  'update-cabinet-settings': right({}, OWN),
+  'update-client': right(),
+  'upload-org-logo': right({}, OWN),
+  'verify-car': right({ car_id: 'c', action: 'accept', seen_at: '2026-12-28T10:00:00Z' }),
+
+  'ai-documents': right({ action: 'upload', document_id: 'd' }),
+  'extract-document-metadata': right({ document_id: 'd' }),
+  'extract-org-chart-actors': { access: 'user', insider: 'refused', client: 'refused', call: { form: orgChart } },
+  'onboarding-assistant': { access: 'user', insider: 'allowed', client: 'refused', self: true, call: { body: { question: 'q' } }, why: "assistant d'aide, réservé au personnel" },
+  'smart-analyse': right({ mission_id: 'm', control_code: 'k', control_name: 'n' }),
+  'smart-questionnaire': right({ mission_id: 'm', questions: [{ id: 'q', code: 'q', text: 't' }] }),
+  'smart-risks': right(),
+  'suggest-custom-questions': right({ mission_id: 'm', framework_id: 'f', prompt: 'p' }),
+  'seed-demo-data': own('chaque membre crée sa propre démo'),
+  'delete-demo-data': own('chaque membre supprime sa propre démo'),
+  'set-password': { access: 'user', insider: 'allowed', client: 'allowed', self: true, call: { body: { password: 'a', current_password: 'b' } }, why: 'chacun change son propre mot de passe' },
+}

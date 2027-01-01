@@ -55,7 +55,7 @@ export function useAdminCabinetDetail(cabinetId: string | undefined): Result {
         const { data: members } = await supabase
           .from('users')
           .select('id, email, first_name, last_name, job_title, is_active')
-          .eq('organization_id', cabinetId)
+          .eq('organization_id', cabinetId).is('deleted_at', null)
           .order('is_active', { ascending: false })
           .order('last_sign_in_at', { ascending: false, nullsFirst: false })
           .abortSignal(abort.signal)

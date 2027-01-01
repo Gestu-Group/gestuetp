@@ -2,6 +2,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2'
 import { corsHeaders } from '../_shared/cors.ts'
 import { mfaRefusal } from '../_shared/mfa.ts'
 import { hasCabinetPerm } from '../_shared/cabinet-permissions.ts'
+import { notify } from '../_shared/notify.ts'
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
@@ -29,7 +30,7 @@ Deno.serve(async (req) => {
     }
 
     const { data: callerProfile } = await supabaseAdmin
-      .from('users').select('id, organization_id, is_active').eq('auth_id', callerId).single()
+      .from('users').select('id, organization_id, is_active, is_platform_owner').eq('auth_id', callerId).single()
     if (!callerProfile) {
       return new Response(JSON.stringify({ error: 'Profil introuvable' }),
         { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
@@ -39,7 +40,7 @@ Deno.serve(async (req) => {
         { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
     }
 
-    // Permission cabinet — can_assign_team requise pour add ET remove
+    // Permission cabinet - can_assign_team requise pour add ET remove
     if (!(await hasCabinetPerm(supabaseAdmin, callerProfile.id, 'can_assign_team'))) {
       return new Response(JSON.stringify({ error: 'Permission can_assign_team requise' }),
         { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
@@ -55,9 +56,17 @@ Deno.serve(async (req) => {
 
     // Verify mission belongs to caller's cabinet
     const { data: mission } = await supabaseAdmin
-      .from('missions').select('id, cabinet_id').eq('id', mission_id).single()
+      .from('missions').select('id, name, cabinet_id, lead_auditor_id, associate_id').eq('id', mission_id).single()
     if (!mission || mission.cabinet_id !== callerProfile.organization_id) {
       return new Response(JSON.stringify({ error: 'Accès interdit' }),
+        { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
+    }
+
+    // Gestion de l'équipe réservée au chef de mission et à l'associé de CETTE mission
+    // (en plus de can_assign_team). Backdoor super-admin conservé.
+    const isLeadOrAssociate = mission.lead_auditor_id === callerProfile.id || mission.associate_id === callerProfile.id
+    if (!isLeadOrAssociate && !callerProfile.is_platform_owner) {
+      return new Response(JSON.stringify({ error: 'Seuls le chef de mission et l\'associé peuvent gérer l\'équipe de cette mission' }),
         { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
     }
 
@@ -80,6 +89,10 @@ Deno.serve(async (req) => {
         return new Response(JSON.stringify({ error: 'Cet utilisateur ne fait pas partie du cabinet' }),
           { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
       }
+      if (!targetUser.is_active) {
+        return new Response(JSON.stringify({ error: 'Cet utilisateur est archivé : réactivez-le avant de l\'ajouter à une mission.' }),
+          { status: 409, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
+      }
 
       // Si on ajoute quelqu'un comme lead_auditor : caller doit avoir
       // can_designate_lead (sauf si c'est lui-même) et le user doit avoir can_be_lead
@@ -101,8 +114,21 @@ Deno.serve(async (req) => {
 
       if (insertError) {
         console.error('manage-team add:', insertError.message)
-        return new Response(JSON.stringify({ error: 'Ajout du membre impossible' }),
-          { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
+        // 23505 = violation d'unicité (mission_id, user_id) : déjà membre.
+        const dup = (insertError as { code?: string }).code === '23505'
+        return new Response(JSON.stringify({ error: dup ? 'Cet utilisateur est déjà membre de la mission.' : 'Ajout du membre impossible.' }),
+          { status: dup ? 409 : 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
+      }
+
+      // Notifier le membre ajouté (sauf si c'est l'appelant lui-même) (in-app, fail-soft)
+      if (user_id !== callerProfile.id) {
+        await notify(supabaseAdmin, {
+          userId: user_id, type: 'mission_assigned',
+          title: 'Nouvelle affectation',
+          body: `Vous avez été affecté(e) à la mission « ${(mission as { name?: string }).name ?? ''} ».`,
+          link: `/missions/${mission_id}`,
+          metadata: { mission_id },
+        })
       }
 
       return new Response(JSON.stringify({ success: true }),

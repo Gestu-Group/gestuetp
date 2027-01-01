@@ -9,6 +9,9 @@ export interface ActionDates {
 
 export const isActionDone = (a: Pick<ActionDates, 'status'>): boolean => a.status === 'verified' || a.status === 'closed'
 
+/** Remise au client sans suivi : ni réponse, ni preuve, ni retard. */
+export const isDelivered = (a: Pick<ActionDates, 'status'>): boolean => a.status === 'delivered'
+
 /** Le plan du client a été accepté, à coup sûr : une action close sans preuve a pu l'être sans plan. */
 const isPlanAccepted = (a: Pick<ActionDates, 'status'>): boolean =>
   a.status === 'verified' || a.status === 'in_progress' || a.status === 'proof_submitted'
@@ -22,7 +25,7 @@ export const todayIso = (): string => new Date().toISOString().slice(0, 10)
 /** En retard le lendemain de la date à tenir, partout dans la plateforme. */
 export function isActionLate(a: ActionDates): boolean {
   const due = actionDueDate(a)
-  return !isActionDone(a) && due !== null && due < todayIso()
+  return !isActionDone(a) && !isDelivered(a) && due !== null && due < todayIso()
 }
 
 /** Le client propose une date après l'échéance demandée. */

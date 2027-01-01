@@ -344,9 +344,9 @@ export function generateActionPlanNarrative(data: AuditReportData): string[] {
   const t = data.totals!
   const total = t.ncMajor + t.ncMinor + t.observations
   return [
-    `Le plan d'action de remédiation a été initialisé sur la plateforme à la clôture de la mission. Il regroupe ${total} demandes d'action corrective (CAR) reflétant l'ensemble des constats formellement caractérisés au cours de l'audit. Chaque CAR est rattachée au contrôle d'origine et à la fiche de constat correspondante, garantissant une traçabilité complète entre l'écart, la recommandation et l'action de remédiation associée.`,
-    `Le cycle de vie de chaque CAR comporte quatre étapes : (i) émission par l'auditeur à la clôture de la mission ; (ii) prise en charge par le responsable désigné côté ${data.client?.client_name ?? 'entité auditée'}, qui renseigne la cause racine, l'action corrective retenue et l'échéance de réalisation ; (iii) mise en œuvre opérationnelle par l'organisation, dépôt des éléments de preuve sur la plateforme ; (iv) vérification et clôture par l'équipe d'audit. Une CAR rejetée à l'étape (iv) revient à l'étape (ii) avec une demande de complément.`,
-    `Le tableau ci-dessous récapitule les ${Math.min(total, 40)} premières CAR du plan, triées par priorité décroissante. Le plan complet est consultable et exportable en format Excel directement depuis la plateforme, par les utilisateurs habilités. Une revue d'avancement intermédiaire est recommandée à 90 jours, puis trimestriellement jusqu'à clôture intégrale du plan.`,
+    `Ce chapitre présente ${total > 1 ? `les ${total} actions proposées` : 'les actions proposées'} à partir des constats de l'audit. Chaque action est rattachée au contrôle d'origine et au constat correspondant, ce qui permet de relier l'écart, la recommandation et la correction attendue.`,
+    `Après la clôture, l'équipe d'audit relit ces propositions, regroupe celles qui portent sur le même sujet, puis remet le plan d'action à ${data.client?.client_name ?? 'l\'organisation auditée'}. Ce plan fixe l'échéance de chaque action et fait référence pour la suite. Lorsqu'un suivi est prévu au cadrage, l'organisation répond à chaque action, puis envoie une preuve que l'équipe d'audit vérifie.`,
+    `Le tableau ci-dessous récapitule les ${Math.min(total, 40)} premières actions proposées, par priorité décroissante.`,
   ]
 }
 

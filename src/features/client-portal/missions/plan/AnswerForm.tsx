@@ -1,4 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react'
+import { isRemovedEmail } from '../../../accounts/portalState'
 import { todayIso } from '../../../missions/action-plan/actionState'
 import type { ActionPlanCAR } from '../../../reports/generateActionPlanXLSX'
 import { formatDate, plural } from '../results/clientResults'
@@ -82,7 +83,7 @@ export function AnswerForm({ car, contacts, onSent, onCancel }: Props): JSX.Elem
         <Field id="plan-responsable" label="Qui s'en charge ? (facultatif)">
           <select id="plan-responsable" value={answer.responsibleId} disabled={sending} className={box(false)} onChange={(e) => set({ responsibleId: e.target.value })}>
             <option value="">Choisir une personne</option>
-            {contacts.map((c) => <option key={c.id} value={c.id}>{c.contact_name ?? c.email}</option>)}
+            {contacts.filter((c) => !isRemovedEmail(c.email)).map((c) => <option key={c.id} value={c.id}>{c.contact_name ?? c.email}</option>)}
           </select>
         </Field>
       )}

@@ -1,140 +1,78 @@
-import { useMemo, useState } from 'react'
-import { Download, ListChecks, CalendarClock, Sparkles } from 'lucide-react'
-import { useActionPlan } from '../closure/useActionPlan'
-import { useMissionUserRole } from '../useMissionUserRole'
-import { ActionPlanPreviewModal } from '../closure/ActionPlanPreviewModal'
-import { CARVerificationDialog } from '../closure/CARVerificationDialog'
-import { ActionPlanKPIs } from './ActionPlanKPIs'
-import { ActionPlanList } from './ActionPlanList'
-import { ActionPlanTimeline } from './ActionPlanTimeline'
-import { ActionPlanFilters, applyFilters, type ActionPlanFilterState } from './ActionPlanFilters'
-import { useOpenAction } from './useOpenAction'
+import { useEffect, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { EmptyState } from '../../../components/ui/EmptyState'
+import { ErrorAlert } from '../../../components/ui/ErrorAlert'
+import { LoadingSpinner } from '../../../components/ui/LoadingSpinner'
+import { SECONDARY_BUTTON } from '../../../components/ui/buttonStyles'
+import { supabase } from '../../../lib/supabase'
+import type { ActionTarget, MissionAction } from '../frame/nextAction'
 import type { MissionDetail } from '../useMissionDetail'
+import type { MissionUserRole } from '../useMissionUserRole'
+import { PlanDelivered } from './PlanDelivered'
+import { PlanDraft } from './PlanDraft'
+import { PlanTracking } from './PlanTracking'
+import { planState } from './planModel'
+import type { ActionPlanApi } from './useActionPlan'
 
 interface MissionActionPlanTabProps {
   mission: MissionDetail
+  role: MissionUserRole
+  api: ActionPlanApi
+  next: MissionAction
+  onGo: (target: ActionTarget) => void
 }
 
-type ViewMode = 'list' | 'timeline'
+/** Propose les actions à la première ouverture. Rejouable : rien n'est créé deux fois. */
+function usePreparation(missionId: string, needed: boolean, onPrepared: () => void): { failed: boolean; retry: () => void } {
+  const [failed, setFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+  const done = useRef(onPrepared)
+  useEffect(() => { done.current = onPrepared }, [onPrepared])
+  useEffect(() => {
+    if (!needed) return
+    let active = true
+    setFailed(false)
+    void supabase.rpc('prepare_action_plan', { p_mission_id: missionId }).then(({ data, error }) => {
+      if (!active) return
+      if (error) console.error('prepare_action_plan:', error.message)
+      if (error || (data !== 'ok' && data !== 'sent')) setFailed(true)
+      else done.current()
+    })
+    return () => { active = false }
+  }, [missionId, needed, attempt])
+  return { failed, retry: () => setAttempt((n) => n + 1) }
+}
 
-export function MissionActionPlanTab({ mission }: MissionActionPlanTabProps): JSX.Element {
-  const userRole = useMissionUserRole(mission)
-  const actionPlan = useActionPlan(mission)
-  const [view, setView] = useState<ViewMode>('list')
-  const [selected, setSelected] = useOpenAction(actionPlan.cars, actionPlan.reload)
-  const [filters, setFilters] = useState<ActionPlanFilterState>({ status: 'all', classification: 'all', search: '' })
+/** Plan d'action : préparé par l'équipe, puis suivi avec le client ou simplement remis. */
+export function MissionActionPlanTab({ mission, role, api, next, onGo }: MissionActionPlanTabProps): JSX.Element {
+  const { data, failed, refetch } = api
+  const [params] = useSearchParams()
+  const draft = data !== null && !data.plan?.sent_at
+  const preparation = usePreparation(mission.id, draft && role.isPrivileged && !data.plan?.prepared_at, refetch)
+  const openId = params.get('action')
+  // Une notification peut mener à une réponse arrivée depuis le dernier chargement.
+  const loadedFor = useRef(openId)
+  useEffect(() => { if (openId && loadedFor.current !== openId) refetch(); loadedFor.current = openId }, [openId, refetch])
 
-  const filtered = useMemo(() => applyFilters(actionPlan.cars, filters), [actionPlan.cars, filters])
-
-  if (actionPlan.loading) {
-    return <p className="text-sm text-gray-400 text-center py-12">Chargement du plan d&apos;action…</p>
+  if ((failed && !data) || preparation.failed) {
+    return <div className="space-y-3"><ErrorAlert message="Le plan d’action ne se charge pas." /><button type="button" className={SECONDARY_BUTTON} onClick={failed && !data ? refetch : preparation.retry}>Réessayer</button></div>
   }
-
-  // État vide (aucune CAR) → CTA générer
-  if (actionPlan.cars.length === 0) {
-    return (
-      <>
-        <EmptyState
-          title="Aucune action corrective"
-          description="Le plan d'action sera généré automatiquement à partir des constats classés (NC majeures, mineures, observations) lors de la revue interne."
-          action={userRole.isPrivileged ? (
-            <button
-              onClick={() => void actionPlan.openPreview()}
-              className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-forest-700 rounded-lg hover:bg-forest-800"
-            >
-              <Sparkles size={14} /> Générer le plan d&apos;action
-            </button>
-          ) : undefined}
-        />
-        <ActionPlanPreviewModal
-          open={actionPlan.previewOpen}
-          busy={actionPlan.busy}
-          findings={actionPlan.findings}
-          onClose={actionPlan.closePreview}
-          onConfirm={actionPlan.confirmGeneration}
-        />
-      </>
-    )
+  if (!data) {
+    return mission.status === 'closure' ? <LoadingSpinner /> : <EmptyState title="Le plan d’action viendra après la clôture" description="Il se prépare à partir des écarts retenus dans la mission." />
   }
-
+  const state = planState(data)
+  if (state.empty) return <EmptyState title="Aucun écart à corriger" description="La mission ne contient ni écart ni point d’attention : il n’y a pas de plan d’action à envoyer." />
+  if (draft && !role.isPrivileged) {
+    return <EmptyState title="Le plan d’action n’est pas encore envoyé" description="Le chef de mission et l’associé le relisent avant de l’envoyer au client." />
+  }
+  const view = state.phase === 'draft' ? <PlanDraft mission={mission} data={data} next={next} onGo={onGo} onRefetch={refetch} />
+    : state.phase === 'delivered' ? <PlanDelivered mission={mission} data={data} next={next} canOpen={role.isPrivileged} onRefetch={refetch} />
+      : <PlanTracking mission={mission} data={data} next={next} canDecide={role.isPrivileged} onGo={onGo} onRefetch={refetch} />
+  // Une coupure ne remplace pas l'écran : ce qui est en cours de saisie reste en place.
   return (
-    <div className="space-y-6">
-      {/* Header avec actions */}
-      <div className="flex items-start justify-between gap-4 flex-wrap">
-        <div>
-          <h3 className="text-lg font-bold text-gray-900">Plan d&apos;action</h3>
-          <p className="text-sm text-gray-500 mt-0.5">
-            Suivi des demandes d&apos;actions correctives (CAR) issues de l&apos;audit.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          {userRole.isPrivileged && (
-            <button
-              onClick={() => void actionPlan.openPreview()}
-              disabled={actionPlan.busy}
-              className="inline-flex items-center gap-2 px-3 py-2 text-sm font-semibold text-forest-700 bg-white border border-forest-300 rounded-lg hover:bg-forest-50 disabled:opacity-50"
-            >
-              <Sparkles size={14} /> Régénérer
-            </button>
-          )}
-          <button
-            onClick={() => void actionPlan.exportXLSX()}
-            disabled={actionPlan.busy || actionPlan.cars.length === 0}
-            className="inline-flex items-center gap-2 px-3 py-2 text-sm font-semibold text-white bg-forest-700 rounded-lg hover:bg-forest-800 disabled:opacity-50"
-          >
-            <Download size={14} /> Exporter XLSX
-          </button>
-        </div>
-      </div>
-
-      {/* KPI */}
-      <ActionPlanKPIs cars={actionPlan.cars} />
-
-      {/* Filtres + switch de vue */}
-      <div className="flex items-center justify-between gap-3 flex-wrap">
-        <ActionPlanFilters state={filters} onChange={setFilters} />
-        <div className="inline-flex border border-gray-200 rounded-lg overflow-hidden">
-          <ViewButton active={view === 'list'} onClick={() => setView('list')} icon={<ListChecks size={14} />} label="Liste" />
-          <ViewButton active={view === 'timeline'} onClick={() => setView('timeline')} icon={<CalendarClock size={14} />} label="Échéancier" />
-        </div>
-      </div>
-
-      {/* Vue principale */}
-      {view === 'list'
-        ? <ActionPlanList cars={filtered} onSelect={setSelected} />
-        : <ActionPlanTimeline cars={filtered} onSelect={setSelected} />
-      }
-
-      {/* Modals */}
-      <ActionPlanPreviewModal
-        open={actionPlan.previewOpen}
-        busy={actionPlan.busy}
-        findings={actionPlan.findings}
-        onClose={actionPlan.closePreview}
-        onConfirm={actionPlan.confirmGeneration}
-      />
-      <CARVerificationDialog
-        key={selected?.id ?? 'aucune'}
-        car={selected}
-        canVerify={userRole.isPrivileged}
-        contactNames={actionPlan.contactNames}
-        onClose={() => setSelected(null)}
-        onChanged={actionPlan.reload}
-      />
+    <div className="space-y-5">
+      {failed && <div className="space-y-3"><ErrorAlert message="Cet écran n’est pas à jour : la connexion a été interrompue. Votre saisie reste affichée." /><button type="button" className={SECONDARY_BUTTON} onClick={refetch}>Réessayer</button></div>}
+      {view}
     </div>
-  )
-}
-
-function ViewButton({ active, onClick, icon, label }: { active: boolean; onClick: () => void; icon: JSX.Element; label: string }): JSX.Element {
-  return (
-    <button
-      onClick={onClick}
-      className={`inline-flex items-center gap-2 px-3 py-2 text-sm font-medium transition-colors ${
-        active ? 'bg-forest-700 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'
-      }`}
-    >
-      {icon} {label}
-    </button>
   )
 }

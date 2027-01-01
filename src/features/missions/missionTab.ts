@@ -21,8 +21,14 @@ export function clientResponseTab(assessment: TargetAssessment | undefined, user
   return toCorrect && assessment?.auditor_id === userId ? 'fieldwork' : 'client_review'
 }
 
-const SCOPING_TABS = ['scope', 'questionnaire', 'documents', 'risks', 'actors'] as const
+const SCOPING_TABS = ['mission', 'scope', 'actors', 'questionnaire', 'documents', 'risks', 'note'] as const
 export type ScopingTab = (typeof SCOPING_TABS)[number]
 
 /** Sous-onglet du cadrage demandé par une notification (`sub`). */
 export const parseScopingTab = (value: string | null): ScopingTab | undefined => SCOPING_TABS.find((t) => t === value)
+
+const PLANNING_TABS = { programme: 'programme', calendrier: 'calendar', entretiens: 'interviews', equipe: 'team' } as const
+
+/** Partie de la planification désignée par une adresse, par exemple depuis une notification. */
+export const parsePlanningTab = (sub: string | null): (typeof PLANNING_TABS)[keyof typeof PLANNING_TABS] | undefined =>
+  Object.entries(PLANNING_TABS).find(([key]) => key === sub)?.[1]

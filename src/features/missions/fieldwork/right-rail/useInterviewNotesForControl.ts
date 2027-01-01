@@ -24,19 +24,22 @@ interface InterviewSchedule {
   id: string
   title: string
   scheduled_date: string
+  notes: string | null
+  covered: { control_id: string }[]
   pv_template: PvTemplate | null
   pv_notes: PvNotes | null
 }
 
 export function useInterviewNotesForControl(
   missionId: string | null | undefined,
+  controlId: string | null | undefined,
   controlCode: string | null | undefined
 ): { snippets: InterviewNoteSnippet[]; loading: boolean } {
   const [snippets, setSnippets] = useState<InterviewNoteSnippet[]>([])
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    if (!missionId || !controlCode) {
+    if (!missionId || !controlCode || !controlId) {
       setSnippets([])
       setLoading(false)
       return
@@ -47,7 +50,7 @@ export function useInterviewNotesForControl(
     void (async () => {
       const { data, error } = await supabase
         .from('interview_schedules')
-        .select('id, title, scheduled_date, pv_template, pv_notes')
+        .select('id, title, scheduled_date, notes, pv_template, pv_notes, covered:interview_controls(control_id)')
         .eq('mission_id', missionId)
         .abortSignal(ac.signal)
 
@@ -63,6 +66,11 @@ export function useInterviewNotesForControl(
       const collected: InterviewNoteSnippet[] = []
 
       for (const itv of interviews) {
+        // Entretien qui couvre ce contrôle : ses notes sont reprises telles quelles.
+        const text = itv.notes?.trim()
+        if (text && itv.covered.some((c) => c.control_id === controlId)) {
+          collected.push({ interview_id: itv.id, interview_title: itv.title, interview_date: itv.scheduled_date, topic_id: 'notes', topic_name: itv.title, summary: text, questions: [] })
+        }
         const tpl = itv.pv_template
         const notes = itv.pv_notes
         if (!tpl?.sections) continue
@@ -100,7 +108,7 @@ export function useInterviewNotesForControl(
     })()
 
     return () => ac.abort()
-  }, [missionId, controlCode])
+  }, [missionId, controlId, controlCode])
 
   return { snippets, loading }
 }

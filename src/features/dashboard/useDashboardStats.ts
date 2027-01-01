@@ -132,7 +132,7 @@ export function useDashboardStats(): UseDashboardStatsResult {
       const { data: clientsData } = await supabase
         .from('cabinet_clients')
         .select('id')
-        .eq('cabinet_id', profile.organization_id)
+        .eq('cabinet_id', profile.organization_id).is('archived_at', null)
         .or(demoLensFilter(lensOn, uid)) // lentille : inclut ma fiche démo si active
         .abortSignal(abortController.signal)
 

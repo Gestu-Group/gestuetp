@@ -1,5 +1,6 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { corsHeaders } from '../_shared/cors.ts'
+import { MISSION_CLOSED } from '../_shared/mission-steps.ts'
 import { isInMissionTeam, NOT_IN_TEAM } from '../_shared/mission-team.ts'
 import { mfaRefusal } from '../_shared/mfa.ts'
 import { informClientOfExchange } from '../_shared/client-exchanges.ts'
@@ -85,7 +86,7 @@ Deno.serve(async (req) => {
     // 3. Charger la mission
     const { data: mission, error: mErr } = await supabaseAdmin
       .from('missions')
-      .select('id, name, framework_id, cabinet_id, client_id, lead_auditor_id, associate_id')
+      .select('id, name, framework_id, cabinet_id, client_id, lead_auditor_id, associate_id, status')
       .eq('id', mission_id)
       .single()
 
@@ -107,6 +108,13 @@ Deno.serve(async (req) => {
       return new Response(
         JSON.stringify({ error: NOT_IN_TEAM }),
         { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      )
+    }
+
+    if (mission.status === 'closure') {
+      return new Response(
+        JSON.stringify({ error: MISSION_CLOSED }),
+        { status: 409, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       )
     }
 
@@ -307,11 +315,12 @@ Deno.serve(async (req) => {
       }
     }
 
-    // 10. Mettre a jour le statut de la mission vers 'scoping'
+    // 10. Le premier questionnaire ouvre le cadrage ; plus tard, la mission garde son étape.
     await supabaseAdmin
       .from('missions')
       .update({ status: 'scoping' })
       .eq('id', mission_id)
+      .eq('status', 'initialization')
 
     await logActivity(supabaseAdmin, {
       organizationId: cp.organization_id, actorUserId: cp.id,

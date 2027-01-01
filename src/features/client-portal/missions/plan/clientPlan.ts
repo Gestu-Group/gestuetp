@@ -1,6 +1,7 @@
 import { getEffectiveClassification, type ActionPlanCAR } from '../../../reports/generateActionPlanXLSX'
+import { actionTitle } from '../../../missions/action-plan/planModel'
 import { awaitsTeam } from '../../../missions/action-plan/actionStatus'
-import { actionDueDate, isActionDone, isActionLate, todayIso } from '../../../missions/action-plan/actionState'
+import { actionDueDate, isActionDone, isActionLate, isDelivered, todayIso } from '../../../missions/action-plan/actionState'
 
 /** Où en est une action pour le client. */
 export type PlanView = 'a-repondre' | 'a-realiser' | 'en-examen' | 'terminees'
@@ -8,7 +9,7 @@ export const PLAN_VIEWS: readonly PlanView[] = ['a-repondre', 'a-realiser', 'en-
 export const parsePlanView = (v: string | null): PlanView | undefined => PLAN_VIEWS.find((x) => x === v)
 
 export function viewOf(car: Pick<ActionPlanCAR, 'status'>): PlanView {
-  if (isActionDone(car)) return 'terminees'
+  if (isActionDone(car) || isDelivered(car)) return 'terminees'
   if (car.status === 'in_progress') return 'a-realiser'
   return awaitsTeam(car) ? 'en-examen' : 'a-repondre'
 }
@@ -42,9 +43,9 @@ export function byUrgency(a: ActionPlanCAR, b: ActionPlanCAR): number {
     || a.code.localeCompare(b.code)
 }
 
-export const actionTitle = (car: ActionPlanCAR): string => car.control_name ?? car.code
-/** Ce qui est demandé : la recommandation, sinon le constat. */
-export const actionRequest = (car: ActionPlanCAR): string => car.finding?.recommendation?.trim() || car.description
+export { actionTitle }
+/** Ce qui explique l'action : le constat. La recommandation sert déjà de titre aux actions anciennes. */
+export const actionRequest = (car: ActionPlanCAR): string => car.description
 
 export const CLASSIFICATIONS = [
   { value: 'major_nc', label: 'Écart majeur' }, { value: 'minor_nc', label: 'Écart mineur' }, { value: 'observation', label: 'Observation' },

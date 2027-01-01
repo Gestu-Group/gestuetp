@@ -72,7 +72,11 @@ export function useAutosave<T>({
   }, [value, disabled])
 
   const performSave = useCallback(async (snapshot: T): Promise<boolean> => {
-    if (isEqualRef.current(snapshot, lastSavedValueRef.current)) return true
+    if (isEqualRef.current(snapshot, lastSavedValueRef.current)) {
+      // Revenu à la dernière valeur enregistrée après un échec : plus rien n'est en attente.
+      setStatus((s) => (s === 'error' ? 'saved' : s))
+      return true
+    }
     const myCycle = ++cycleRef.current
     setStatus('saving')
     try {

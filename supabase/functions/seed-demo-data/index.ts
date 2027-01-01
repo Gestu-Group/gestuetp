@@ -234,7 +234,8 @@ async function seedMission(admin: any, missionId: string, frameworkId: string, o
           assessment_id: x.aid,
           code: `CAR-${String(idx + 1).padStart(3, '0')}`,
           finding_classification: x.f.classification,
-          description: x.f.recommendation ?? x.f.description,
+          title: x.f.recommendation ?? null,
+          description: x.f.description,
           deadline: isoDate(30),
           status: spec.carStatusPool[idx % spec.carStatusPool.length],
           // Une action à réaliser a forcément un plan accepté.
@@ -243,6 +244,7 @@ async function seedMission(admin: any, missionId: string, frameworkId: string, o
           created_by: ownerId,
         }))
         await admin.from('corrective_action_requests').insert(carRows)
+        await admin.from('mission_action_plans').insert({ mission_id: missionId, sent_at: new Date().toISOString(), sent_by: ownerId })
       }
     }
 

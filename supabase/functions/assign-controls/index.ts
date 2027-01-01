@@ -45,7 +45,7 @@ Deno.serve(async (req) => {
     // 3. Verifier que la mission existe
     const { data: mission, error: mErr } = await supabaseAdmin
       .from('missions')
-      .select('id, cabinet_id, framework_id, associate_id, status')
+      .select('id, cabinet_id, framework_id, lead_auditor_id, associate_id, status')
       .eq('id', mission_id)
       .single()
 
@@ -58,16 +58,34 @@ Deno.serve(async (req) => {
     if (!(await hasCabinetPerm(supabaseAdmin, callerProfile.id, 'can_assign_team'))) {
       return jsonError('Permission can_assign_team requise', 403)
     }
+    // Même règle que manage-team : la répartition revient aux responsables de CETTE mission.
+    if (![mission.lead_auditor_id, mission.associate_id].includes(callerProfile.id)) {
+      return jsonError('Seuls le chef de mission et l\'associé peuvent affecter les contrôles.', 403)
+    }
 
     // 4b. Valider que chaque auditeur appartient au cabinet de la mission
     const auditorIds = [...new Set(assignments.map((a) => a.auditor_id))]
     const { data: validAuditors } = await supabaseAdmin
       .from('users')
-      .select('id')
+      .select('id, is_active')
       .in('id', auditorIds)
       .eq('organization_id', mission.cabinet_id)
     if ((validAuditors ?? []).length !== auditorIds.length) {
       return jsonError('Un auditeur ne fait pas partie du cabinet', 403)
+    }
+    if ((validAuditors ?? []).some((u: { is_active: boolean }) => !u.is_active)) {
+      return jsonError('Un auditeur n\'a plus de compte actif. Affectez ses contrôles à une autre personne.', 409)
+    }
+
+    // L'auditeur doit faire partie de l'équipe : sinon il ne pourrait pas ouvrir la mission.
+    const { data: team, error: teamError } = await supabaseAdmin
+      .from('mission_members').select('user_id').eq('mission_id', mission_id).in('user_id', auditorIds)
+    if (teamError) {
+      console.error('assign-controls equipe:', teamError.message)
+      return jsonError(CHECK_FAILED, 500)
+    }
+    if (new Set((team ?? []).map((m: { user_id: string }) => m.user_id)).size !== auditorIds.length) {
+      return jsonError('Ajoutez d\'abord cette personne à l\'équipe de la mission.', 409)
     }
 
     // 4b-bis. L'associé est le validateur ultime : il ne peut PAS se voir affecter
@@ -92,6 +110,17 @@ Deno.serve(async (req) => {
       .in('id', domainIds)
     if (!(domRows as Array<{ framework_id: string }> ?? []).every((d) => d.framework_id === mission.framework_id)) {
       return jsonError('Un contrôle n\'appartient pas au référentiel de la mission', 400)
+    }
+
+    // 4d. Un contrôle exclu au cadrage ne s'affecte pas
+    const { data: excluded, error: excludedError } = await supabaseAdmin
+      .from('mission_exclusions').select('control_id').eq('mission_id', mission_id).in('control_id', controlIds).limit(1)
+    if (excludedError) {
+      console.error('assign-controls exclusions:', excludedError.message)
+      return jsonError(CHECK_FAILED, 500)
+    }
+    if ((excluded ?? []).length > 0) {
+      return jsonError('Un contrôle a été exclu au cadrage. Rechargez la page.', 409)
     }
 
     // 5. Étape de la mission et contrôles déjà soumis : leur travail ne repart jamais de zéro
@@ -153,14 +182,6 @@ Deno.serve(async (req) => {
         }
       }
     }
-
-    // 7. Mettre a jour le statut vers 'planning' si pas encore fait
-    const { error: phaseError } = await supabaseAdmin
-      .from('missions')
-      .update({ status: 'planning' })
-      .eq('id', mission_id)
-      .in('status', ['initialization', 'scoping'])
-    if (phaseError) console.error('assign-controls phase:', phaseError.message)
 
     return new Response(
       JSON.stringify({ success: true, count: entries.length, skipped }),

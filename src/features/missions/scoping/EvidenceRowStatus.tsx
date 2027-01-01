@@ -21,7 +21,7 @@ export function EvidenceRowStatus({ requests, onReissue }: Props): JSX.Element {
   const status = combinedStatus(requests.map((r) => r.status))
   const due = requests.flatMap((r) => (isAwaited(r.status) && r.due_date ? [r.due_date] : [])).sort()[0]
   return (
-    <span className="ml-auto flex flex-wrap items-center justify-end gap-x-2 gap-y-1 text-[12px]">
+    <span className="ml-auto flex flex-wrap items-center justify-end gap-x-2 gap-y-1 text-[13px]">
       {due && <span className={isPast(due) ? 'font-semibold text-red-700' : 'text-gray-600'}>{isPast(due) ? 'En retard, attendu' : 'Attendu'} avant le {dayLabel(due)}</span>}
       {status === 'uploaded' && onReissue && (
         <button type="button" onClick={onReissue} className="min-h-[24px] font-medium text-forest-700 underline hover:text-forest-900">Demander une autre version</button>

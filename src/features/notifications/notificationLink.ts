@@ -21,7 +21,8 @@ const CLIENT_TABS: Partial<Record<Notification['type'], string>> = {
  */
 export function resolveNotificationLink({ type, link, metadata }: NotificationTarget, isSupervision: boolean): string | null {
   if (!link) return null
-  const precise = link.includes('?')
+  // Un écran précis de la mission, comme sa note de cadrage, est déjà la bonne cible.
+  const precise = link.includes('?') || /^\/client\/missions\/[^/]+\/./.test(link)
   if (link.startsWith('/client/missions/')) {
     const tab = CLIENT_TABS[type]
     return tab && !precise ? `${link}?onglet=${tab}` : link

@@ -62,6 +62,7 @@ export function useAdminCabinets(): Result {
           .from('users')
           .select('organization_id')
           .in('organization_id', ids)
+          .is('deleted_at', null)
           .abortSignal(abort.signal)
         if (usersError) console.error('[useAdminCabinets] member counts:', usersError.message)
         const memberCounts = countBy((usersData ?? []) as Array<{ organization_id: string }>, 'organization_id')

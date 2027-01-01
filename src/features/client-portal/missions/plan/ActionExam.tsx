@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { ActionHistory } from '../../../missions/action-plan/ActionHistory'
+import { coveredBy } from '../../../missions/action-plan/planModel'
 import { useActionEvents } from '../../../missions/action-plan/useActionEvents'
 import { actionDueDate, isActionLate } from '../../../missions/action-plan/actionState'
 import type { ActionPlanCAR } from '../../../reports/generateActionPlanXLSX'
@@ -20,6 +21,7 @@ const SIDE: Record<ActionPlanCAR['status'], { title: string; text: string }> = {
   proof_submitted: { title: 'Votre preuve est en cours de vérification', text: 'Vous n\'avez rien à faire. Vous serez prévenu dès que l\'équipe d\'audit l\'aura vérifiée.' },
   verified: { title: 'Action terminée', text: 'Vous n\'avez plus rien à envoyer ici.' },
   closed: { title: 'Action terminée', text: 'Vous n\'avez plus rien à envoyer ici.' },
+  delivered: { title: 'Plan remis, sans suivi', text: 'Vous n\'avez rien à envoyer ici.' },
 }
 
 interface Props {
@@ -35,6 +37,7 @@ export function ActionExam({ car, contacts, canContribute, onBack, onSent }: Pro
   useEffect(() => { titleRef.current?.focus({ preventScroll: true }); window.scrollTo(0, 0) }, [car.id])
   const history = useActionEvents(car.id, car.updated_at)
   const view = viewOf(car)
+  const findings = coveredBy(car)
   const back = isSentBack(car)
   const canProve = view === 'a-realiser' && canContribute
   const due = actionDueDate(car)
@@ -66,10 +69,12 @@ export function ActionExam({ car, contacts, canContribute, onBack, onSent }: Pro
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
         <div className="space-y-4 min-w-0">
           <TeamMessage car={car} />
-          <Details title="Ce que demande l'équipe d'audit" items={[
-            { label: 'Recommandation', text: car.finding?.recommendation }, { label: 'Constat', text: car.description },
-            { label: 'Risque', text: car.finding?.risk }, { label: 'Échéance demandée', text: date(car.deadline) },
-          ]} />
+          <Details title="Ce que demande l'équipe d'audit" items={[{ label: 'À faire', text: car.title }, { label: 'Échéance demandée', text: date(car.deadline) }]} />
+          {findings.map((f, i) => (
+            <Details key={i} title={findings.length > 1 ? `Écart ${i + 1} sur ${findings.length} : ${f.control_code ?? ''}` : 'Pourquoi cette action'} items={[
+              { label: 'Contrôle', text: f.control_name }, { label: 'Constat', text: f.description }, { label: 'Risque', text: f.risk }, { label: 'Recommandation', text: f.recommendation },
+            ]} />
+          ))}
           {!canAnswer && car.client_action && (
             <Details title={view === 'a-repondre' || car.status === 'client_responded' ? 'Votre réponse' : 'Votre plan'} items={[
               { label: 'Action', text: car.client_action }, { label: 'Date prévue', text: date(car.client_target_date) },

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { ArrowLeft, ChevronLeft, ChevronRight } from 'lucide-react'
+import { NaReasonNote } from '../../../missions/fieldwork/SubmissionNotes'
 import { ConformityLevelBadge } from './ConformityLevelBadge'
 import { FindingDetails } from './FindingDetails'
 import { ObservationHistory } from './ObservationHistory'
@@ -59,6 +60,7 @@ export function ResultExam({ mission, result, siblings, canContribute, canApprov
           <ObservationHistory observations={result.observations} />
           <section className="bg-white border border-gray-200 rounded-xl p-5 space-y-3">
             <h3 className="text-[14px] font-bold text-gray-900">Constat de l&apos;équipe d&apos;audit</h3>
+            <NaReasonNote assessment={{ conformity_level: result.level, na_reason: result.naReason ?? null, na_details: result.naDetails ?? null }} />
             {result.findings.length === 0
               ? <p className="text-[14px] text-gray-600">Aucun constat détaillé pour ce contrôle.</p>
               : result.findings.map((f) => <FindingDetails key={f.id} finding={f} />)}

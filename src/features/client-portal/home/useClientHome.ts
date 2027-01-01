@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useAuth } from '../../../hooks/useAuth'
 import { useClientMissions, type ClientMission } from '../useClientMissions'
-import { laterTask, missionTasks, sortTasks, type ClientTask, type MissionFacts } from './clientTasks'
+import { laterTask, missionTasks, noteTask, sortTasks, type ClientTask, type MissionFacts } from './clientTasks'
 import {
-  readActions, readDocuments, readNextInterview, readQuestionnaires,
+  readActions, readDocuments, readNextInterview, readNotes, readQuestionnaires,
   type FactsByMission, type HomeInterview,
 } from './readClientHome'
 
 /** Ce qui n'a pas pu être lu, en mots pour le client. */
 const SOURCES = {
-  actions: "votre plan d'action", questionnaires: 'votre questionnaire', documents: 'vos documents',
+  actions: "votre plan d'action", questionnaires: 'votre questionnaire', documents: 'vos documents', notes: 'vos notes de cadrage',
 } as const
 
 interface Loaded {
@@ -24,6 +24,8 @@ export interface ClientHomeApi {
   tasks: ClientTask[]
   /** Actions acceptées dont la date est encore à venir, une ligne par mission. */
   later: ClientTask[]
+  /** Notes de cadrage à lire, sans obligation de répondre. */
+  notes: ClientTask[]
   interview: HomeInterview | null
   interviewFailed: boolean
   /** Rubriques qui n'ont pas pu être lues : la liste est peut-être incomplète. */
@@ -41,14 +43,15 @@ function valueOf<T>(name: string, result: PromiseSettledResult<T>): T | null {
 }
 
 async function load(missions: ClientMission[], userId: string, signal: AbortSignal): Promise<Loaded> {
-  const [actions, questionnaires, documents, interview] = await Promise.allSettled([
+  const [actions, questionnaires, documents, interview, notes] = await Promise.allSettled([
     readActions(missions, signal), readQuestionnaires(missions, userId, signal), readDocuments(missions, signal),
     readNextInterview(missions, signal),
+    readNotes(missions.map((m) => m.id), signal),
   ])
   if (signal.aborted) throw new Error('abandon')
   const perMission: [keyof typeof SOURCES, FactsByMission | null][] = [
     ['actions', valueOf('actions', actions)], ['questionnaires', valueOf('questionnaires', questionnaires)],
-    ['documents', valueOf('documents', documents)],
+    ['documents', valueOf('documents', documents)], ['notes', valueOf('notes', notes)],
   ]
   const failed = perMission.filter(([, value]) => value === null).map(([key]) => SOURCES[key])
   return {
@@ -80,10 +83,11 @@ export function useClientHome(): ClientHomeApi {
     ? sortTasks(missions.flatMap((m) => missionTasks(m, loaded.facts.get(m.id) ?? {}))) : NONE), [loaded, missions])
   const later = useMemo(() => (loaded
     ? sortTasks(missions.map((m) => laterTask(m, loaded.facts.get(m.id)?.actions)).filter((t): t is ClientTask => t !== null)) : NONE), [loaded, missions])
+  const notes = useMemo(() => (loaded ? missions.map((m) => noteTask(m, loaded.facts.get(m.id)?.note)).filter((t): t is ClientTask => t !== null) : NONE), [loaded, missions])
   const refetch = useCallback(() => { setLoaded(null); refetchMissions() }, [refetchMissions])
 
   return {
-    missions, tasks, later, refetch, error: error !== null, loading: error === null && (missionsLoading || loaded === null),
+    missions, tasks, later, notes, refetch, error: error !== null, loading: error === null && (missionsLoading || loaded === null),
     interview: loaded?.interview ?? null, interviewFailed: loaded?.interviewFailed ?? false, failed: loaded?.failed ?? [],
   }
 }

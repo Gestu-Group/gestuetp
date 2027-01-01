@@ -6,7 +6,7 @@ import type { ClientMission } from '../useClientMissions'
 import { askedQuestions, isAnswered, readAnswers } from '../missions/exchanges/questionnaireAnswers'
 import { groupDocuments, type RequestRow } from '../missions/exchanges/requestedDocuments'
 import { fetchClientInterviews, upcomingInterviews, type ClientInterview } from '../missions/interviews'
-import type { MissionFacts, TaskAction } from './clientTasks'
+import type { MissionFacts, NoteFacts, TaskAction } from './clientTasks'
 
 const PAGE = 1000
 
@@ -63,6 +63,13 @@ export async function readActions(missions: ClientMission[], signal: AbortSignal
     .select('mission_id, status, verification_status, deadline, client_target_date, response_due_date')
     .in('mission_id', ids).in('status', ['open', 'in_progress']).order('id').range(from, to).abortSignal(signal))
   return new Map(ids.map((id) => [id, { actions: byMission(rows, id) }]))
+}
+
+export async function readNotes(missionIds: string[], signal: AbortSignal): Promise<FactsByMission> {
+  if (missionIds.length === 0) return new Map()
+  const rows = await readAll<NoteFacts & { mission_id: string }>('notes', (from, to) => supabase.from('mission_scoping_notes')
+    .select('mission_id, version, approval_requested, read_at, response').in('mission_id', missionIds).order('version', { ascending: false }).order('id').range(from, to).abortSignal(signal))
+  return new Map(missionIds.map((id) => [id, { note: byMission(rows, id)[0] ?? null }]))
 }
 
 export interface HomeInterview extends ClientInterview { mission: ClientMission }

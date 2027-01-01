@@ -1,5 +1,5 @@
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2'
-import { emailContacts, findMissionContacts, type ClientMission, type PortalPermission } from './client-approvers.ts'
+import { ALL_ROLES, type ClientMission, emailContacts, findMissionContacts, type PortalPermission } from './client-approvers.ts'
 import { notifyMany } from './notify.ts'
 
 /** Plan d'action : qui répond au nom du client, et ce qu'on lui envoie. */
@@ -13,7 +13,10 @@ export const DEFAULT_RESPONSE_DAYS = 15
 export const MAX_TEXT = 2000
 
 export type ActionMessage =
-  | { kind: 'created'; count: number }
+  | { kind: 'created' | 'follow_up_opened'; count: number }
+  /** Plan remis sans suivi : rien à répondre. */
+  | { kind: 'delivered'; count: number }
+  | { kind: 'reminder'; actionId: string; answer: boolean; dueDate: string | null }
   | { kind: 'precision' | 'rejected' | 'proof_rejected' | 'closed_without_proof'; actionId: string; code: string; comment: string }
   | { kind: 'accepted' | 'proof_accepted'; actionId: string; code: string }
 
@@ -22,7 +25,9 @@ export function personName(p: { first_name: string | null; last_name: string | n
   return [p?.first_name, p?.last_name].filter(Boolean).join(' ').trim() || null
 }
 
-const actionPlanPath = (missionId: string): string => `/client/missions/${missionId}?onglet=plan-action`
+const day = (iso: string): string => new Date(`${iso}T12:00:00Z`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
+
+export const actionPlanPath = (missionId: string): string => `/client/missions/${missionId}?onglet=plan-action`
 
 function wording(message: ActionMessage): { title: string; body: string; intro: string; mail: { subject: string; title: string; cta: string } } {
   switch (message.kind) {
@@ -35,6 +40,33 @@ function wording(message: ActionMessage): { title: string; body: string; intro: 
         mail: many
           ? { subject: `${message.count} actions à préparer`, title: `${message.count} actions attendent votre réponse`, cta: 'Répondre aux actions' }
           : { subject: 'Une action à préparer', title: 'Une action attend votre réponse', cta: 'Répondre à l\'action' },
+      }
+    }
+    case 'follow_up_opened': {
+      const many = message.count > 1
+      return {
+        title: 'Le plan d\'action est maintenant suivi',
+        body: `${message.count} action${many ? 's attendent' : ' attend'} votre réponse.`,
+        intro: `l'équipe d'audit suit maintenant votre plan d'action. Pour ${many ? 'chaque action' : 'l\'action'}, dites ce que vous comptez faire et pour quand.`,
+        mail: { subject: 'Suivi de votre plan d\'action', title: 'Votre réponse est attendue', cta: 'Répondre aux actions' },
+      }
+    }
+    case 'delivered':
+      return {
+        title: 'Votre plan d\'action est disponible',
+        body: `${message.count} action${message.count > 1 ? 's' : ''} à mener de votre côté.`,
+        intro: 'l\'équipe d\'audit vous a remis le plan d\'action. Vous pouvez le lire et le télécharger. Aucune réponse n\'est attendue.',
+        mail: { subject: 'Votre plan d\'action', title: 'Votre plan d\'action est disponible', cta: 'Lire le plan' },
+      }
+    case 'reminder': {
+      const when = message.dueDate ? `, pour le ${day(message.dueDate)}` : ''
+      const title = message.answer ? 'Rappel : une action attend votre réponse' : 'Rappel : une action est à terminer'
+      return {
+        title, body: `${message.answer ? 'Réponse attendue' : 'Preuve attendue'}${when}.`,
+        intro: message.answer
+          ? `une action du plan attend toujours votre réponse${when}. Dites ce que vous comptez faire et pour quand.`
+          : `une action du plan est à terminer${when}. Envoyez votre preuve, ou prévenez l'équipe d'audit si vous êtes bloqué.`,
+        mail: { subject: 'Rappel sur votre plan d\'action', title: message.answer ? 'Une action attend votre réponse' : 'Une action est à terminer', cta: 'Voir l\'action' },
       }
     }
     case 'precision':
@@ -76,23 +108,25 @@ function wording(message: ActionMessage): { title: string; body: string; intro: 
   }
 }
 
-/** Prévient les contacts qui répondent pour cette mission. Ne jette jamais : l'action est déjà faite. */
-export async function informClientOfActions(admin: SupabaseClient, mission: ClientMission, message: ActionMessage): Promise<void> {
+/** Prévient les contacts concernés et renvoie leur nombre. Ne jette jamais : l'action est déjà faite. */
+export async function informClientOfActions(admin: SupabaseClient, mission: ClientMission, message: ActionMessage): Promise<number> {
   try {
-    const people = await findMissionContacts(admin, mission, ACTION_ROLES)
-    if (people.length === 0) return
+    const people = await findMissionContacts(admin, mission, message.kind === 'delivered' ? ALL_ROLES : ACTION_ROLES)
+    if (people.length === 0) return 0
     const path = actionPlanPath(mission.id)
     const { title, body, intro, mail } = wording(message)
     await notifyMany(admin, people.map((p) => p.id), {
       type: 'car', title, body,
-      link: message.kind === 'created' ? path : `${path}&action=${message.actionId}`,
+      link: 'actionId' in message ? `${path}&action=${message.actionId}` : path,
       metadata: { mission_id: mission.id },
     })
     await emailContacts(admin, mission, people, {
       logType: `client_actions_${message.kind}`, path,
-      parts: { ...mail, body: intro, hint: "Les actions se trouvent dans l'onglet « Plan d'action ».", why: 'Vous recevez cet e-mail car vous répondez pour votre organisation dans cette mission.' },
+      parts: { ...mail, body: intro, hint: "Les actions se trouvent dans l'onglet « Plan d'action ».", why: message.kind === 'delivered' ? 'Vous recevez cet e-mail car vous suivez cette mission pour votre organisation.' : 'Vous recevez cet e-mail car vous répondez pour votre organisation dans cette mission.' },
     })
+    return people.length
   } catch (err) {
     console.error('[client-actions]', err instanceof Error ? err.message : err)
+    return 0
   }
 }
