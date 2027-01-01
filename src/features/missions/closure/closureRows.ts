@@ -12,6 +12,8 @@ interface RowsInput {
   counts: ControlCounts
   observations: ObservationCounts
   hasConclusion: boolean
+  /** L'associé a donné son accord ; exigé avant la transmission, ou ici sans étape client. */
+  agreed: boolean
   onGo: (tab: MissionTab) => void
 }
 
@@ -28,6 +30,7 @@ function observationRow({ observations: o, onGo }: RowsInput): ChecklistRow {
 function build(input: RowsInput): ChecklistRow[] {
   const { mission, counts, hasConclusion, onGo } = input
   const unsent = needsSending(mission)
+  const agreement: ChecklistRow = { key: 'accord', label: 'Accord de l’associé', detail: input.agreed ? 'Donné' : 'À donner dans la revue interne', done: input.agreed, action: { label: 'Ouvrir', onClick: () => onGo('internal_review') } }
   const sent: ChecklistRow = {
     key: 'transmission', label: 'Résultats transmis au client', done: !unsent,
     detail: unsent ? 'À faire depuis la revue interne' : mission.results_sent_at ? `Le ${longDate(mission.results_sent_at)}` : 'Fait',
@@ -35,6 +38,7 @@ function build(input: RowsInput): ChecklistRow[] {
   }
   return [
     { key: 'controles', label: 'Contrôles validés', detail: `${counts.approved} sur ${counts.total}`, done: counts.total > 0 && counts.approved === counts.total, action: { label: 'Voir', onClick: () => onGo('review') } },
+    ...(mission.status === 'internal_review' ? [agreement] : []),
     ...(hasClientReviewPhase(mission) ? [sent, ...(unsent ? [] : [observationRow(input)])] : []),
     { key: 'conclusion', label: 'Conclusion d’audit', detail: hasConclusion ? 'Rédigée' : 'À enregistrer', done: hasConclusion },
   ]

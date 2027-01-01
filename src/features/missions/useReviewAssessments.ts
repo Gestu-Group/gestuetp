@@ -64,13 +64,21 @@ export function useReviewAssessments(missionId: string | undefined): UseReviewAs
 
       const findingsByAssessment = new Map<string, AssessmentFinding[]>()
       if (ids.length > 0) {
-        const { data: findingsRows } = await supabase
+        const { data: findingsRows, error: findingsError } = await supabase
           .from('assessment_findings')
           .select('*')
           .in('assessment_id', ids)
           .order('ord', { ascending: true })
+          .abortSignal(abortController.signal)
 
         if (abortController.signal.aborted) return
+        // Sans les constats, un écart passerait pour un contrôle sans remarque.
+        if (findingsError) {
+          console.error('useReviewAssessments findings:', findingsError.message)
+          setError('Impossible de charger les constats à revoir.')
+          setLoading(false)
+          return
+        }
 
         for (const f of (findingsRows ?? []) as AssessmentFinding[]) {
           const list = findingsByAssessment.get(f.assessment_id) ?? []

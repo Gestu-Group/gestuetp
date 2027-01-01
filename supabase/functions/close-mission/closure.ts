@@ -9,6 +9,7 @@ const BLOCKED: Record<string, string> = {
   step: 'Transmettez d’abord les résultats au client.',
   empty: 'Aucune évaluation à clôturer.',
   controls: 'Un contrôle est encore en cours de correction ou de relecture. La clôture sera possible une fois tous les contrôles approuvés.',
+  agreement: 'L’associé doit d’abord donner son accord sur les résultats, dans la revue interne.',
   conclusion: 'Rédigez la conclusion d’audit avant la clôture.',
   changed: 'La conclusion ou les observations ont changé depuis votre lecture. Rechargez la page.',
 }

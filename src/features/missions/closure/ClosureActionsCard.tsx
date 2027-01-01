@@ -20,6 +20,8 @@ interface ClosureActionsCardProps {
   request: MissionClosureRequest | null
   /** Tous les contrôles sont validés. */
   ready: boolean
+  /** Accord de l'associé donné, ou déjà vérifié à la transmission. */
+  agreed: boolean
   /** Résultats transmis, ou transmission non prévue. */
   sent: boolean
   /** Observations laissées sans réponse. */
@@ -29,9 +31,10 @@ interface ClosureActionsCardProps {
   onRefetch: () => void
 }
 
-function hintOf({ ready, sent, conclusion, role, request, mission }: ClosureActionsCardProps): string {
+function hintOf({ ready, agreed, sent, conclusion, role, request, mission }: ClosureActionsCardProps): string {
   if (mission.status === 'closure') return 'Le rapport final pourra être enregistré ensuite.'
   if (!ready) return 'La clôture sera possible une fois tous les contrôles validés.'
+  if (!agreed) return 'L’associé donne d’abord son accord dans la revue interne.'
   if (!sent) return 'Transmettez d’abord les résultats au client.'
   if (!conclusion.conclusion) return 'Choisissez d’abord la conclusion d’audit.'
   const associate = mission.associate_user ? `${mission.associate_user.first_name} ${mission.associate_user.last_name}` : null
@@ -41,11 +44,11 @@ function hintOf({ ready, sent, conclusion, role, request, mission }: ClosureActi
 }
 
 export function ClosureActionsCard(props: ClosureActionsCardProps): JSX.Element {
-  const { mission, role, conclusion, actions, request, ready, sent, unexamined, previewing, onPreview, onRefetch } = props
+  const { mission, role, conclusion, actions, request, ready, agreed, sent, unexamined, previewing, onPreview, onRefetch } = props
   const toast = useToast()
   const [dialog, setDialog] = useState<'close' | 'return' | null>(null)
   const closed = mission.status === 'closure'
-  const can = !closed && ready && sent && Boolean(conclusion.conclusion) && Boolean(mission.associate_id)
+  const can = !closed && ready && agreed && sent && Boolean(conclusion.conclusion) && Boolean(mission.associate_id)
   const waiting = actions.busy !== null || conclusion.saving
   const isOwn = mission.client_id === mission.cabinet_id
   const open = (which: 'close' | 'return'): void => { actions.clearError(); setDialog(which) }

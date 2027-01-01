@@ -16,6 +16,8 @@ const at = (mission: Record<string, unknown>, assessment?: Columns, more: Partia
   tables: { missions: { kind: 'audit', ...mission }, ...(assessment === undefined ? {} : { control_assessments: assessment }) },
   ...more,
 })
+const returns = (...list: [string, string][]): Call => body({ mission_id: 'm', returns: list.map(([assessment_id, comment]) => ({ assessment_id, comment })) })
+const agree = (agreement: string, more: Record<string, unknown> = {}): Call => body({ mission_id: 'm', agreement, ...more })
 const asAssociate = { lead_auditor_id: 'chef', associate_id: 'u' }
 const declined = (mission: string): Partial<Persona> => ({
   row: { status: 'declined_by_client', mission: { id: 'm', cabinet_id: 'org', lead_auditor_id: 'u', associate_id: 'autre', status: mission } },
@@ -51,7 +53,7 @@ export const STEPS: Scenario[] = [
   { fn: 'assign-controls', label: 'membre sans responsabilité sur la mission', persona: inScope(at({ status: 'planning', lead_auditor_id: 'chef', associate_id: 'z' }, null)), call: assign, want: 'refusé' },
   { fn: 'assign-controls', label: 'responsable passé dans un autre cabinet', persona: inScope(at({ status: 'planning', cabinet_id: 'ailleurs', framework_id: 'f' }, null)), call: assign, want: 'refusé', text: 'votre cabinet' },
   // Envoi au client
-  { fn: 'send-to-client-review', label: 'après la revue interne', persona: at({ status: 'internal_review' }, { status: 'approved' }), call: body({ mission_id: 'm' }), want: 'fait', stores: '"status":"client_review"' },
+  { fn: 'send-to-client-review', label: 'après la revue interne', persona: at({ status: 'internal_review' }, { status: 'approved' }), call: body({ mission_id: 'm' }), want: 'fait', stores: '"p_mission":"m"' },
   { fn: 'send-to-client-review', label: 'pendant les travaux', persona: at({ status: 'fieldwork' }, { status: 'approved' }), call: body({ mission_id: 'm' }), want: 'conflit' },
   { fn: 'send-to-client-review', label: 'contrôle non approuvé', persona: at({ status: 'internal_review' }, { status: 'submitted' }), call: body({ mission_id: 'm' }), want: 'conflit' },
   // Clôture d'un cycle
@@ -64,4 +66,19 @@ export const STEPS: Scenario[] = [
   // Entités d'un groupe
   { fn: 'manage-entity', label: 'droits illisibles', persona: { broken: ['user_platform_roles'] }, call: body({ action: 'update', entity_id: 'ent', name: 'n' }), want: 'refusé' },
   { fn: 'manage-entity', label: 'rattachement impossible, signalé', persona: { perms: ['*'], broken: ['organization_relationships'] }, call: body({ action: 'update', entity_id: 'ent', parent_org_id: 'org' }), want: 'retenu', text: 'rattacher' },
+  // Revue interne : relecture de l'associé, renvoi de contrôles précis, accord
+  { fn: 'review-assessment', label: 'conforme sans risque : le chef de mission suffit', persona: at({ status: 'internal_review' }, { status: 'submitted', auditor_id: 'x' }, { changed: true }), call: approve, want: 'fait', text: '"new_status":"approved"' },
+  { fn: 'review-assessment', label: 'relecture de l\'associé illisible', persona: at({ status: 'internal_review' }, { status: 'submitted', auditor_id: 'x' }, { broken: ['needs_associate_review'] }), call: approve, want: 'panne' },
+  { fn: 'return-to-fieldwork', label: 'un motif par contrôle', persona: at({ status: 'internal_review' }), call: returns(['a', ' Revoir '], ['b', 'Ajouter la preuve']), want: 'fait', stores: '"comment":"Revoir"' },
+  { fn: 'return-to-fieldwork', label: 'sans motif', persona: at({ status: 'internal_review' }), call: returns(['a', 'Revoir'], ['b', ' ']), want: 'invalide' },
+  { fn: 'return-to-fieldwork', label: 'ancien écran, toute la mission', persona: at({ status: 'internal_review' }), call: body({ mission_id: 'm', reason: 'Revoir' }), want: 'invalide', text: 'rechargez' },
+  { fn: 'return-to-fieldwork', label: 'contrôle déjà renvoyé', persona: at({ status: 'internal_review' }, undefined, { changed: true }), call: returns(['a', 'Revoir']), want: 'conflit' },
+  { fn: 'return-to-fieldwork', label: 'simple membre de l\'équipe', persona: at({ lead_auditor_id: 'chef', associate_id: 'z' }), call: returns(['a', 'Revoir']), want: 'refusé' },
+  { fn: 'review-assessment', label: 'accord demandé, associé prévenu', persona: at({ status: 'internal_review', associate_id: 'z' }), call: agree('request'), want: 'fait', stores: '"user_id":"z"' },
+  { fn: 'review-assessment', label: 'accord demandé par l\'associé', persona: at(asAssociate), call: agree('request'), want: 'refusé' },
+  { fn: 'review-assessment', label: 'accord donné, chef de mission prévenu', persona: at(asAssociate), call: agree('give', { controls: 48, score: 64, comment: 'Bon travail' }), want: 'fait', stores: '"user_id":"chef"' },
+  { fn: 'review-assessment', label: 'accord donné par le chef de mission', persona: at({ status: 'internal_review', associate_id: 'z' }), call: agree('give', { controls: 48, score: 64 }), want: 'refusé', text: 'associé' },
+  { fn: 'review-assessment', label: 'accord sur des résultats qui ont changé', persona: at(asAssociate, undefined, { changed: true }), call: agree('give', { controls: 48, score: 64 }), want: 'conflit' },
+  { fn: 'review-assessment', label: 'accord sans dire ce qui a été lu', persona: at(asAssociate), call: agree('give'), want: 'invalide' },
+  { fn: 'send-to-client-review', label: 'sans l\'accord de l\'associé', persona: at({ status: 'internal_review' }, { status: 'approved' }, { blocker: 'agreement' }), call: body({ mission_id: 'm' }), want: 'conflit', text: 'accord', stays: ['example.test'] },
 ]

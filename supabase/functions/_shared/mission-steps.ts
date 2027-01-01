@@ -28,7 +28,7 @@ export function submittedStatus(isLead: boolean, hasAssociate: boolean): 'in_rev
 export function noNewControl(missionStatus: string): string {
   return missionStatus === 'client_review'
     ? 'Aucun contrôle ne peut être ajouté une fois les résultats transmis au client.'
-    : 'Pour ajouter un contrôle, renvoyez d’abord la mission aux travaux.'
+    : 'Aucun contrôle ne peut être ajouté pendant la revue interne.'
 }
 
 /** Le parcours de la mission prévoit-il de transmettre les résultats au client ? Même règle que mission_closure_blocker (00416). */

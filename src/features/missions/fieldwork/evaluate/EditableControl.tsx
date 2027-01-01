@@ -11,6 +11,7 @@ import { ConformityJustificationModal } from '../findings/ConformityJustificatio
 import type { AssessmentActions } from '../useAssessmentActions'
 import { useInterviewNotesForControl } from '../right-rail/useInterviewNotesForControl'
 import { ControlSide } from '../side/ControlSide'
+import { useAssessmentHistory } from '../versions/useAssessmentHistory'
 import { ControlHeading } from './ControlHeading'
 import { EvaluationBody } from './EvaluationBody'
 import { MissingEvidenceDialog } from './MissingEvidenceDialog'
@@ -44,6 +45,7 @@ export interface EditableControlProps {
 export function EditableControl({ mission, item, assessment, actions, focused, hasNext, register, onSubmitted, onNext, onWaitChanged, onOpenDocument, onShowShortcuts }: EditableControlProps): JSX.Element {
   const evidence = useControlEvidence(mission.id, assessment.control_id, assessment.id)
   const notes = useInterviewNotesForControl(mission.id, assessment.control_id, item.code)
+  const history = useAssessmentHistory(assessment.id)
   const evaluation = useEvaluation(assessment, actions)
   const correction = useCorrection(assessment.id)
   const submission = useSubmission({ assessment, evaluation, evidence, actions, correction: correction.text, onSubmitted: () => { correction.clear(); onSubmitted() } })
@@ -105,7 +107,7 @@ export function EditableControl({ mission, item, assessment, actions, focused, h
               onSubmit={() => void submission.submit()} onRetry={() => void evaluation.saveDraft()} />
           )}
       </section>
-      <ControlSide mission={mission} assessment={assessment} evidence={evidence} notes={notes.snippets} evaluation={evaluation} waiting={waiting} onOpenDocument={onOpenDocument} onWaiting={onWaitChanged} />
+      <ControlSide mission={mission} assessment={assessment} evidence={evidence} notes={notes.snippets} history={history} evaluation={evaluation} waiting={waiting} onOpenDocument={onOpenDocument} onWaiting={onWaitChanged} />
 
       <ConfirmDialog open={resetting} title="Changer de réponse ?" confirmLabel="Supprimer et changer" cancelLabel="Garder ma réponse" variant="danger" busy={working}
         message="Les constats saisis sur ce contrôle seront supprimés." onClose={() => setResetting(false)} onConfirm={() => void reset()} />

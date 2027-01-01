@@ -89,10 +89,11 @@ export function MissionDetailPage(): JSX.Element {
           <MissionFieldworkTab key={visitKey} mission={mission} domains={domains} assignments={assignments} excluded={excluded} onRefetch={refetch} onOpenPlanning={() => goTo('planning')} initialControlId={controlToOpen} />
         )}
         {activeTab === 'review' && userRole.isPrivileged && (
-          <MissionReviewTab mission={mission} />
+          <MissionReviewTab mission={mission} domains={domains} assignments={assignments} excluded={excluded} role={userRole} onRefetch={refetch} onOverview={() => goTo('internal_review')} />
         )}
         {activeTab === 'internal_review' && userRole.isPrivileged && (
-          <MissionInternalReviewTab mission={mission} onStatusChange={refetch} onOpenValidations={() => goTo('review')} />
+          <MissionInternalReviewTab mission={mission} domains={domains} assignments={assignments} assessments={allAssessments} excluded={excluded}
+            progress={progress} role={userRole} failed={failed} followUp={followUp} onRefetch={refetch} onGo={goTo} />
         )}
         {activeTab === 'client_review' && userRole.isPrivileged && (
           <MissionClientReviewTab key={observedId ?? 'observations'} mission={mission} followUp={followUp} next={progress.nextAction(null)} initialAssessmentId={observedId ?? undefined}
