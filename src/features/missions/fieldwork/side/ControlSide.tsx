@@ -10,7 +10,8 @@ import { DiscussionTab } from '../right-rail/DiscussionTab'
 import { useControlComments } from '../right-rail/useControlComments'
 import { useControlContext } from '../right-rail/useControlContext'
 import type { InterviewNoteSnippet } from '../right-rail/useInterviewNotesForControl'
-import { ValidationTab } from '../right-rail/ValidationTab'
+import { HistoryPanel } from '../versions/HistoryPanel'
+import type { AssessmentHistory } from '../versions/useAssessmentHistory'
 import { ReviewPreviousPanel } from '../review/ReviewPreviousPanel'
 import { useReviewBaseline } from '../review/useReviewBaseline'
 import { ClientAnswers, InterviewNotes } from './ContextLists'
@@ -21,6 +22,7 @@ interface ControlSideProps {
   assessment: AssessmentWithControl
   evidence: ControlEvidence
   notes: InterviewNoteSnippet[]
+  history: AssessmentHistory
   /** Absente : contrôle en lecture seule. */
   evaluation?: Evaluation
   waiting?: boolean
@@ -29,7 +31,7 @@ interface ControlSideProps {
 }
 
 /** Colonne de droite : les preuves, puis le reste en lignes repliées. */
-export function ControlSide({ mission, assessment, evidence, notes, evaluation, waiting = false, onOpenDocument, onWaiting }: ControlSideProps): JSX.Element {
+export function ControlSide({ mission, assessment, evidence, notes, history, evaluation, waiting = false, onOpenDocument, onWaiting }: ControlSideProps): JSX.Element {
   const { cadrageAnswers } = useControlContext(mission.id, assessment.control_id)
   const { previous, setDelta } = useReviewBaseline(mission.id, assessment.control_id)
   const comments = useControlComments(mission.id, assessment.control_id)
@@ -48,7 +50,7 @@ export function ControlSide({ mission, assessment, evidence, notes, evaluation, 
             onConformityChange={(level) => evaluation?.form.setConformityLevel(level)} copyFindings={async (f) => evaluation?.addFindings(f.map((x) => ({ ...x, ai_generated: false }))) ?? 0} setDelta={setDelta} />
         ))}
         {row('Échanges de l’équipe', comments.unreadCount > 0 ? `${comments.unreadCount} non ${comments.unreadCount > 1 ? 'lus' : 'lu'}` : comments.comments.length > 0 ? String(comments.comments.length) : null, <DiscussionTab hook={comments} />)}
-        {assessment.status !== 'draft' && row('Historique', null, <ValidationTab assessment={assessment} missionEndDate={null} />)}
+        {(assessment.status !== 'draft' || history.versions.length > 0) && row('Historique', history.versions.length > 1 ? `${history.versions.length} versions` : null, <HistoryPanel history={history} />)}
       </div>
     </aside>
   )

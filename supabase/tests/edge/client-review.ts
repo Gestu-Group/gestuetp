@@ -66,7 +66,7 @@ export const CLIENT_REVIEW: Scenario[] = [
   { fn: 'send-to-client-review', label: 'contact prévenu par e-mail', persona: lead(ready, approved), call: send, want: 'fait', stores: '"type":"client_review"', leaves: ['awa@example.test', 'Résultats de l', 'Awa &lt;b&gt;', '/client/missions/'] },
   { fn: 'send-to-client-review', label: 'message du chef dans l’application', persona: lead(ready, approved), call: send, want: 'fait', stores: 'Bonne lecture' },
   { fn: 'send-to-client-review', label: 'les contrôles restent approuvés', persona: lead(ready, approved), call: send, want: 'fait', hides: '"status":"in_review"' },
-  { fn: 'send-to-client-review', label: 'date limite enregistrée', persona: lead(ready, approved), call: send, want: 'fait', stores: '"observations_due_date":"20' },
+  { fn: 'send-to-client-review', label: 'date limite enregistrée', persona: lead(ready, approved), call: send, want: 'fait', stores: '"p_due":"20' },
   { fn: 'send-to-client-review', label: 'délai hors limites', persona: lead(ready, approved), call: { body: { mission_id: 'm', response_days: 0 } }, want: 'invalide' },
   { fn: 'send-to-client-review', label: 'aucun contact', persona: lead(ready, approved, null), call: send, want: 'conflit', stays: ['example.test'] },
   { fn: 'send-to-client-review', label: 'aucun contact, démonstration', persona: lead({ ...ready, is_demo: true }, approved, null), call: send, want: 'fait', stays: ['example.test'] },

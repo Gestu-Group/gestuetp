@@ -708,6 +708,46 @@ export interface AssessmentEvidenceGap {
   created_at: string
 }
 
+/** Constat tel qu'il était à la soumission (migration 00425). */
+export interface VersionFinding extends Pick<AssessmentFinding, 'id' | 'classification' | 'description' | 'risk' | 'recommendation' | 'priority' | 'proposed_deadline'> {
+  proof: string | null
+}
+
+/** Évaluation telle que soumise, jamais modifiable (migration 00425). Interne à l'équipe. */
+export interface AssessmentVersion {
+  id: string
+  assessment_id: string
+  version: number
+  validation_id: string | null
+  submitted_by: string | null
+  submitted_at: string
+  conformity_level: string | null
+  override_reason: string | null
+  na_reason: string | null
+  na_details: string | null
+  notes: string | null
+  observations: string | null
+  findings: VersionFinding[]
+  documents: string[]
+  gap: { reason: EvidenceGapReason; details: string | null; names: string[] } | null
+}
+
+/** Accord de l'associé sur l'ensemble des résultats (migration 00425). Lu par le chef de mission et l'associé. */
+export interface MissionReviewAgreement {
+  id: string
+  mission_id: string
+  requested_by: string | null
+  requested_at: string | null
+  given_by: string | null
+  given_at: string | null
+  comment: string | null
+  controls: number | null
+  score: number | null
+  cancelled_by: string | null
+  cancelled_at: string | null
+  created_at: string
+}
+
 /** Contrôle mis de côté en attendant un document demandé au client (migration 00424). */
 export interface AssessmentWait {
   assessment_id: string
@@ -2694,6 +2734,18 @@ export interface Database {
       }
       assessment_evidence_gaps: {
         Row: AssessmentEvidenceGap & Rec
+        Insert: never & Rec
+        Update: never & Rec
+        Relationships: []
+      }
+      assessment_versions: {
+        Row: AssessmentVersion & Rec
+        Insert: never & Rec
+        Update: never & Rec
+        Relationships: []
+      }
+      mission_review_agreements: {
+        Row: MissionReviewAgreement & Rec
         Insert: never & Rec
         Update: never & Rec
         Relationships: []

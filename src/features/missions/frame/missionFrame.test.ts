@@ -48,7 +48,7 @@ describe('échéance', () => {
 
 describe('étapes', () => {
   const counts = { total: 48, evaluated: 48, approved: 48, toValidate: 0, toEvaluate: 0 }
-  const step = (input: Partial<StepInput>, key: string) => buildMissionSteps({ mission: mission('client_review'), counts, known: true, allApproved: true, isPrivileged: true, ...input }).find((s) => s.key === key)
+  const step = (input: Partial<StepInput>, key: string) => buildMissionSteps({ mission: mission('client_review'), counts, known: true, allApproved: true, agreed: true, isPrivileged: true, ...input }).find((s) => s.key === key)
 
   it('ouvre la clôture quand tout est validé', () => {
     expect(step({}, 'closure')).toMatchObject({ state: 'open', detail: 'Possible', reachable: true })
@@ -59,10 +59,14 @@ describe('étapes', () => {
     expect(step({ mission: mission('internal_review') }, 'closure')?.reachable).toBe(false)
     expect(step({ isPrivileged: false }, 'closure')?.reachable).toBe(false)
   })
-  it('mène aux validations tant qu’il en reste', () => {
+  it('dit où en est la revue interne', () => {
     const pending = { ...counts, approved: 40, toValidate: 8 }
-    expect(step({ mission: mission('internal_review'), counts: pending }, 'internal_review')).toMatchObject({ tab: 'review', detail: '40 sur 48 validés' })
-    expect(step({ mission: mission('internal_review') }, 'internal_review')?.tab).toBe('internal_review')
+    expect(step({ mission: mission('internal_review'), counts: pending, allApproved: false }, 'internal_review')).toMatchObject({ tab: 'internal_review', detail: '40 sur 48 validés' })
+    expect(step({ mission: mission('internal_review'), agreed: false }, 'internal_review')?.detail).toBe('Accord attendu')
+    expect(step({ mission: mission('internal_review') }, 'internal_review')?.detail).toBe('Accord donné')
+  })
+  it('sans étape client, attend l’accord de l’associé pour clôturer', () => {
+    expect(step({ mission: mission('internal_review', 'controle'), agreed: false }, 'closure')?.reachable).toBe(false)
   })
   it('ne montre aucun nombre si les contrôles ne se chargent pas', () => {
     expect(step({ mission: mission('fieldwork'), known: false }, 'fieldwork')?.detail).toBe('En cours')
@@ -78,6 +82,7 @@ describe('prochaine action', () => {
   const none = { assigned: 0, toEvaluate: 0, returned: 0, toDecide: 0 }
   const input = (status: MissionStatus, over: Partial<NextActionInput> = {}): NextActionInput => ({
     mission: { status, audit_conclusion: null, observations_due_date: null }, role: 'lead', mine: none, unassigned: 0, returned: 0, canClose: false, clientName: 'Banque Témoin',
+    review: { associateName: 'Fatou Ndiaye', withClient: true, toAssociate: 0, agreement: 'none', cancelled: false },
     counts: { total: 10, evaluated: 10, approved: 10, toValidate: 0, toEvaluate: 0 }, ...over,
   })
   it('demande de décider avant d’évaluer', () => {
@@ -106,5 +111,22 @@ describe('prochaine action', () => {
     expect(computeNextAction(input('client_review', { canClose: true, followUp: asked })).active).toBe(false)
     expect(computeNextAction(input('client_review', { canClose: true, followUp: observed({}, { returned: true }) })).title).toBe('Reprenez la conclusion d’audit')
     expect(computeNextAction(input('client_review', { canClose: true, role: 'associate', alsoAssociate: true, followUp: observed({ total: 1 }) })).title).toBe('Vous pouvez clôturer la mission')
+  })
+  const reviewed = (over: Partial<NextActionInput['review']> = {}, rest: Partial<NextActionInput> = {}): NextActionInput =>
+    input('internal_review', { ...rest, review: { associateName: 'Fatou Ndiaye', withClient: true, toAssociate: 0, agreement: 'none', cancelled: false, ...over } })
+  it('fait demander, donner, puis suivre l’accord de l’associé', () => {
+    expect(computeNextAction(reviewed()).target?.sub).toBe('request')
+    expect(computeNextAction(reviewed({ toAssociate: 4 }, { counts: { total: 10, evaluated: 10, approved: 6, toValidate: 4, toEvaluate: 0 } })).target?.sub).toBe('request')
+    expect(computeNextAction(reviewed({ agreement: 'requested' }))).toMatchObject({ active: false, title: 'Fatou Ndiaye doit donner son accord' })
+    expect(computeNextAction(reviewed({ agreement: 'requested' }, { role: 'associate' })).target?.sub).toBe('agreement')
+    expect(computeNextAction(reviewed({ agreement: 'given' })).target?.sub).toBe('send')
+  })
+  it('ne laisse personne transmettre avant l’accord, ni sans le connaître', () => {
+    expect(computeNextAction(reviewed({ agreement: 'unknown' })).active).toBe(false)
+    expect(computeNextAction(reviewed({ cancelled: true })).detail).toContain('annulé')
+  })
+  it('demande un associé quand il manque, même si les contrôles du chef l’attendent', () => {
+    expect(computeNextAction(reviewed({ associateName: null })).target?.sub).toBe('associate')
+    expect(computeNextAction(reviewed({ associateName: null }, { counts: { total: 10, evaluated: 10, approved: 6, toValidate: 4, toEvaluate: 0 } })).target?.sub).toBe('associate')
   })
 })

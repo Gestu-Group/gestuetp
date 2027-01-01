@@ -261,6 +261,8 @@ begin
   insert into public.assessment_validations (assessment_id, stage, decision, comment, validated_by) values
     (pg_temp.id('evaluation_partant'), 'lead_review', 'rejected', 'Test interne', pg_temp.id('chef')),
     (pg_temp.id('evaluation_partant'), 'client_review', 'approved', null, pg_temp.id('approbateur'));
+  insert into public.mission_review_agreements (mission_id, requested_by, requested_at) values (m.id, pg_temp.id('chef'), now());
+  insert into public.mission_review_agreements (mission_id, requested_by, requested_at) values (pg_temp.id('mission_client'), pg_temp.id('chef'), now());
 end $$;
 
 insert into essais (qui, quoi, attendu, sql) values
@@ -667,6 +669,30 @@ insert into essais (qui, quoi, attendu, sql) values
   ('chef', 'lire l''attente d''un collègue', 'permis', $q$select 1 from public.assessment_waits where assessment_id = pg_temp.id('brouillon')$q$),
   ('approbateur', 'lire les contrôles en attente', 'refus', $q$select 1 from public.assessment_waits$q$),
   ('seul', 'lire les contrôles en attente d''un autre cabinet', 'refus', $q$select 1 from public.assessment_waits$q$),
+  ('auditeur', 'lire les versions de son contrôle', 'permis', $q$select 1 from public.assessment_versions where assessment_id = pg_temp.id('soumis')$q$),
+  ('chef', 'lire les versions d''un collègue', 'permis', $q$select 1 from public.assessment_versions where assessment_id = pg_temp.id('soumis')$q$),
+  ('partant', 'lire les versions d''un collègue', 'refus', $q$select 1 from public.assessment_versions where assessment_id = pg_temp.id('soumis')$q$),
+  ('partant', 'lire les versions d''une mission qu''il a quittée', 'refus', $q$select 1 from public.assessment_versions where assessment_id = pg_temp.id('renvoye_partant')$q$),
+  ('approbateur', 'lire les versions soumises', 'refus', $q$select 1 from public.assessment_versions$q$),
+  ('approbateur', 'lire l''accord de l''associé', 'refus', $q$select 1 from public.mission_review_agreements$q$),
+  ('seul', 'lire les versions soumises', 'refus', $q$select 1 from public.assessment_versions$q$),
+  ('seul', 'lire l''accord de l''associé', 'refus', $q$select 1 from public.mission_review_agreements$q$),
+  ('archive', 'lire les versions soumises', 'refus', $q$select 1 from public.assessment_versions$q$),
+  ('archive', 'lire l''accord de l''associé', 'refus', $q$select 1 from public.mission_review_agreements$q$),
+  ('auditeur', 'modifier une version', 'refus', $q$update public.assessment_versions set conformity_level = 'c'$q$),
+  ('auditeur', 'effacer une version', 'refus', $q$delete from public.assessment_versions$q$),
+  ('auditeur', 'ajouter une version', 'refus', $q$insert into public.assessment_versions (assessment_id, version) values (pg_temp.id('soumis'), 99)$q$),
+  ('chef', 'modifier une version', 'refus', $q$update public.assessment_versions set conformity_level = 'c'$q$),
+  ('chef', 'effacer une version', 'refus', $q$delete from public.assessment_versions$q$),
+  ('chef', 'ajouter une version', 'refus', $q$insert into public.assessment_versions (assessment_id, version) values (pg_temp.id('soumis'), 99)$q$),
+  ('serveur', 'modifier une version', 'refus', $q$update public.assessment_versions set conformity_level = 'c'$q$),
+  ('serveur', 'effacer une version', 'refus', $q$delete from public.assessment_versions$q$),
+  ('chef', 'lire l''accord de l''associé', 'permis', $q$select 1 from public.mission_review_agreements where mission_id = pg_temp.id('mission')$q$),
+  ('organisation', 'lire la demande d''accord, comme associé', 'permis', $q$select 1 from public.mission_review_agreements where mission_id = pg_temp.id('mission_client')$q$),
+  ('auditeur', 'lire l''accord de l''associé', 'refus', $q$select 1 from public.mission_review_agreements$q$),
+  ('chef', 'donner l''accord à la place de l''associé', 'refus', $q$update public.mission_review_agreements set given_at = now(), given_by = pg_temp.id('chef')$q$),
+  ('organisation', 'donner son accord sans passer par le serveur', 'refus', $q$update public.mission_review_agreements set given_at = now(), given_by = pg_temp.id('organisation')$q$),
+  ('chef', 'appeler la fonction d''accord', 'refus', $q$select public.request_review_agreement(pg_temp.id('mission'), pg_temp.id('chef'))$q$),
   ('auditeur', 'lever une attente sans passer par la fonction', 'refus', $q$delete from public.assessment_waits$q$),
   ('chef', 'reprendre le contrôle d''un collègue', 'refus', $q$select 1 where public.resume_assessment(pg_temp.id('brouillon')) = 'ok'$q$),
   ('auditeur', 'reprendre son contrôle', 'permis', $q$select 1 where public.resume_assessment(pg_temp.id('brouillon')) = 'ok'$q$),

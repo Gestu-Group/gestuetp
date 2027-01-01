@@ -1,10 +1,11 @@
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { corsHeaders } from '../_shared/cors.ts'
-import { CHANGED_MEANWHILE, MISSION_CLOSED, SCOPING_OPEN, isScoping, refuse } from '../_shared/mission-steps.ts'
+import { CHANGED_MEANWHILE, CHECK_FAILED, MISSION_CLOSED, SCOPING_OPEN, isScoping, refuse } from '../_shared/mission-steps.ts'
 import { mfaRefusal } from '../_shared/mfa.ts'
 import { logActivity } from '../_shared/audit-log.ts'
 import { notify } from '../_shared/notify.ts'
 import { ALL_ROLES, informContacts } from '../_shared/client-approvers.ts'
+import { handleAgreement } from './agreement.ts'
 import { decideObservation } from './observation.ts'
 
 Deno.serve(async (req) => {
@@ -54,6 +55,7 @@ Deno.serve(async (req) => {
     // 2. Parser le payload
     const payload = await req.json() as Record<string, unknown>
     if (payload.observation_id !== undefined) return await decideObservation(supabaseAdmin, callerProfile.id, payload)
+    if (payload.agreement !== undefined) return await handleAgreement(supabaseAdmin, callerProfile.id, payload)
     const { assessment_id, decision, comment } = payload as {
       assessment_id: string
       decision: 'approved' | 'rejected'
@@ -130,7 +132,13 @@ Deno.serve(async (req) => {
       // Lead reviews auditor's work (not his own - checked above)
       stage = 'lead_review'
       if (decision === 'approved') {
-        newStatus = mission.associate_id ? 'in_review' : 'approved'
+        // L'associé relit les écarts, les contrôles reliés à un risque et les corrections faites après la transmission (00425).
+        const { data: needed, error: neededError } = await supabaseAdmin.rpc('needs_associate_review', { p_assessment: assessment_id })
+        if (neededError || typeof needed !== 'boolean') {
+          console.error('review-assessment needs associate:', neededError?.message)
+          return refuse(CHECK_FAILED, 500)
+        }
+        newStatus = needed ? 'in_review' : 'approved'
       } else {
         newStatus = 'rejected'
       }
@@ -233,7 +241,7 @@ Deno.serve(async (req) => {
       body: decision === 'approved'
         ? 'Une de vos évaluations a été validée par le relecteur.'
         : `Une de vos évaluations a été rejetée${comment ? ` : ${comment}` : '.'}`,
-      link: `/missions/${assessment.mission_id}`,
+      link: `/missions/${assessment.mission_id}?tab=fieldwork&assessment=${assessment_id}`,
       metadata: { mission_id: assessment.mission_id, assessment_id },
     })
 
