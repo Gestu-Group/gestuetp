@@ -1,38 +1,59 @@
-import { useState } from 'react'
-import { PDFViewer } from '@react-pdf/renderer'
-import { X, Download } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Download, ExternalLink, X } from 'lucide-react'
+import { ErrorAlert } from '../../../components/ui/ErrorAlert'
+import { LoadingSpinner } from '../../../components/ui/LoadingSpinner'
+import { PRIMARY_BUTTON, SECONDARY_BUTTON } from '../../../components/ui/buttonStyles'
 import type { AuditReportData } from '../generateAuditReportPDF'
-import { AuditReportDocument } from './AuditReportDocument'
-import { renderAuditReportV2 } from './renderAuditReportV2'
+import { reportFailure } from '../reportFailure'
+import { buildAuditReport } from './renderAuditReportV2'
 
-// Apercu in-app (D-REP-3) : le VRAI PDF rendu dans une iframe (meme moteur que
-// l'export), pour relire avant diffusion. Export par defaut -> charge en React.lazy
-// depuis MissionClosureTab afin que react-pdf reste hors du bundle initial.
+/**
+ * Aperçu du vrai PDF, avant diffusion. Export par défaut : chargé à la demande, pour garder
+ * react-pdf hors du chargement initial. Le même fichier sert à l'aperçu, à l'onglet et au
+ * téléchargement : si le navigateur n'affiche pas les PDF dans la page, les deux autres marchent.
+ */
 export default function AuditReportV2Modal({ data, onClose }: { data: AuditReportData; onClose: () => void }): JSX.Element {
-  const [downloading, setDownloading] = useState(false)
+  const [file, setFile] = useState<{ url: string; name: string } | null>(null)
+  const [error, setError] = useState<string | null>(null)
 
-  const download = async (): Promise<void> => {
-    setDownloading(true)
-    try { await renderAuditReportV2(data) } finally { setDownloading(false) }
-  }
+  useEffect(() => {
+    let active = true
+    let url: string | null = null
+    buildAuditReport(data)
+      .then(({ blob, name }) => {
+        if (!active) return
+        url = URL.createObjectURL(blob)
+        setFile({ url, name })
+      })
+      .catch((err: unknown) => { if (active) setError(reportFailure('build', err).message) })
+    return () => { active = false; if (url) URL.revokeObjectURL(url) }
+  }, [data])
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => { if (e.key === 'Escape') onClose() }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [onClose])
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 flex flex-col p-4" onClick={onClose}>
-      <div className="bg-white rounded-xl flex flex-col flex-1 overflow-hidden max-w-5xl w-full mx-auto" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between px-5 py-3 border-b border-gray-100">
-          <h3 className="font-semibold text-gray-900">Aper{'ç'}u du rapport d{'’'}audit</h3>
-          <div className="flex items-center gap-2">
-            <button onClick={() => void download()} disabled={downloading}
-              className="inline-flex items-center gap-1.5 px-3 py-2 text-[13px] font-semibold text-white bg-forest-700 rounded-lg hover:bg-forest-900 disabled:opacity-50">
-              <Download size={15} /> {downloading ? 'Téléchargement...' : 'Télécharger'}
-            </button>
-            <button onClick={onClose} className="text-gray-400 hover:text-gray-600" aria-label="Fermer"><X size={18} /></button>
+    <div className="fixed inset-0 z-50 flex flex-col bg-black/60 p-4" onClick={onClose}>
+      <div role="dialog" aria-modal="true" aria-label="Aperçu du rapport d’audit" className="mx-auto flex w-full max-w-5xl flex-1 flex-col overflow-hidden rounded-xl bg-white" onClick={(e) => e.stopPropagation()}>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 px-5 py-3">
+          <h3 className="font-semibold text-gray-900">Aperçu du rapport d&rsquo;audit</h3>
+          <div className="flex flex-wrap items-center gap-2">
+            {file && (
+              <>
+                <a href={file.url} target="_blank" rel="noreferrer" className={`${SECONDARY_BUTTON} gap-1.5`}><ExternalLink size={15} aria-hidden="true" /> Ouvrir dans un onglet</a>
+                <a href={file.url} download={file.name} className={`${PRIMARY_BUTTON} gap-1.5`}><Download size={15} aria-hidden="true" /> Télécharger</a>
+              </>
+            )}
+            <button type="button" onClick={onClose} className="grid h-10 w-10 place-items-center rounded-lg text-gray-600 hover:bg-gray-100" aria-label="Fermer"><X size={18} /></button>
           </div>
         </div>
-        <div className="flex-1 min-h-0 bg-gray-100">
-          <PDFViewer style={{ width: '100%', height: '100%', border: 'none' }} showToolbar={false}>
-            <AuditReportDocument data={data} />
-          </PDFViewer>
+        <div className="min-h-0 flex-1 bg-gray-100">
+          {error ? <div className="p-5"><ErrorAlert message={error} /></div>
+            : file ? <iframe src={file.url} title="Aperçu du rapport d’audit" className="h-full w-full border-0" />
+              : <LoadingSpinner />}
         </div>
       </div>
     </div>

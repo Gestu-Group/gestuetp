@@ -14,19 +14,3 @@ export async function buildAuditReport(data: AuditReportData): Promise<{ blob: B
   const year = new Date(data.mission.end_date ?? Date.now()).getFullYear()
   return { blob, name: `Rapport_audit_${safeName}_${year}_${ref}.pdf` }
 }
-
-export async function renderAuditReportV2(data: AuditReportData): Promise<void> {
-  const { blob, name } = await buildAuditReport(data)
-  triggerDownload(blob, name)
-}
-
-function triggerDownload(blob: Blob, filename: string): void {
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = filename
-  document.body.appendChild(a)
-  a.click()
-  document.body.removeChild(a)
-  URL.revokeObjectURL(url)
-}
