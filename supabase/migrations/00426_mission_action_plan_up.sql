@@ -8,6 +8,9 @@
 alter table public.corrective_action_requests drop constraint chk_car_status;
 alter table public.corrective_action_requests add constraint chk_car_status
   check (status in ('open', 'client_responded', 'in_progress', 'proof_submitted', 'verified', 'closed', 'delivered'));
+-- Origine d'une action, comme dans 00353 : sans effet là où cette migration est déjà passée.
+alter table public.corrective_action_requests
+  add column if not exists source text not null default 'mission' check (source in ('mission', 'manual'));
 alter table public.corrective_action_requests
   add column title text check (char_length(title) between 1 and 300),
   add column covered_findings jsonb not null default '[]',

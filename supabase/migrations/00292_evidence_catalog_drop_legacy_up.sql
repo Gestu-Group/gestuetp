@@ -7,6 +7,8 @@ delete from public.evidence_catalog ec
 using public.controls c, public.domains d
 where ec.control_id = c.id and c.domain_id = d.id
   and ec.evidence_item_id is null
+  -- Une preuve déjà demandée à un client est gardée, avec sa demande.
+  and not exists (select 1 from public.mission_evidence_requests r where r.evidence_catalog_id = ec.id)
   and d.framework_id in (
     '00000000-0000-0000-0000-000000000017', -- PSSI-ES
     '00000000-0000-0000-0000-000000000010', -- ISO 27001
